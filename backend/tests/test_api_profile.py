@@ -32,3 +32,22 @@ def test_save_and_update_profile(client):
     r = client.put("/api/profile", json={**PROFILE, "goal": "bulk"})
     assert r.json()["profile"]["id"] == first_id
     assert client.get("/api/profile").json()["profile"]["goal"] == "bulk"
+
+
+def test_racing_second_profile_insert_is_a_conflict_not_a_second_row(client, monkeypatch):
+    from routers import profile
+
+    client.put("/api/profile", json=PROFILE)
+    # Both requests saw "no profile yet": the loser of the race must not create row 2.
+    monkeypatch.setattr(profile, "get_profile", lambda db: None)
+    r = client.put("/api/profile", json={**PROFILE, "weight_kg": 90})
+    assert r.status_code == 409
+    monkeypatch.undo()
+    assert client.get("/api/profile").json()["profile"] == {**PROFILE, "id": 1}
+
+
+def test_sqlite_enforces_foreign_keys():
+    from database import engine
+
+    with engine.connect() as connection:
+        assert connection.exec_driver_sql("PRAGMA foreign_keys").scalar() == 1
