@@ -26,12 +26,13 @@ class FakeProvider:
     def __init__(self):
         self.calls: list[str] = []
         self.fail = False
+        self.foods = FAKE_FOODS
 
     def __call__(self, query: str) -> list[dict]:
         self.calls.append(query)
         if self.fail:
             raise FoodProviderError("down")
-        return [dict(f) for f in FAKE_FOODS]
+        return [dict(f) for f in self.foods]
 
 
 @pytest.fixture
