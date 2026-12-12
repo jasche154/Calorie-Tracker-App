@@ -1,17 +1,18 @@
 import copy
 import json
-from datetime import date, timedelta
 
 import pytest
 
 import workouts as w
-from scripts.build_exercises import SELECTION, demo_query, derive_cues
+from exercise_library import DATA_PATH, EQUIPMENT_CLASSES, LEVEL_RANK
+from scripts.build_exercises import COMPOUND_PATTERNS, SELECTION, demo_query, derive_cues
 
 LIBRARY = w.load_exercises()
-ALL_EQUIPMENT = frozenset(w.EQUIPMENT_CLASSES)
+ALL_EQUIPMENT = frozenset(EQUIPMENT_CLASSES)
 EQUIPMENT_SETS = {
     "everything": ALL_EQUIPMENT,
     "bodyweight": frozenset(),
+    "bar": frozenset({"pullup_bar"}),
     "dumbbells": frozenset({"dumbbell"}),
     "home": frozenset({"band", "kettlebell"}),
 }
@@ -20,11 +21,13 @@ REQUIRED_FIELDS = {
     "id", "name", "pattern", "is_compound", "equipment", "level", "primary_muscles", "secondary_muscles",
     "instructions", "cues", "images", "demo_query",
 }
-# Upstream has no unloaded version of these, or none exists (you cannot curl or carry nothing).
+# No version of these exists with no equipment at all: pulls need something to hang from, and upstream
+# has no unloaded hinge, curl, raise, fly, calf raise, leg extension or carry.
 NO_BODYWEIGHT_OPTION = {
-    "carry", "biceps", "shoulders_isolation", "quads_isolation", "chest_isolation", "calves", "hinge",
+    "pull_horizontal", "pull_vertical", "carry", "biceps", "shoulders_isolation", "quads_isolation",
+    "chest_isolation", "calves", "hinge",
 }
-MONDAY = date(2026, 12, 7)
+BAR_PULLS = ["Pullups", "Chin-Up", "V-Bar_Pullup", "Wide-Grip_Rear_Pull-Up", "Inverted_Row"]
 
 
 def plan_for(**overrides):
@@ -40,11 +43,15 @@ def exercise_ids(plan):
     return [slot["exercise_id"] for slot in slots_of(plan)]
 
 
+def notes_of(plan):
+    return " ".join(plan["notes"])
+
+
 # ---------- exercise library ----------
 
 def test_library_has_a_recognisable_number_of_unique_exercises():
     assert 150 <= len(LIBRARY) <= 220
-    raw = json.loads(w.DATA_PATH.read_text(encoding="utf-8"))
+    raw = json.loads(DATA_PATH.read_text(encoding="utf-8"))
     assert len(raw["exercises"]) == len(LIBRARY)  # no duplicate ids
     assert "Unlicense" in raw["_source"]["license"]
 
@@ -57,9 +64,9 @@ def test_library_is_exactly_what_the_build_script_selects():
 def test_every_exercise_has_valid_fields(exercise):
     assert set(exercise) == REQUIRED_FIELDS
     assert exercise["pattern"] in PATTERNS
-    assert exercise["equipment"] in w.EQUIPMENT_CLASSES
-    assert exercise["level"] in w.LEVEL_RANK
-    assert isinstance(exercise["is_compound"], bool)
+    assert exercise["equipment"] in EQUIPMENT_CLASSES
+    assert exercise["level"] in LEVEL_RANK
+    assert exercise["is_compound"] is (exercise["pattern"] in COMPOUND_PATTERNS)
     assert exercise["name"] and exercise["instructions"] and exercise["primary_muscles"]
     assert isinstance(exercise["secondary_muscles"], list) and isinstance(exercise["images"], list)
     assert 2 <= len(exercise["cues"]) <= 3
@@ -70,12 +77,19 @@ def test_every_exercise_has_valid_fields(exercise):
 
 def test_every_pattern_and_equipment_class_is_covered():
     assert {exercise["pattern"] for exercise in LIBRARY.values()} == PATTERNS
-    assert {exercise["equipment"] for exercise in LIBRARY.values()} == set(w.EQUIPMENT_CLASSES)
+    assert {exercise["equipment"] for exercise in LIBRARY.values()} == set(EQUIPMENT_CLASSES)
 
 
 @pytest.mark.parametrize("pattern", sorted(PATTERNS - NO_BODYWEIGHT_OPTION))
 def test_pattern_has_a_bodyweight_option(pattern):
     assert any(e["pattern"] == pattern and e["equipment"] == "bodyweight" for e in LIBRARY.values())
+
+
+def test_exercises_that_need_a_bar_are_not_classed_as_bodyweight():
+    assert {LIBRARY[i]["equipment"] for i in [*BAR_PULLS, "Hanging_Leg_Raise"]} == {"pullup_bar"}
+    assert {LIBRARY[i]["equipment"] for i in ("Dips_-_Chest_Version", "Dips_-_Triceps_Version")} == {"machine"}
+    hanging = [e["id"] for e in LIBRARY.values() if e["equipment"] == "bodyweight" and "pull" in e["pattern"]]
+    assert hanging == []
 
 
 def test_derived_cues_skip_setup_and_breathing_and_top_up_from_the_pattern():
@@ -97,32 +111,40 @@ def test_demo_query_is_a_search_phrase():
 
 # ---------- generate_plan ----------
 
-def assert_valid_plan(plan, *, equipment, disliked=()):
+def assert_valid_plan(plan, *, equipment, disliked=(), requested_days=None):
     settings = plan["settings"]
     allowed = {*equipment, "bodyweight"}
-    assert len(plan["days"]) == settings["days_per_week"]
+    assert 1 <= len(plan["days"]) == settings["days_per_week"] <= (requested_days or 6)
     assert len({day["name"] for day in plan["days"]}) == len(plan["days"])
     slot_ids = [slot["slot_id"] for slot in slots_of(plan)]
     assert len(set(slot_ids)) == len(slot_ids)
     for day in plan["days"]:
         ids = [slot["exercise_id"] for slot in day["slots"]]
         assert len(set(ids)) == len(ids), "an exercise is repeated within a day"
+        assert any(LIBRARY[i]["is_compound"] for i in ids), "a day needs at least one main lift"
         for slot in day["slots"]:
             exercise = LIBRARY[slot["exercise_id"]]
             assert exercise["equipment"] in allowed
             assert exercise["id"] not in disliked
             assert exercise["id"] not in w.TIMED_EXERCISE_IDS and exercise["pattern"] != "carry"
             assert slot["pattern"] == exercise["pattern"]
-            assert w.LEVEL_RANK[exercise["level"]] <= w.LEVEL_RANK[w.MAX_LEVEL[settings["experience"]]]
+            assert LEVEL_RANK[exercise["level"]] <= LEVEL_RANK[w.MAX_LEVEL[settings["experience"]]]
             assert 1 <= slot["sets"] <= 4
-            assert 6 <= slot["rep_min"] < slot["rep_max"] <= 15
-            assert slot["rest_seconds"] > 0
-    cap = plan["weekly_set_target"]["max"]
-    assert cap <= w.HARD_WEEKLY_SET_CAP
-    assert plan["weekly_set_target"]["min"] <= cap
+            # The planner and the published is_compound flag must tell the same story.
+            if exercise["is_compound"]:
+                assert (slot["rep_min"], slot["rep_max"]) in {(6, 10), (8, 12)}
+                assert slot["rest_seconds"] == w.REST_SECONDS_COMPOUND
+            else:
+                assert (slot["rep_min"], slot["rep_max"]) == w.ISOLATION_REPS
+                assert slot["rest_seconds"] == w.REST_SECONDS_ISOLATION
+    target = plan["weekly_set_target"]
+    assert target["min"] <= target["max"] <= w.HARD_WEEKLY_SET_CAP
     assert set(plan["weekly_sets_by_muscle"]) == set(w.MAJOR_MUSCLES)
-    assert all(0 <= sets <= cap for sets in plan["weekly_sets_by_muscle"].values())
+    assert all(0 <= sets <= target["max"] for sets in plan["weekly_sets_by_muscle"].values())
     assert plan["weekly_sets_by_muscle"] == w._weekly_sets(plan["days"])
+    for muscle, sets in plan["weekly_sets_by_muscle"].items():  # nothing under target goes unmentioned
+        if sets < target["min"]:
+            assert muscle in notes_of(plan).lower() or f" {w.MUSCLE_WORK[muscle]} " in notes_of(plan)
     json.dumps(plan)  # the plan must be storable as JSON
 
 
@@ -133,13 +155,13 @@ def test_every_experience_and_frequency_gives_a_valid_plan(experience, days_per_
     for goal in w.GOALS:
         plan = plan_for(experience=experience, days_per_week=days_per_week, equipment=equipment, goal=goal)
 
-        assert_valid_plan(plan, equipment=equipment)
+        assert_valid_plan(plan, equipment=equipment, requested_days=days_per_week)
 
 
 def test_same_inputs_give_the_same_plan_whatever_the_collection_order():
-    first = plan_for(equipment=["dumbbell", "cable", "barbell"], liked=["Chin-Up", "Leg_Press"],
+    first = plan_for(equipment=["dumbbell", "cable", "barbell"], liked=["Leg_Extensions", "Leg_Press"],
                      disliked=["Barbell_Squat", "Crunches"])
-    second = plan_for(equipment={"barbell", "cable", "dumbbell"}, liked=("Leg_Press", "Chin-Up"),
+    second = plan_for(equipment={"barbell", "cable", "dumbbell"}, liked=("Leg_Press", "Leg_Extensions"),
                       disliked={"Crunches", "Barbell_Squat"})
 
     assert first == second
@@ -153,27 +175,93 @@ def test_disliked_exercises_are_never_chosen(experience, days_per_week):
     plan = plan_for(experience=experience, days_per_week=days_per_week, disliked=disliked)
 
     assert_valid_plan(plan, equipment=ALL_EQUIPMENT, disliked=disliked)
-    assert slots_of(plan)
+    assert len(plan["days"]) == days_per_week
 
 
 @pytest.mark.parametrize("experience", w.EXPERIENCE_LEVELS)
 @pytest.mark.parametrize("days_per_week", range(2, 7))
-def test_bodyweight_only_users_always_get_a_complete_plan(experience, days_per_week):
+def test_bodyweight_only_users_get_every_true_bodyweight_option_and_are_told_what_is_missing(
+    experience, days_per_week,
+):
     plan = plan_for(experience=experience, days_per_week=days_per_week, equipment=set(), goal="general")
+    sets = plan["weekly_sets_by_muscle"]
 
-    assert all(len(day["slots"]) >= 3 for day in plan["days"])
+    assert all(len(day["slots"]) >= 2 for day in plan["days"])
     assert all(LIBRARY[i]["equipment"] == "bodyweight" for i in exercise_ids(plan))
-    assert all(plan["weekly_sets_by_muscle"][muscle] > 0 for muscle in ("chest", "back", "quads", "glutes"))
+    assert all(sets[muscle] > 0 for muscle in ("chest", "quads", "glutes", "triceps"))
+    assert sets["back"] == 0  # every pull needs something to hang from
+    assert ("No pulling exercise fits your equipment and dislikes, so pulling work is missing from this plan. "
+            "A pull-up bar or dumbbells would fix that.") in plan["notes"]
 
 
-def test_a_slot_with_no_fitting_exercise_uses_a_related_pattern_or_is_left_out():
-    plan = plan_for(experience="advanced", equipment=set())
-    upper_a = plan["days"][0]["slots"]
+@pytest.mark.parametrize("experience", w.EXPERIENCE_LEVELS)
+@pytest.mark.parametrize("days_per_week", range(2, 7))
+def test_a_pull_up_bar_completes_the_bodyweight_plan(experience, days_per_week):
+    plan = plan_for(experience=experience, days_per_week=days_per_week, equipment={"pullup_bar"})
 
-    # No bodyweight curl exists, so the biceps slot becomes a pull; nothing stands in for lateral raises.
-    assert [slot["pattern"] for slot in upper_a].count("biceps") == 0
-    assert sum(slot["pattern"].startswith("pull") for slot in upper_a) == 3
-    assert len(upper_a) == w.EXERCISES_PER_DAY["advanced"] - 1
+    assert len(plan["days"]) == days_per_week
+    assert plan["weekly_sets_by_muscle"]["back"] > 0
+    assert "pulling" not in notes_of(plan)
+
+
+@pytest.mark.parametrize("days_per_week", [5, 6])
+def test_days_with_no_main_lift_are_dropped_and_explained(days_per_week):
+    # A bar is all the user has, and they dislike everything done on it: nothing is left for a Pull day.
+    plan = plan_for(experience="none", days_per_week=days_per_week, equipment={"pullup_bar"}, disliked=BAR_PULLS)
+
+    assert_valid_plan(plan, equipment={"pullup_bar"}, disliked=BAR_PULLS, requested_days=days_per_week)
+    assert all(day["slots"] for day in plan["days"])
+    assert not any(day["name"].startswith("Pull") for day in plan["days"])
+    assert plan["settings"]["days_per_week"] == len(plan["days"]) == 4
+    assert f"so this plan has 4 training days instead of {days_per_week}." in notes_of(plan)
+    assert ("No pulling exercise fits your equipment and dislikes, so pulling work is missing from this plan. "
+            "Dumbbells or a kettlebell would fix that.") in plan["notes"]  # the bar they own is not suggested
+
+
+def test_a_day_left_with_only_accessories_is_dropped_too():
+    plan = plan_for(experience="advanced", days_per_week=6, equipment=set())
+
+    assert [day["name"] for day in plan["days"]] == ["Push A", "Legs A", "Push B", "Legs B"]
+    assert "No main lift fits your equipment and dislikes on Pull A and Pull B" in notes_of(plan)
+
+
+def test_a_plan_with_no_main_lift_at_all_raises():
+    main_lifts = {e["id"] for e in LIBRARY.values() if e["is_compound"] and e["equipment"] == "bodyweight"}
+
+    with pytest.raises(ValueError, match="no main lift fits"):
+        plan_for(equipment=set(), disliked=main_lifts)
+
+
+def test_work_left_out_while_the_muscle_is_still_trained_gets_a_softer_note():
+    plan = plan_for(experience="advanced", equipment=set())  # push-ups train shoulders; no raise fits
+
+    assert plan["weekly_sets_by_muscle"]["shoulders"] > 0
+    assert ("Some shoulder work was left out because nothing else fits your equipment and dislikes. "
+            "A resistance band or dumbbells would fix that.") in plan["notes"]
+
+
+def test_left_out_work_gets_no_equipment_hint_when_no_equipment_would_help():
+    owned = ALL_EQUIPMENT - {"other"}
+    calves = {e["id"] for e in LIBRARY.values() if e["pattern"] == "calves" and e["equipment"] != "other"}
+
+    plan = plan_for(experience="advanced", equipment=owned, disliked=calves)
+
+    assert "No calf exercise fits your equipment and dislikes, so calf work is missing from this plan." in plan["notes"]
+
+
+def test_muscles_under_the_weekly_target_are_named_in_one_note():
+    plan = plan_for(experience="beginner", days_per_week=3)
+
+    assert plan["notes"] == ["Biceps, triceps and calves: fewer weekly sets than the 6 this plan aims for. "
+                             "That still builds strength; more training days or equipment would close the gap."]
+
+
+def test_a_slot_with_no_fitting_exercise_uses_a_related_pattern():
+    upper_a = plan_for(experience="advanced", equipment={"dumbbell"})["days"][0]["slots"]
+
+    # No dumbbell pull-down exists, so the vertical-pull slot becomes a second row.
+    assert [slot["pattern"] for slot in upper_a].count("pull_horizontal") == 2
+    assert len(upper_a) == w.EXERCISES_PER_DAY["advanced"]
 
 
 def test_liked_exercise_wins_over_the_default_choice():
@@ -196,16 +284,8 @@ def test_beginners_get_fewer_compound_first_exercises_with_two_to_three_sets():
 
     for day in beginner["days"]:
         assert len(day["slots"]) <= w.EXERCISES_PER_DAY["beginner"] < len(advanced["days"][0]["slots"])
-        assert all(slot["pattern"] in w.COMPOUND_PATTERNS for slot in day["slots"][:3])
+        assert all(LIBRARY[slot["exercise_id"]]["is_compound"] for slot in day["slots"][:3])
         assert all(2 <= slot["sets"] <= 3 for slot in day["slots"])
-
-
-def test_rep_ranges_follow_compound_and_isolation_rules():
-    for slot in slots_of(plan_for(experience="advanced", days_per_week=6)):
-        if slot["pattern"] in w.COMPOUND_PATTERNS:
-            assert (slot["rep_min"], slot["rep_max"], slot["rest_seconds"]) == (6, 10, w.REST_SECONDS_COMPOUND)
-        else:
-            assert (slot["rep_min"], slot["rep_max"], slot["rest_seconds"]) == (10, 15, w.REST_SECONDS_ISOLATION)
 
 
 def test_new_lifters_get_beginner_level_lifts_and_repeat_them():
@@ -252,13 +332,22 @@ def test_trimming_takes_sets_from_direct_work_first_and_removes_empty_slots():
     assert [s["sets"] for s in days[0]["slots"]] == [4, 3, 3]  # input untouched
 
 
+def test_trimming_ties_go_to_the_accessory_slot_then_the_later_day():
+    def day(name):
+        return {"name": name, "slots": [{"pattern": "core", "exercise_id": "x", "sets": 3} for _ in range(2)]}
+
+    trimmed = w._trim_to_cap([day("A"), day("B")], 11)
+
+    assert [[s["sets"] for s in d["slots"]] for d in trimmed] == [[3, 3], [3, 2]]
+
+
 @pytest.mark.parametrize("experience", w.EXPERIENCE_LEVELS)
 @pytest.mark.parametrize("days_per_week", range(2, 7))
 @pytest.mark.parametrize("equipment", EQUIPMENT_SETS.values(), ids=EQUIPMENT_SETS.keys())
 def test_minors_get_a_conservative_plan(experience, days_per_week, equipment):
     plan = plan_for(experience=experience, days_per_week=days_per_week, equipment=equipment, is_minor=True)
 
-    assert_valid_plan(plan, equipment=equipment)
+    assert_valid_plan(plan, equipment=equipment, requested_days=days_per_week)
     assert plan["settings"]["is_minor"] is True
     assert plan["weekly_set_target"]["max"] <= w.MINOR_WEEKLY_SET_CAP
     assert all(len(day["slots"]) <= w.MINOR_MAX_EXERCISES_PER_DAY for day in plan["days"])
@@ -266,14 +355,14 @@ def test_minors_get_a_conservative_plan(experience, days_per_week, equipment):
         assert LIBRARY[slot["exercise_id"]]["level"] != "expert"
         assert slot["rep_min"] >= 8
         assert slot["sets"] <= w.MINOR_MAX_SETS
-    notes = " ".join(plan["notes"]).lower()
-    assert "technique comes first" in notes and "supervising" in notes
+    assert plan["notes"][:3] == list(w.MINOR_NOTES)
+    assert "technique comes first" in notes_of(plan).lower() and "supervising" in notes_of(plan)
 
 
-def test_adults_get_no_notes_and_may_get_expert_lifts():
+def test_adults_get_no_minor_notes_and_may_get_expert_lifts():
     plan = plan_for(experience="advanced", days_per_week=6)
 
-    assert plan["notes"] == []
+    assert not set(w.MINOR_NOTES) & set(plan["notes"])
     assert any(LIBRARY[i]["level"] == "expert" for i in exercise_ids(plan))
 
 
@@ -359,13 +448,22 @@ def test_swap_keeps_the_minor_rules():
 
 
 def test_swap_raises_when_the_slot_is_unknown_or_nothing_else_fits():
-    plan = plan_for(equipment=set())
+    plan = plan_for(equipment={"pullup_bar"})
     row = next(slot for slot in slots_of(plan) if slot["exercise_id"] == "Inverted_Row")
 
     with pytest.raises(ValueError, match="no slot 'nope'"):
-        w.swap_exercise(plan, "nope", equipment=set())
+        w.swap_exercise(plan, "nope", equipment={"pullup_bar"})
     with pytest.raises(ValueError, match="no other pull_horizontal exercise"):
-        w.swap_exercise(plan, row["slot_id"], equipment=set())
+        w.swap_exercise(plan, row["slot_id"], equipment={"pullup_bar"})
+
+
+def test_a_misspelt_equipment_class_is_named_instead_of_looking_like_nothing_fits():
+    plan = plan_for()
+
+    with pytest.raises(ValueError, match=r"unknown equipment \['dumbell'\]"):
+        w.swap_exercise(plan, plan["days"][0]["slots"][0]["slot_id"], equipment={"dumbell"})
+    with pytest.raises(ValueError, match=r"unknown equipment \['dumbell'\]"):
+        w.alternatives("Barbell_Squat", equipment={"dumbell"})
 
 
 def test_alternatives_share_the_pattern_and_fit_the_equipment():
@@ -377,168 +475,35 @@ def test_alternatives_share_the_pattern_and_fit_the_equipment():
     assert LIBRARY["Bodyweight_Squat"]["name"] == "Bodyweight Squat"  # copies, not the cached library
 
 
-def test_alternatives_default_limit_and_unknown_id():
+def test_alternatives_default_limit_and_unknown_ids():
     assert len(w.alternatives("Crunches", equipment=ALL_EQUIPMENT)) == 5
     assert "Plank" not in [e["id"] for e in w.alternatives("Crunches", equipment=set(), limit=50)]
     with pytest.raises(ValueError, match="unknown exercise id"):
         w.alternatives("Not_A_Real_Exercise", equipment=ALL_EQUIPMENT)
+    with pytest.raises(ValueError, match="experience must be one of"):
+        w.alternatives("Crunches", equipment=ALL_EQUIPMENT, experience="expert")
 
 
-# ---------- next_targets ----------
+def test_alternatives_hide_expert_lifts_unless_the_user_may_be_given_them():
+    def squat_ids(**who):
+        return [e["id"] for e in w.alternatives("Barbell_Squat", equipment=ALL_EQUIPMENT, limit=50, **who)]
 
-def slot_for(exercise_id, sets=3, rep_min=8, rep_max=12):
-    return {"slot_id": "d1s1", "pattern": LIBRARY[exercise_id]["pattern"], "exercise_id": exercise_id, "sets": sets,
-            "rep_min": rep_min, "rep_max": rep_max, "rest_seconds": 120}
-
-
-def test_first_session_asks_for_a_weight_with_reps_in_reserve():
-    result = w.next_targets(slot_for("Barbell_Squat"), [])
-
-    assert result["weight_kg"] is None
-    assert result["target_reps"] == [8, 8, 8]
-    assert "about 2 reps more than the target" in result["message"]
-    assert w.SHOWING_UP in result["message"]
+    assert "Front_Barbell_Squat" not in squat_ids()  # strictest cap by default
+    assert "Front_Barbell_Squat" not in squat_ids(experience="advanced")  # still a minor by default
+    assert "Front_Barbell_Squat" not in squat_ids(experience="beginner", is_minor=False)
+    assert "Front_Barbell_Squat" in squat_ids(experience="advanced", is_minor=False)
 
 
-def test_sessions_without_reps_are_ignored():
-    result = w.next_targets(slot_for("Barbell_Squat"), [{"weight_kg": 60, "reps": []}])
+@pytest.mark.parametrize("liked", [(), ("Machine_Bench_Press",), ("Pushups", "Cable_Chest_Press")])
+def test_alternatives_lead_with_the_exercise_a_swap_would_pick(liked):
+    plan = plan_for()
+    slot = plan["days"][0]["slots"][0]
+    today = {s["exercise_id"] for s in plan["days"][0]["slots"]}
 
-    assert result["weight_kg"] is None
+    options = w.alternatives(slot["exercise_id"], equipment=ALL_EQUIPMENT, liked=liked, limit=50,
+                             **{key: plan["settings"][key] for key in ("experience", "is_minor")})
+    swapped = w.swap_exercise(plan, slot["slot_id"], equipment=ALL_EQUIPMENT, liked=liked)
 
-
-@pytest.mark.parametrize(("exercise_id", "step"), [
-    ("Barbell_Squat", 5.0), ("Romanian_Deadlift", 5.0), ("Barbell_Bench_Press_-_Medium_Grip", 2.5),
-    ("Wide-Grip_Lat_Pulldown", 2.5), ("Dumbbell_Bench_Press", 2.5), ("Dumbbell_Bicep_Curl", 1.0),
-    ("Leg_Extensions", 2.5),
-])
-def test_topping_out_every_set_adds_the_smallest_sensible_weight(exercise_id, step):
-    history = [{"weight_kg": 40, "reps": [10, 9, 8]}, {"weight_kg": 40, "reps": [12, 12, 13]}]
-
-    result = w.next_targets(slot_for(exercise_id), history)
-
-    assert result["weight_kg"] == 40 + step
-    assert result["target_reps"] == [8, 8, 8]
-    assert f"add {step:g} kg" in result["message"]
-
-
-def test_bodyweight_exercise_with_no_load_progresses_by_adding_weight():
-    result = w.next_targets(slot_for("Pullups"), [{"weight_kg": None, "reps": [12, 12, 12]}])
-
-    assert result["weight_kg"] == w.UPPER_BODY_STEP_KG
-
-
-def test_otherwise_keep_the_weight_and_add_a_rep_to_the_first_lowest_set():
-    history = [{"weight_kg": 60, "reps": [12, 9, 9]}]
-    before = copy.deepcopy(history)
-
-    result = w.next_targets(slot_for("Barbell_Squat"), history)
-
-    assert result["weight_kg"] == 60
-    assert result["target_reps"] == [12, 10, 9]
-    assert "one more rep on your lowest set" in result["message"]
-    assert history == before
-
-
-def test_two_sessions_of_falling_reps_at_the_same_weight_suggest_a_reset():
-    history = [
-        {"weight_kg": 65, "reps": [10, 9, 8]}, {"weight_kg": 65, "reps": [9, 8, 8]},
-        {"weight_kg": 65, "reps": [8, 8, 7]},
-    ]
-
-    result = w.next_targets(slot_for("Barbell_Squat"), history)
-
-    assert result["weight_kg"] == 58.5  # 10% lighter
-    assert result["target_reps"] == [8, 8, 8]
-    assert "hold at 65 kg" in result["message"] and w.SHOWING_UP in result["message"]
-
-
-@pytest.mark.parametrize("history", [
-    [{"weight_kg": 60, "reps": [10, 9, 8]}, {"weight_kg": 60, "reps": [9, 8, 8]}],  # only one dip
-    [{"weight_kg": 55, "reps": [10, 9, 8]}, {"weight_kg": 60, "reps": [9, 8, 8]},
-     {"weight_kg": 60, "reps": [8, 8, 7]}],  # weight went up in between
-    [{"weight_kg": 60, "reps": [9, 8, 8]}, {"weight_kg": 60, "reps": [9, 8, 8]},
-     {"weight_kg": 60, "reps": [8, 8, 7]}],  # held, then one dip
-])
-def test_no_reset_without_two_consecutive_dips_at_one_weight(history):
-    result = w.next_targets(slot_for("Barbell_Squat"), history)
-
-    assert result["weight_kg"] == 60
-    assert sum(result["target_reps"]) == sum(history[-1]["reps"]) + 1
-
-
-def test_stalling_without_added_weight_just_asks_to_match_last_time():
-    history = [{"weight_kg": None, "reps": [10, 9, 8]}, {"weight_kg": None, "reps": [9, 8, 8]},
-               {"weight_kg": None, "reps": [8, 8, 7]}]
-
-    result = w.next_targets(slot_for("Pullups"), history)
-
-    assert result["weight_kg"] == 0
-    assert result["target_reps"] == [8, 8, 7]
-    assert "match your last session" in result["message"]
-
-
-def test_next_targets_rejects_an_unknown_exercise():
-    with pytest.raises(ValueError, match="unknown exercise id"):
-        w.next_targets({**slot_for("Barbell_Squat"), "exercise_id": "Not_A_Real_Exercise"}, [])
-
-
-# ---------- consistency ----------
-
-def week_of(weeks_ago, sessions):
-    return [MONDAY - timedelta(weeks=weeks_ago) + timedelta(days=day) for day in range(sessions)]
-
-
-def test_no_sessions_yet_is_a_gentle_start():
-    result = w.consistency([], 4, MONDAY)
-
-    assert result == {"sessions_this_week": 0, "target_sessions": 3, "streak_weeks": 0,
-                      "message": "The first session is the hardest one to start. Any day works."}
-
-
-def test_this_week_runs_monday_to_sunday_and_counts_each_date_once():
-    sunday_before = MONDAY - timedelta(days=1)
-    wednesday = MONDAY + timedelta(days=2)
-    dates = [sunday_before, MONDAY, MONDAY, wednesday, wednesday + timedelta(days=3)]  # last one is in the future
-
-    result = w.consistency(dates, 4, wednesday)
-
-    assert result["sessions_this_week"] == 2
-    assert result["message"] == "2 of 4 done this week. Every session counts."
-
-
-def test_streak_counts_weeks_that_missed_at_most_one_planned_session():
-    dates = week_of(1, 3) + week_of(2, 4) + week_of(3, 3) + week_of(4, 2) + week_of(5, 4)
-
-    result = w.consistency(dates, 4, MONDAY)
-
-    assert result["streak_weeks"] == 3  # the 2-session week breaks it; the unfinished week does not
-    assert result["sessions_this_week"] == 0
-    assert result["message"] == "3 weeks in a row. That consistency is what gets results."
-
-
-def test_current_week_joins_the_streak_once_it_meets_the_target():
-    dates = week_of(0, 3) + week_of(1, 3)
-
-    result = w.consistency(dates, 4, MONDAY + timedelta(days=6))
-
-    assert result["streak_weeks"] == 2
-    assert result["sessions_this_week"] == 3
-
-
-def test_a_missed_week_resets_the_streak_without_scolding():
-    result = w.consistency(week_of(2, 4), 4, MONDAY)
-
-    assert result["streak_weeks"] == 0
-    assert result["message"] == "A new week is a fresh start. One session gets you rolling."
-
-
-def test_finishing_every_planned_session_is_celebrated():
-    result = w.consistency(week_of(0, 3), 3, MONDAY + timedelta(days=4))
-
-    assert result["streak_weeks"] == 1
-    assert result["message"] == "Every planned session done this week. Enjoy the rest."
-
-
-def test_one_planned_day_still_needs_one_session():
-    assert w.consistency([], 1, MONDAY)["target_sessions"] == 1
-    assert w.consistency([MONDAY], 1, MONDAY)["streak_weeks"] == 1
+    first_free = next(option["id"] for option in options if option["id"] not in today)
+    assert swapped["days"][0]["slots"][0]["exercise_id"] == first_free
+    assert [option["id"] for option in options[:len(liked)]] == sorted(liked, key=list(LIBRARY).index)
