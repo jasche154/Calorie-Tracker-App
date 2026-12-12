@@ -28,6 +28,8 @@ logger = logging.getLogger(__name__)
 
 MIGRATIONS_DIR = Path(__file__).parent / "migrations"
 BASELINE = "0001"
+# How long a second process waits for one that is already migrating before giving up.
+LOCK_WAIT_MS = 60_000
 
 
 def _database_file(engine: Engine) -> Path | None:
@@ -77,6 +79,7 @@ def _one_sqlite_transaction(connection: Connection) -> Iterator[None]:
         # keys on, dropping a table that others point at fails. The pragma is ignored inside
         # a transaction, so it is switched before BEGIN.
         connection.exec_driver_sql("PRAGMA foreign_keys=OFF")
+        connection.exec_driver_sql(f"PRAGMA busy_timeout={LOCK_WAIT_MS}")
         connection.exec_driver_sql("BEGIN IMMEDIATE")
         try:
             already_broken = _rows_with_missing_parents(connection)
@@ -88,7 +91,10 @@ def _one_sqlite_transaction(connection: Connection) -> Iterator[None]:
                 raise RuntimeError(f"Migration left rows pointing at missing rows: {sorted(newly_broken)[:5]}")
             connection.exec_driver_sql("COMMIT")
         except BaseException:  # including Ctrl+C
-            connection.exec_driver_sql("ROLLBACK")
+            # SQLite may already have rolled back by itself (disk full, I/O error); a second
+            # ROLLBACK would then fail and hide the real error.
+            if raw.in_transaction:
+                connection.exec_driver_sql("ROLLBACK")
             raise
         connection.exec_driver_sql("PRAGMA foreign_keys=ON")
         raw.isolation_level = driver_mode
@@ -129,15 +135,17 @@ def upgrade(engine: Engine) -> None:
 
     with engine.connect() as connection:
         if not _is_behind(connection, config):
-            return
-        has_data = bool(inspect(connection).get_table_names())
-    if db_file and has_data:
-        _save_pre_upgrade_copy(db_file)
+            return  # the usual case: nothing to do, and no write lock taken
 
     with engine.connect() as connection, _one_transaction(connection):
         # Checked again now that the write lock is held: another process may have just done it.
-        if _is_behind(connection, config):
-            _apply(connection, config)
+        if not _is_behind(connection, config):
+            return
+        if db_file and inspect(connection).get_table_names():
+            # Taken under the lock, so it is always the state right before this upgrade and
+            # never a copy of a database some other process has already upgraded.
+            _save_pre_upgrade_copy(db_file)
+        _apply(connection, config)
 
 
 if __name__ == "__main__":
