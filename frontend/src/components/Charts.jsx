@@ -71,7 +71,7 @@ export default function Charts({ units, refreshKey }) {
                 <YAxis tick={{ fontSize: 12 }} />
                 <Tooltip />
                 <Bar dataKey="calories" name="Calories" fill="var(--cal)" radius={[3, 3, 0, 0]} />
-                {targets && <ReferenceLine y={targets.calories.value} stroke="var(--ink)" strokeDasharray="4 4" label={{ value: 'current target', position: 'insideTopRight', fontSize: 11 }} />}
+                {targets && <ReferenceLine y={targets.calories.value} stroke="var(--ink)" strokeDasharray="4 4" label={{ value: 'current target', position: 'insideTopLeft', fontSize: 11 }} />}
               </BarChart>
             </ResponsiveContainer>
           ) : <p className="empty">Log food to see daily calories.</p>}
@@ -86,7 +86,7 @@ export default function Charts({ units, refreshKey }) {
                 <YAxis tick={{ fontSize: 12 }} />
                 <Tooltip />
                 <Bar dataKey="protein" name="Protein" fill="var(--protein)" radius={[3, 3, 0, 0]} />
-                {targets && <ReferenceLine y={targets.protein.value} stroke="var(--ink)" strokeDasharray="4 4" label={{ value: 'current target', position: 'insideTopRight', fontSize: 11 }} />}
+                {targets && <ReferenceLine y={targets.protein.value} stroke="var(--ink)" strokeDasharray="4 4" label={{ value: 'current target', position: 'insideTopLeft', fontSize: 11 }} />}
               </BarChart>
             </ResponsiveContainer>
           ) : <p className="empty">Log food to see daily protein.</p>}

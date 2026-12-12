@@ -147,7 +147,7 @@ label input, label select { text-transform: none; letter-spacing: normal; font-w
 .food-row__status.error { color: var(--danger); }
 .food-row__add button[aria-disabled='true'] { opacity: 0.5; cursor: progress; }
 .food-row__add { display: flex; align-items: center; gap: 6px; flex-shrink: 0; }
-.food-row__add input { width: 72px; }
+.food-row__add input { width: 84px; }
 .custom-food { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
 .custom-food label { flex: 1 1 110px; }
 .custom-food label:first-child, .custom-food__note { flex: 1 1 100%; margin: 0; }
