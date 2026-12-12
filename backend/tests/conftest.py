@@ -3,14 +3,14 @@ import sys
 
 import pytest
 from fastapi.testclient import TestClient
-from sqlalchemy import create_engine
+from sqlalchemy import create_engine, event
 from sqlalchemy.orm import sessionmaker
 from sqlalchemy.pool import StaticPool
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(__file__)))
 os.environ.setdefault("DATABASE_URL", "sqlite://")
 
-from database import Base, get_db  # noqa: E402
+from database import Base, enable_foreign_keys, get_db  # noqa: E402
 from food_provider import FoodProviderError, get_food_provider  # noqa: E402
 from main import app  # noqa: E402
 
@@ -45,6 +45,7 @@ def client(provider):
     engine = create_engine(
         "sqlite://", connect_args={"check_same_thread": False}, poolclass=StaticPool
     )
+    event.listen(engine, "connect", enable_foreign_keys)
     Base.metadata.create_all(engine)
     TestingSession = sessionmaker(bind=engine, autoflush=False)
 

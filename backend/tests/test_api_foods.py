@@ -93,6 +93,38 @@ def test_search_returns_502_when_api_down_and_nothing_local(client, provider):
     assert client.get("/api/foods/search", params={"q": "pizza"}).status_code == 502
 
 
+LASAGNA = {"name": "Mom's lasagna", "calories": 160, "protein": 9, "carbs": 14, "fat": 7}
+
+
+def test_custom_foods_come_first_in_every_search(client, provider):
+    custom = client.post("/api/foods", json=LASAGNA).json()
+    client.post("/api/foods", json={**LASAGNA, "name": "Rice bowl"})
+
+    from_api = client.get("/api/foods/search", params={"q": "lasagna"}).json()
+    assert from_api["source"] == "api"
+    assert [f["id"] for f in from_api["results"]][0] == custom["id"]
+    assert len(from_api["results"]) == 3  # the custom match plus the two provider foods, not "Rice bowl"
+
+    from_cache = client.get("/api/foods/search", params={"q": "LASAGNA"}).json()
+    assert from_cache["source"] == "cache"
+    assert from_cache["results"][0]["id"] == custom["id"]
+
+
+def test_custom_food_is_found_when_the_api_has_no_match(client, provider):
+    custom = client.post("/api/foods", json=LASAGNA).json()
+    provider.foods = []
+    results = client.get("/api/foods/search", params={"q": "mom's lasagna"}).json()["results"]
+    assert [f["id"] for f in results] == [custom["id"]]
+
+
+def test_offline_search_takes_wildcards_literally(client, provider):
+    client.post("/api/foods", json=LASAGNA)
+    provider.fail = True
+    assert client.get("/api/foods/search", params={"q": "%%"}).status_code == 502
+    assert client.get("/api/foods/search", params={"q": "l_sagna"}).status_code == 502
+    assert client.get("/api/foods/search", params={"q": "lasagna"}).json()["source"] == "local"
+
+
 def test_search_rejects_too_short_query(client):
     assert client.get("/api/foods/search", params={"q": "a"}).status_code == 422
 

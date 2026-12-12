@@ -1,3 +1,4 @@
+import logging
 import os
 
 from fastapi import FastAPI, Request
@@ -5,10 +6,13 @@ from fastapi.encoders import jsonable_encoder
 from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
+from sqlalchemy.exc import IntegrityError
 
 import models  # noqa: F401  (registers tables on Base.metadata)
 from database import Base, engine
 from routers import foods, logs, profile
+
+logger = logging.getLogger(__name__)
 
 FRONTEND_ORIGINS = os.getenv("FRONTEND_ORIGINS", "http://localhost:5173,http://127.0.0.1:5173").split(",")
 
@@ -37,3 +41,13 @@ async def validation_error(request: Request, exc: RequestValidationError) -> JSO
     # serialized, which turned the 422 into a 500.
     errors = [{k: v for k, v in e.items() if k not in ("input", "ctx")} for e in exc.errors()]
     return JSONResponse(status_code=422, content={"detail": jsonable_encoder(errors)})
+
+
+@app.exception_handler(IntegrityError)
+async def write_conflict(request: Request, exc: IntegrityError) -> JSONResponse:
+    # Two requests wrote the same row at once (double submit, two tabs): the first one won.
+    logger.warning("Write conflict on %s %r: %s", request.method, request.url.path, exc.orig)
+    return JSONResponse(
+        status_code=409,
+        content={"detail": "That was saved by another request at the same moment. Refresh to see it."},
+    )

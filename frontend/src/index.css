@@ -4,8 +4,10 @@
   --ink: #1b1a17;
   --muted: #6f6a60;
   --line: #e2ddd1;
+  --line-strong: #8f897d; /* form control outlines: 3.4:1 on --surface (--line is 1.3:1) */
   --grid: #ebe6da;
   --accent: #e8552a;      /* calories / primary */
+  --accent-strong: #c2410c; /* accent as a background under white text (5.1:1; --accent is 3.6:1) */
   --cal: #e8552a;
   --protein: #1f7a6d;     /* protein */
   --carbs: #d9a21b;
@@ -27,7 +29,7 @@ body {
   background: var(--paper);
   color: var(--ink);
   font-family: var(--font-body);
-  font-size: 15px;
+  font-size: 0.9375rem; /* 15px at the default size, and follows the reader's browser text size */
   line-height: 1.5;
 }
 
