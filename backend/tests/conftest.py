@@ -15,7 +15,11 @@ os.environ.setdefault("DATABASE_URL", "sqlite://")
 os.environ.setdefault("DEV_MODE", "1")
 # No background thread and no calls to PubMed while testing.
 os.environ["EVIDENCE_REFRESH"] = "off"
+# The AI section is off unless a test switches it on, whatever the machine running the tests has set.
+os.environ["AI_FEATURES"] = "off"
+os.environ.pop("ANTHROPIC_API_KEY", None)
 
+from ai_provider import AIProviderError, get_ai_provider
 from database import Base, enable_foreign_keys, get_db
 from food_provider import FoodProviderError, get_barcode_lookup, get_food_provider
 from mailer import MailError, get_mailer
@@ -47,6 +51,24 @@ class FakeProvider:
         if self.fail:
             raise FoodProviderError("down")
         return next((dict(f) for f in self.foods if f["external_id"] == f"off:{code}"), None)
+
+
+class FakeCoach:
+    """Stands in for Claude: records what it was sent; `fail` simulates an outage."""
+
+    def __init__(self):
+        self.calls: list[dict] = []
+        self.fail = False
+        self.reply = "Add a pot of yogurt to breakfast."
+        self.before_answering = None  # called while the question is "at the provider"
+
+    def __call__(self, system: str, content: str) -> str:
+        self.calls.append({"system": system, "content": content})
+        if self.before_answering:
+            self.before_answering()
+        if self.fail:
+            raise AIProviderError("down")
+        return self.reply
 
 
 class FakeMailer:
@@ -86,6 +108,11 @@ def mailer():
 
 
 @pytest.fixture
+def coach():
+    return FakeCoach()
+
+
+@pytest.fixture
 def session_factory():
     """Sessions on the same in-memory database the client uses, for rows no endpoint can create."""
     engine = create_engine(
@@ -97,7 +124,7 @@ def session_factory():
 
 
 @pytest.fixture
-def anon_client(provider, mailer, session_factory):
+def anon_client(provider, mailer, coach, session_factory):
     """A browser that has not signed in."""
     def override_db():
         db = session_factory()
@@ -110,6 +137,7 @@ def anon_client(provider, mailer, session_factory):
     app.dependency_overrides[get_food_provider] = lambda: provider
     app.dependency_overrides[get_barcode_lookup] = lambda: provider.lookup
     app.dependency_overrides[get_mailer] = lambda: mailer
+    app.dependency_overrides[get_ai_provider] = lambda: coach
     with TestClient(app) as c:
         yield c
     app.dependency_overrides.clear()

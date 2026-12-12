@@ -7,6 +7,7 @@ from fastapi import APIRouter, Cookie, Depends, HTTPException, Request, Response
 from pydantic import AfterValidator, BaseModel, Field, StringConstraints
 from sqlalchemy.orm import Session
 
+import ai_access
 import auth
 import settings
 import training_plans
@@ -214,6 +215,7 @@ def export_account(user: User = Depends(auth.current_user), db: Session = Depend
         "custom_foods": [FoodOut.model_validate(f).model_dump() for f in foods],
         "training": training_plans.export_of(db, user),
         "recipes": preferences_of(db, user),
+        "ai": ai_access.export_of(db, user),
     }
 
 

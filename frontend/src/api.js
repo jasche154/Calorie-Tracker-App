@@ -6,6 +6,7 @@ const FIELD_LABELS = {
   serving_g: 'Serving size (g)', serving_label: 'Serving name', servings: 'Servings',
   reps: 'Reps', days_per_week: 'Days per week', equipment: 'Equipment', experience: 'Experience',
   diet: 'Diet', styles: 'Styles', exclude_ingredients: 'Ingredients to leave out', meal_type: 'Meal',
+  question: 'Question',
 }
 
 function describeValidationError({ loc, msg }) {
@@ -94,7 +95,17 @@ export const api = {
   getEvidenceStatus: () => request('/evidence/status'),
   getPapers: ({ topic = '', limit = 20, offset = 0 } = {}) =>
     request(`/evidence/papers?topic=${encodeURIComponent(topic)}&limit=${limit}&offset=${offset}`),
+  getCheckin: () => request(`/checkin?today=${today()}`),
+  // The AI section. Where the server has it switched off, the status says so and nothing is shown.
+  getAiStatus: () => request('/ai/status'),
+  aiOptIn: () => request('/ai/consent', { method: 'PUT', body: { accept: true } }),
+  aiOptOut: () => request('/ai/consent', { method: 'DELETE' }),
+  askCoach: (question) => request('/ai/coach', { method: 'POST', body: { question, today: today() } }),
 }
+
+// Same limits as backend/routers/ai.py.
+export const MIN_QUESTION_CHARS = 3
+export const MAX_QUESTION_CHARS = 500
 
 // The most the recipe search returns: enough to browse the whole library.
 const RECIPE_SEARCH_LIMIT = 100
