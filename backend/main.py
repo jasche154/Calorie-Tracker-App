@@ -46,7 +46,7 @@ async def validation_error(request: Request, exc: RequestValidationError) -> JSO
 @app.exception_handler(IntegrityError)
 async def write_conflict(request: Request, exc: IntegrityError) -> JSONResponse:
     # Two requests wrote the same row at once (double submit, two tabs): the first one won.
-    logger.warning("Write conflict on %s %s: %s", request.method, request.url.path, exc.orig)
+    logger.warning("Write conflict on %s %r: %s", request.method, request.url.path, exc.orig)
     return JSONResponse(
         status_code=409,
         content={"detail": "That was saved by another request at the same moment. Refresh to see it."},
