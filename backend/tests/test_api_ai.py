@@ -395,6 +395,53 @@ def test_a_second_question_while_the_first_is_being_answered_is_turned_away_unco
     assert client.post("/api/ai/coach", json=QUESTION).status_code == 200
 
 
+def test_the_whole_app_only_waits_on_a_few_answers_at_once(client, coach, ai_on, monkeypatch):
+    opted_in(client)
+    monkeypatch.setattr(ai_routes, "_asking", set(range(1000, 1000 + ai_routes.MAX_CALLS_IN_FLIGHT)))
+    assert call(client, "post", "/api/ai/coach", QUESTION) == (503, ai_routes.ALL_BUSY)
+    assert coach.calls == []
+
+
+@pytest.mark.parametrize("stale_date, expected_taken, expected_count", [(False, [False, True], 20), (True, [True, True], 2)])
+def test_questions_sent_at_the_same_moment_are_each_counted_once(tmp_path, stale_date, expected_taken, expected_count):
+    """Two connections, so the two UPDATEs really race (the shared in-memory database has only one)."""
+    import threading
+    from types import SimpleNamespace
+
+    from sqlalchemy import create_engine
+    from sqlalchemy.orm import sessionmaker
+
+    from database import Base
+
+    engine = create_engine(f"sqlite:///{tmp_path / 'race.db'}")
+    Base.metadata.create_all(engine)
+    session = sessionmaker(engine)
+    today = date.today()
+    with session() as db:
+        db.add(AiSettings(
+            user_id=1, usage_count=ai_access.MAX_QUESTIONS_PER_DAY - 1,
+            usage_date=today - timedelta(days=1) if stale_date else today,
+        ))
+        db.commit()
+    start, taken = threading.Barrier(2), []
+
+    def ask():
+        with session() as db:
+            start.wait()
+            taken.append(ai_access.take_question(db, SimpleNamespace(id=1), today))
+
+    threads = [threading.Thread(target=ask) for _ in range(2)]
+    for thread in threads:
+        thread.start()
+    for thread in threads:
+        thread.join()
+
+    with session() as db:
+        assert db.query(AiSettings).one().usage_count == expected_count
+    assert sorted(taken) == expected_taken
+    engine.dispose()
+
+
 def test_a_rejected_question_is_not_counted(client, coach, ai_on, session_factory):
     opted_in(client)
     client.post("/api/ai/coach", json={"question": "x"})

@@ -69,3 +69,22 @@ it('sends one request however many times Ask is pressed, and bounds the question
   expect(screen.getByRole('button', { name: 'Asking…' })).toBeDisabled()
   expect(api.askCoach).toHaveBeenCalledOnce()
 })
+
+it('does not send a question that is too short once its spaces are trimmed', async () => {
+  const user = userEvent.setup()
+  vi.spyOn(api, 'askCoach')
+  render(<AskCoach />)
+  await user.type(screen.getByLabelText('Your question'), '   a{Enter}')
+  expect(await screen.findByRole('alert')).toHaveTextContent('at least 3 characters')
+  expect(api.askCoach).not.toHaveBeenCalled()
+})
+
+it.each([403, 404])('tells the app when the coach is no longer available to this person (%i)', async (status) => {
+  const user = userEvent.setup()
+  vi.spyOn(api, 'askCoach').mockRejectedValue(Object.assign(new Error('Not available'), { status }))
+  const onUnavailable = vi.fn()
+  render(<AskCoach onUnavailable={onUnavailable} />)
+  await user.type(screen.getByLabelText('Your question'), 'More protein?{Enter}')
+  expect(await screen.findByRole('alert')).toHaveTextContent('Not available')
+  expect(onUnavailable).toHaveBeenCalledOnce()
+})

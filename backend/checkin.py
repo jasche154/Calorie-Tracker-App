@@ -46,6 +46,13 @@ KEEP_GOING = {
     "reason": "What you are doing is working as planned. There is nothing to change this week.",
     "guidelines": [],
 }
+# For someone with no food, weight or training in the week: "working as planned" would be untrue.
+NOTHING_YET = {
+    "kind": "nothing_yet",
+    "text": "Nothing to suggest yet.",
+    "reason": "Once there are a few days to look at, a suggestion shows here.",
+    "guidelines": [],
+}
 ESTIMATE_NOTE = (
     "A rough estimate of your maintenance calories from your own last two weeks: what you logged and how "
     "your weight trend moved. Water weight and missed entries can shift it by a few hundred calories. "
@@ -217,7 +224,7 @@ def weekly_checkin(
 
     The suggestion is the first that applies: ease off (adults losing faster than 1% a week), log more
     days, protein well under target, calories far from target against the goal (adults), training
-    short of the plan, and otherwise "keep going".
+    short of the plan, and otherwise "keep going" (or "nothing yet" when the week is empty).
     """
     logged = _between(days, today)
     trend = None if is_minor else weight_trend_change(weights, today)
@@ -225,6 +232,7 @@ def weekly_checkin(
     calories = round(_mean([day["calories"] for day in logged])) if logged else None
     protein = round(_mean([day["protein"] for day in logged])) if logged else None
     has_enough_logged = len(logged) >= MIN_LOGGED_DAYS
+    has_anything = bool(logged) or trend is not None or workouts_done > 0
     # "maintain" for an under-18 who picked a cut is already what their targets were worked out for.
     candidates = (
         _ease_off(trend),
@@ -244,6 +252,6 @@ def weekly_checkin(
             "weight_change_kg": round(trend["change_kg"], 2) if trend else None,
             "workouts": None if planned_days is None else {"done": workouts_done, "planned": planned_days},
         },
-        "suggestion": next((found for found in candidates if found), KEEP_GOING),
+        "suggestion": next((found for found in candidates if found), KEEP_GOING if has_anything else NOTHING_YET),
         "estimate": None if is_minor else maintenance_estimate(days, weights, today),
     }

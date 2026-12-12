@@ -155,6 +155,8 @@ about AI.
 - It costs money, and the bill is the operator's. Each question is one API call capped at 2,000 output
   tokens; each person can ask 20 questions a day (`ai_access.MAX_QUESTIONS_PER_DAY`), counted whether or
   not the call succeeds, one question at a time, and everyone together `AI_MAX_QUESTIONS_PER_DAY`.
+  At most 8 questions are at the provider at once (`routers/ai.MAX_CALLS_IN_FLIGHT`), so a slow provider
+  cannot stall the rest of the app; beyond that the coach says it is busy.
 - It is general information, not medical advice. The fixed rules sent with every question
   (`ai_coach.RULES`) say so, and tell the model to stop coaching and point to a doctor, or to emergency
   services or a crisis line, when a message calls for that. A model can still get things wrong.

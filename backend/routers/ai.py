@@ -36,13 +36,20 @@ MAX_QUESTION_CHARS = 500
 # About twice the 120 words the coach is asked for; anything longer did not follow its rules.
 MAX_ANSWER_CHARS = 1500
 NOTICE = "AI-generated, general information, not medical advice"
-COACH_UNAVAILABLE = "The coach could not answer just now. Nothing was lost; try again in a little while."
+# Says that it counted: a failed call is charged against the day like any other (see ask_coach).
+COACH_UNAVAILABLE = (
+    "The coach could not answer just now. It still counted as one of today's questions, "
+    "so wait a little while before you try again."
+)
 LIMIT_REACHED = (
     f"You have asked {ai_access.MAX_QUESTIONS_PER_DAY} questions today, which is the daily limit. "
     "You can ask again tomorrow."
 )
 DAY_FULL = "The coach has answered as many questions as it can today. You can ask again tomorrow."
 BUSY = "Your last question is still being answered. Wait for it, then ask again."
+ALL_BUSY = "The coach is busy just now. Try again in a minute."
+# Every call holds one of the server's request threads; this keeps the rest of the app answering.
+MAX_CALLS_IN_FLIGHT = 8
 # People with a question at the provider right now. Each call holds a request thread for up to
 # ai_provider.TIMEOUT_SECONDS, so one person gets one at a time.
 # shortcut: in memory, so per process; move it to the database if the app ever runs several workers.
@@ -55,6 +62,8 @@ def one_at_a_time(user_id: int) -> Iterator[None]:
     with _asking_lock:
         if user_id in _asking:
             raise HTTPException(status_code=429, detail=BUSY)
+        if len(_asking) >= MAX_CALLS_IN_FLIGHT:
+            raise HTTPException(status_code=503, detail=ALL_BUSY)
         _asking.add(user_id)
     try:
         yield

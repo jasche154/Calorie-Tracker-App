@@ -50,8 +50,11 @@ export default function ThisWeek({ units, refreshKey }) {
     sourcesButton.current?.focus() // back to the link that opened them, not the top of the page
   }
 
-  if (error) return <p className="muted small" role="status">This week's summary could not be loaded: {error}</p>
-  if (!week) return <p className="muted">Loading this week…</p>
+  if (!week) {
+    return error
+      ? <p className="muted small" role="status">This week's summary could not be loaded: {error}</p>
+      : <p className="muted">Loading this week…</p>
+  }
 
   const { summary, suggestion, estimate } = week
   const hasNothingYet = summary.days_logged === 0 && summary.weight_change_kg == null && !summary.workouts?.done
@@ -62,20 +65,24 @@ export default function ThisWeek({ units, refreshKey }) {
       <section className="card week" aria-labelledby="week-heading">
         <h2 id="week-heading">This week</h2>
         <p className="muted small">The last 7 days, {formatDay(week.start)} to {formatDay(week.end)}.</p>
+        {/* A failed refresh keeps what was already shown. */}
+        {error && <p className="muted small" role="status">This could not be refreshed: {error}</p>}
         {hasNothingYet
           ? <p className="muted">Nothing to sum up yet. Once a few days are logged, your week shows here in a few numbers.</p>
           : <Facts summary={summary} units={units} />}
-        <div className="week__suggestion">
-          <p className="week__label">{suggestion.kind === 'keep_going' ? 'Nothing to change' : 'One thing to try'}</p>
-          <p className="week__text">{suggestion.text}</p>
-          <p>{suggestion.reason}</p>
-          {hasSources && (
-            <button
-              type="button" className="link small" ref={sourcesButton} aria-label="Sources for this suggestion"
-              aria-expanded={isShowingSources} onClick={() => setIsShowingSources(true)}
-            >Sources</button>
-          )}
-        </div>
+        {suggestion.kind !== 'nothing_yet' && (
+          <div className="week__suggestion">
+            <p className="week__label">{suggestion.kind === 'keep_going' ? 'Nothing to change' : 'One thing to try'}</p>
+            <p className="week__text">{suggestion.text}</p>
+            <p>{suggestion.reason}</p>
+            {hasSources && (
+              <button
+                type="button" className="link small" ref={sourcesButton} aria-label="Sources for this suggestion"
+                aria-expanded={isShowingSources} onClick={() => setIsShowingSources(true)}
+              >Sources</button>
+            )}
+          </div>
+        )}
         {estimate && (
           <div className="week__estimate">
             <h3>What your own data suggests</h3>

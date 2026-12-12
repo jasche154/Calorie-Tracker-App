@@ -180,6 +180,8 @@ def test_training_suggestion_wording_and_sources():
 def test_someone_here_only_for_training_is_not_asked_to_log_food():
     assert kind(days={}, tracks_food=False, planned_days=3) == "training"
     assert kind(days={}, tracks_food=False, planned_days=3, workout_dates=[ago(0), ago(1)]) == "keep_going"
+    # Nothing logged and no plan: there is nothing that could be "working as planned".
+    assert kind(days={}, tracks_food=False, planned_days=None) == "nothing_yet"
     # If they log anyway, what they logged still counts.
     assert kind(days=logged(4, {"calories": 2000, "protein": 50}), tracks_food=False) == "protein"
 

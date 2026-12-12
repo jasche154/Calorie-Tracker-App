@@ -214,7 +214,9 @@ export default function App() {
         <>
           <ThisWeek units={units} refreshKey={refreshKey} />
           {/* Mounted only on this tab, so a question and its answer are gone once the tab is left. */}
-          {ai?.opted_in && <AskCoach />}
+          {ai?.available && ai.opted_in && (
+            <AskCoach onUnavailable={() => api.getAiStatus().then(setAi, () => setAi(null))} />
+          )}
           <Charts units={units} refreshKey={refreshKey} />
         </>
       )}

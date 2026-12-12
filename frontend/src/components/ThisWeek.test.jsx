@@ -139,3 +139,21 @@ it('reloads when something was logged', async () => {
   expect(await screen.findByText(PROTEIN.text)).toBeInTheDocument()
   expect(api.getCheckin).toHaveBeenCalledTimes(2)
 })
+
+it('keeps what it already showed when a refresh fails', async () => {
+  serve(WEEK)
+  const { rerender } = render(<ThisWeek units="metric" refreshKey={0} />)
+  await screen.findByText(PROTEIN.text)
+  api.getCheckin.mockRejectedValue(new Error('Failed to fetch'))
+  rerender(<ThisWeek units="metric" refreshKey={1} />)
+  expect(await screen.findByText('This could not be refreshed: Failed to fetch')).toBeInTheDocument()
+  expect(screen.getByText(PROTEIN.text)).toBeInTheDocument()
+})
+
+it('shows no suggestion when the server has nothing to suggest yet', async () => {
+  serve({ ...NEW_ACCOUNT, suggestion: { kind: 'nothing_yet', text: 'Nothing to suggest yet.', reason: 'Later.', guidelines: [] } })
+  render(<ThisWeek units="metric" refreshKey={0} />)
+  await screen.findByText(/Nothing to sum up yet/)
+  expect(screen.queryByText('Nothing to suggest yet.')).not.toBeInTheDocument()
+  expect(screen.queryByText('Nothing to change')).not.toBeInTheDocument()
+})
