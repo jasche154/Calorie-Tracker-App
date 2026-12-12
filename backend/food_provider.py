@@ -5,12 +5,13 @@ import logging
 import httpx
 from pydantic import ValidationError
 
-from schemas import FoodIn
+from schemas import MAX_SERVING_G, SERVING_LABEL_LENGTH, FoodIn
 
 logger = logging.getLogger(__name__)
 
 OFF_SEARCH_URL = "https://world.openfoodfacts.org/cgi/search.pl"
-OFF_FIELDS = "code,product_name,brands,nutriments"
+OFF_PRODUCT_URL = "https://world.openfoodfacts.org/api/v2/product/{code}.json"
+OFF_FIELDS = "code,product_name,brands,nutriments,serving_quantity,serving_size"
 PAGE_SIZE = 20
 TIMEOUT_SECONDS = 15
 USER_AGENT = "CalorieTrackerApp/0.1 (student project)"
@@ -35,6 +36,15 @@ def _num(value) -> float | None:
         return None
 
 
+def _serving(product: dict) -> dict:
+    """The pack's serving, when it has a believable weight. Foods without one get no serving keys."""
+    grams = _num(product.get("serving_quantity"))
+    if grams is None or not 0 < grams <= MAX_SERVING_G:
+        return {}
+    label = str(product.get("serving_size") or "").strip()[:SERVING_LABEL_LENGTH]
+    return {"serving_g": grams, "serving_label": label or None}
+
+
 def _parse_product(product: dict) -> dict | None:
     name = (product.get("product_name") or "").strip()
     # Without a barcode every product would share the id "off:None" and overwrite each other.
@@ -52,6 +62,7 @@ def _parse_product(product: dict) -> dict | None:
         "brand": (product.get("brands") or "").split(",")[0].strip()[:200] or None,
         **values,
         "fiber": fiber if 0 <= fiber <= MAX_PER_100G else 0.0,
+        **_serving(product),
     }
     try:
         # The API refuses to serve a food outside these limits, so storing one breaks its search for good.
@@ -97,6 +108,36 @@ def search_open_food_facts(query: str) -> list[dict]:
     return results
 
 
+def lookup_barcode(code: str) -> dict | None:
+    """One product by its barcode, or None when Open Food Facts has nothing usable for it."""
+    try:
+        resp = httpx.get(
+            OFF_PRODUCT_URL.format(code=code),
+            params={"fields": OFF_FIELDS},
+            headers={"User-Agent": USER_AGENT},
+            timeout=TIMEOUT_SECONDS,
+        )
+        if resp.status_code == httpx.codes.NOT_FOUND:
+            return None
+        resp.raise_for_status()
+        data = resp.json()
+    except (httpx.HTTPError, ValueError) as exc:
+        logger.warning("Open Food Facts barcode lookup failed for %r: %s", code, exc)
+        raise FoodProviderError(str(exc)) from exc
+
+    # An unknown barcode can also answer 200 with no product.
+    product = data.get("product") if isinstance(data, dict) else None
+    if not isinstance(product, dict):
+        return None
+    # Keep the id Open Food Facts uses, so a scan and a search store the same food once.
+    return _parse_product({**product, "code": product.get("code") or code})
+
+
 def get_food_provider():
     """FastAPI dependency so tests can swap in a fake provider."""
     return search_open_food_facts
+
+
+def get_barcode_lookup():
+    """FastAPI dependency so tests can swap in a fake lookup."""
+    return lookup_barcode

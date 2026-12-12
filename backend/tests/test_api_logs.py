@@ -1,6 +1,7 @@
 from datetime import date, timedelta
 
-from conftest import PROFILE
+import pytest
+from conftest import PROFILE, sign_in
 
 
 def test_food_log_scales_macros_and_totals(client):
@@ -116,3 +117,67 @@ def test_trend_for_a_date_is_the_same_in_every_range(client):
     # First day of the 7-day view: average of that day and the six before it, not just the raw weigh-in.
     assert week[0]["weight"] == 80.6
     assert week[0]["weight_trend"] == month[-7]["weight_trend"] == 80.9
+
+
+# --- editing an entry ---
+
+RICE = {"name": "Rice", "calories": 130, "protein": 2.7, "carbs": 28, "fat": 0.3}
+
+
+@pytest.fixture
+def entry(client):
+    food = client.post("/api/foods", json=RICE).json()
+    return client.post("/api/log", json={"date": "2026-10-01", "food_id": food["id"], "grams": 100}).json()
+
+
+def test_editing_the_amount_rescales_the_entry(client, entry):
+    r = client.patch(f"/api/log/{entry['id']}", json={"grams": 250})
+    assert r.status_code == 200
+    assert (r.json()["grams"], r.json()["calories"], r.json()["date"]) == (250, 325, "2026-10-01")
+    assert client.get("/api/log", params={"date": "2026-10-01"}).json()["totals"]["calories"] == 325
+
+
+def test_editing_the_date_moves_the_entry_and_keeps_the_amount(client, entry):
+    r = client.patch(f"/api/log/{entry['id']}", json={"date": "2026-10-02"})
+    assert (r.json()["date"], r.json()["grams"]) == ("2026-10-02", 100)
+    assert client.get("/api/log", params={"date": "2026-10-01"}).json()["entries"] == []
+    assert len(client.get("/api/log", params={"date": "2026-10-02"}).json()["entries"]) == 1
+
+
+def test_an_edit_with_nothing_in_it_changes_nothing(client, entry):
+    for body in ({}, {"grams": None, "date": None}):
+        assert client.patch(f"/api/log/{entry['id']}", json=body).json() == entry
+
+
+@pytest.mark.parametrize("body", [
+    {"grams": 0}, {"grams": -5}, {"grams": 5000.1}, {"grams": "lots"},
+    {"date": "1999-12-31"}, {"date": "9999-12-31"}, {"date": "yesterday"},
+])
+def test_an_edit_is_checked_like_a_new_entry(client, entry, body):
+    assert client.patch(f"/api/log/{entry['id']}", json=body).status_code == 422
+    assert client.get("/api/log", params={"date": "2026-10-01"}).json()["entries"] == [entry]
+
+
+def test_editing_a_missing_or_someone_elses_entry_is_404(client, entry, mailer):
+    assert client.patch("/api/log/999", json={"grams": 50}).status_code == 404
+
+    client.post("/api/auth/logout")
+    assert sign_in(client, mailer, email="other@example.com").status_code == 200
+    assert client.patch(f"/api/log/{entry['id']}", json={"grams": 50}).status_code == 404
+    assert client.delete(f"/api/log/{entry['id']}").status_code == 404
+
+
+# --- weigh-in history ---
+
+def test_weights_limit_returns_the_newest_first(client):
+    for day, kg in (("2026-10-01", 80), ("2026-10-03", 79), ("2026-10-02", 79.5)):
+        client.post("/api/weights", json={"date": day, "weight_kg": kg})
+
+    assert [w["date"] for w in client.get("/api/weights", params={"limit": 2}).json()] == ["2026-10-03", "2026-10-02"]
+    # Without a limit the list is unchanged: everything, oldest first.
+    assert [w["date"] for w in client.get("/api/weights").json()] == ["2026-10-01", "2026-10-02", "2026-10-03"]
+
+
+@pytest.mark.parametrize("limit", [0, 367, "all"])
+def test_weights_limit_is_checked(client, limit):
+    assert client.get("/api/weights", params={"limit": limit}).status_code == 422

@@ -14,7 +14,7 @@ os.environ.setdefault("DATABASE_URL", "sqlite://")
 os.environ.setdefault("DEV_MODE", "1")
 
 from database import Base, enable_foreign_keys, get_db
-from food_provider import FoodProviderError, get_food_provider
+from food_provider import FoodProviderError, get_barcode_lookup, get_food_provider
 from mailer import MailError, get_mailer
 from main import app
 
@@ -37,6 +37,13 @@ class FakeProvider:
         if self.fail:
             raise FoodProviderError("down")
         return [dict(f) for f in self.foods]
+
+    def lookup(self, code: str) -> dict | None:
+        """Barcode lookup: finds the fake food whose id is that barcode."""
+        self.calls.append(code)
+        if self.fail:
+            raise FoodProviderError("down")
+        return next((dict(f) for f in self.foods if f["external_id"] == f"off:{code}"), None)
 
 
 class FakeMailer:
@@ -97,6 +104,7 @@ def anon_client(provider, mailer, session_factory):
 
     app.dependency_overrides[get_db] = override_db
     app.dependency_overrides[get_food_provider] = lambda: provider
+    app.dependency_overrides[get_barcode_lookup] = lambda: provider.lookup
     app.dependency_overrides[get_mailer] = lambda: mailer
     with TestClient(app) as c:
         yield c

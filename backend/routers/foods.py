@@ -1,19 +1,22 @@
 import re
 from datetime import timedelta
 
-from fastapi import APIRouter, Depends, HTTPException, Query
-from sqlalchemy.orm import Session
+from fastapi import APIRouter, Depends, HTTPException, Path, Query
+from sqlalchemy import func
+from sqlalchemy.orm import Session, joinedload
 
 import auth
 from database import get_db
-from food_provider import FoodProviderError, get_food_provider
-from models import Food, SearchCache, User, utcnow
-from schemas import FoodIn, FoodOut, SearchResult
+from food_provider import FoodProviderError, get_barcode_lookup, get_food_provider
+from models import Food, FoodLog, SearchCache, User, utcnow
+from schemas import FoodIn, FoodOut, RecentFoodOut, SearchResult
 
 router = APIRouter(prefix="/api/foods", tags=["foods"])
 
 LOCAL_FALLBACK_LIMIT = 20
 CACHE_TTL = timedelta(days=30)
+MAX_RECENT_FOODS = 50
+BARCODE_PATTERN = r"^\d{8,14}$"
 
 
 def normalize_query(query: str) -> str:
@@ -41,6 +44,9 @@ def search_result(db: Session, user: User, query: str, source: str, foods: list[
 def upsert_food(db: Session, data: dict) -> Food:
     existing = db.query(Food).filter_by(external_id=data["external_id"]).first()
     if existing:
+        if existing.serving_g is None and data.get("serving_g"):
+            # Stored before servings were kept: pick the serving up now.
+            existing.serving_g, existing.serving_label = data["serving_g"], data.get("serving_label")
         return existing
     food = Food(**data, source="openfoodfacts")
     db.add(food)
@@ -91,6 +97,49 @@ def search_foods(
         db.add(SearchCache(query=query, foods=foods))
     db.commit()
     return search_result(db, user, query, "api", foods)
+
+
+@router.get("/recent", response_model=list[RecentFoodOut])
+def recent_foods(
+    limit: int = Query(default=10, ge=1, le=MAX_RECENT_FOODS),
+    user: User = Depends(auth.current_user),
+    db: Session = Depends(get_db),
+):
+    """The foods this person logged last, newest first, each with the amount they last used."""
+    last_entry_per_food = (
+        db.query(func.max(FoodLog.id).label("id")).filter(FoodLog.user_id == user.id).group_by(FoodLog.food_id).subquery()
+    )
+    entries = (
+        db.query(FoodLog)
+        .join(last_entry_per_food, FoodLog.id == last_entry_per_food.c.id)
+        .options(joinedload(FoodLog.food))
+        .order_by(FoodLog.id.desc())
+        .limit(limit)
+    )
+    return [{**FoodOut.model_validate(e.food).model_dump(), "last_grams": e.grams} for e in entries]
+
+
+@router.get("/barcode/{code}", response_model=FoodOut)
+def food_by_barcode(
+    code: str = Path(pattern=BARCODE_PATTERN),
+    user: User = Depends(auth.current_user),
+    db: Session = Depends(get_db),
+    lookup=Depends(get_barcode_lookup),
+):
+    try:
+        found = lookup(code)
+    except FoodProviderError:
+        # A product scanned or searched before still works while the food database is down.
+        stored = db.query(Food).filter_by(external_id=f"off:{code}").first()
+        if stored:
+            return stored
+        raise HTTPException(status_code=502, detail="Food database is unavailable, try again shortly") from None
+    if found is None:
+        raise HTTPException(status_code=404, detail="No product with usable nutrition data has that barcode")
+    food = upsert_food(db, found)
+    db.commit()
+    db.refresh(food)
+    return food
 
 
 @router.post("", response_model=FoodOut, status_code=201)
