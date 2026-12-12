@@ -5,11 +5,15 @@ import os
 logger = logging.getLogger(__name__)
 
 
+MAX_SETTING_DIGITS = 9
+
+
 def whole_number(name: str, default: int) -> int:
     """A numeric setting; a value that is not a whole number is reported and the default used,
     so a typo in an optional setting never keeps the app from starting."""
     raw = os.getenv(name, "").strip()
-    if raw.isdecimal():
+    # The length limit keeps int() from ever refusing an absurdly long number.
+    if raw.isdecimal() and len(raw) <= MAX_SETTING_DIGITS:
         return int(raw)
     if raw:
         logger.warning("%s is not a whole number, so the default of %s is used.", name, default)

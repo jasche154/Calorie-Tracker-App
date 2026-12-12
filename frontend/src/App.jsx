@@ -184,7 +184,7 @@ export default function App() {
       </header>
 
       {status === 'signed-out' && (
-        <SignIn onSignedIn={(account) => { setMe(account); setStatus('loading'); loadProfile() }} />
+        <SignIn onSignedIn={(account) => { setMe(account); setAi(null); setStatus('loading'); loadProfile() }} />
       )}
 
       {status === 'onboarding' && (asksAboutTraining
@@ -216,7 +216,7 @@ export default function App() {
           <ThisWeek units={units} refreshKey={refreshKey} />
           {/* Mounted only on this tab, so a question and its answer are gone once the tab is left. */}
           {ai?.available && ai.opted_in && (
-            <AskCoach onUnavailable={() => api.getAiStatus().then(setAi, () => setAi(null))} />
+            <AskCoach onUnavailable={() => api.getAiStatus().then(setAi, () => {})} />
           )}
           <Charts units={units} refreshKey={refreshKey} />
         </>

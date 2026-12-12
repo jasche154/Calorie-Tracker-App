@@ -112,7 +112,7 @@ def test_the_operator_is_told_when_the_switch_has_a_value_that_does_not_count(mo
     assert ("something other than" in caplog.text) == warned
 
 
-@pytest.mark.parametrize("value, expected, warned", [("", 500, False), ("40", 40, False), ("abc", 500, True), ("5.0", 500, True), ("-3", 500, True)])
+@pytest.mark.parametrize("value, expected, warned", [("", 500, False), ("40", 40, False), ("abc", 500, True), ("5.0", 500, True), ("-3", 500, True), ("9" * 5000, 500, True)])
 def test_a_mistyped_number_setting_falls_back_and_says_so(monkeypatch, caplog, value, expected, warned):
     monkeypatch.setenv("AI_MAX_QUESTIONS_PER_DAY", value)
     with caplog.at_level("WARNING", logger="settings"):
@@ -161,7 +161,7 @@ def test_an_agreement_to_an_older_wording_no_longer_counts(client, coach, ai_on,
 
 # --- consent ---
 
-@pytest.mark.parametrize("body", [{}, {"accept": True}, {**ACCEPT, "accept": False}, {**ACCEPT, "accept": "maybe"}, None])
+@pytest.mark.parametrize("body", [{}, {"accept": True}, {**ACCEPT, "accept": False}, {**ACCEPT, "accept": "maybe"}, {**ACCEPT, "disclosure": "x" * 5001}, None])
 def test_opting_in_takes_an_explicit_yes(client, ai_on, session_factory, body):
     assert client.put("/api/ai/consent", json=body).status_code == 422
     assert rows(session_factory) == []

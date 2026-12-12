@@ -82,6 +82,8 @@ def warn_if_half_switched_on() -> None:
 warn_if_half_switched_on()
 
 
+# Far above any real disclosure; only there so the field is bounded like every other.
+MAX_DISCLOSURE_CHARS = 5000
 WORDING_CHANGED = "This text has changed since the page was loaded. Read the new text, then turn the coach on."
 
 
@@ -89,7 +91,7 @@ class ConsentIn(BaseModel):
     # Opting in is an explicit yes to the disclosure, never a default or an empty request.
     accept: Literal[True]
     # The text the person was shown, sent back so that a yes is only ever recorded for wording they saw.
-    disclosure: str
+    disclosure: Annotated[str, StringConstraints(max_length=MAX_DISCLOSURE_CHARS)]
 
 
 class QuestionIn(BaseModel):
