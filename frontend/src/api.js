@@ -1,14 +1,23 @@
 // What the user calls each API field. The limits in the messages are metric, so say so.
 const FIELD_LABELS = {
+  email: 'Email', code: 'Code', birth_date: 'Date of birth',
   weight_kg: 'Weight (kg)', height_cm: 'Height (cm)', age: 'Age', grams: 'Amount (g)', date: 'Date',
   name: 'Name', calories: 'Calories', protein: 'Protein', carbs: 'Carbs', fat: 'Fat', q: 'Search',
 }
 
 function describeValidationError({ loc, msg }) {
   const field = loc?.at(-1)
-  const text = String(msg ?? '').replace(/^Value error, /, '').replace(/^Input should be/, 'should be')
+  const text = String(msg ?? '')
+    .replace(/^Value error, /, '')
+    .replace(/^Input should be/, 'should be')
+    // Pydantic quotes the whole regular expression; nobody needs to read that.
+    .replace(/^String should match pattern.*$/, field === 'email' ? 'enter a full address, like name@example.com' : 'is not in the expected format')
   return `${FIELD_LABELS[field] ?? field ?? 'Request'}: ${text}`
 }
+
+// Called when the server says the session is gone, so the app can show the sign-in screen.
+let handleSignedOut = () => {}
+export const setSignedOutHandler = (handler) => { handleSignedOut = handler }
 
 async function request(path, options = {}) {
   const res = await fetch(`/api${path}`, {
@@ -18,6 +27,7 @@ async function request(path, options = {}) {
   })
   if (res.status === 204) return null
   const data = await res.json().catch(() => ({}))
+  if (res.status === 401 && !path.startsWith('/auth/')) handleSignedOut()
   if (!res.ok) {
     const detail = Array.isArray(data.detail)
       ? data.detail.map(describeValidationError).join(', ')
@@ -30,6 +40,12 @@ async function request(path, options = {}) {
 }
 
 export const api = {
+  me: () => request('/auth/me'),
+  requestCode: (email) => request('/auth/request-code', { method: 'POST', body: { email } }),
+  verifyCode: (details) => request('/auth/verify', { method: 'POST', body: details }),
+  signOut: () => request('/auth/logout', { method: 'POST' }),
+  exportAccount: () => request('/account/export'),
+  deleteAccount: () => request('/account', { method: 'DELETE' }),
   calculate: (profile) => request('/targets/calculate', { method: 'POST', body: profile }),
   getProfile: () => request('/profile'),
   saveProfile: (profile) => request('/profile', { method: 'PUT', body: profile }),

@@ -1,9 +1,11 @@
 import { useCallback, useEffect, useState } from 'react'
-import { api, today } from './api'
+import { api, setSignedOutHandler, today } from './api'
+import Account from './components/Account'
 import Charts from './components/Charts'
 import DailyLog from './components/DailyLog'
 import FoodSearch from './components/FoodSearch'
 import ProfileForm from './components/ProfileForm'
+import SignIn from './components/SignIn'
 import Targets from './components/Targets'
 import WeightLog from './components/WeightLog'
 import './App.css'
@@ -20,7 +22,8 @@ function loadUnits() {
 }
 
 export default function App() {
-  const [status, setStatus] = useState('loading') // loading | onboarding | ready | error
+  const [status, setStatus] = useState('loading') // loading | signed-out | onboarding | ready | error
+  const [me, setMe] = useState(null)
   const [profile, setProfile] = useState(null)
   const [targets, setTargets] = useState(null)
   const [units, setUnitsState] = useState(loadUnits)
@@ -54,8 +57,12 @@ export default function App() {
     setStatus('ready')
   }
 
+  // A 401 is not an error to show: the session ended, and the sign-in screen is already up.
+  // Keeping its message would greet the next person to sign in with "Sign in to continue".
+  const showError = (err) => { if (err.status !== 401) setError(err.message) }
+
   const refreshLog = useCallback(() => {
-    api.getLog(date).then((l) => { setLog(l); setError('') }).catch((err) => setError(err.message))
+    api.getLog(date).then((l) => { setLog(l); setError('') }).catch(showError)
     setRefreshKey((k) => k + 1)
   }, [date])
 
@@ -63,14 +70,41 @@ export default function App() {
     api.getProfile()
       .then(applyProfile)
       .catch((err) => {
+        // 401: the session ended; the signed-out handler has already put up the sign-in screen.
+        if (err.status === 401) return
         if (err.status === 404) setStatus('onboarding')
         else { setError(err.message); setStatus('error') }
       })
   }
-  useEffect(loadProfile, [])
+
+  const showSignIn = () => {
+    // Everything belonging to the person who was signed in goes, so the next one never sees it.
+    setMe(null)
+    setProfile(null)
+    setTargets(null)
+    setLog(null)
+    setError('')
+    setTargetsWarning('')
+    setTab('today')
+    setStatus('signed-out')
+  }
+
+  const loadSession = () => {
+    api.me()
+      .then((account) => { setMe(account); loadProfile() })
+      .catch((err) => {
+        if (err.status === 401) showSignIn()
+        else { setError(err.message); setStatus('error') }
+      })
+  }
+  useEffect(() => {
+    // A session that ends while the app is open (expired, signed out elsewhere) lands here too.
+    setSignedOutHandler(showSignIn)
+    loadSession()
+  }, [])
 
   useEffect(() => {
-    if (status === 'ready') api.getLog(date).then(setLog).catch((err) => setError(err.message))
+    if (status === 'ready') api.getLog(date).then(setLog).catch(showError)
   }, [status, date])
 
   const handleWeightLogged = async () => {
@@ -88,7 +122,7 @@ export default function App() {
       <main className="shell">
         <p className="error" role="alert">Can't reach the app's server right now.</p>
         <p className="muted">Your data is safe. Make sure the server is running, then try again.</p>
-        <button type="button" onClick={() => { setError(''); setStatus('loading'); loadProfile() }}>Try again</button>
+        <button type="button" onClick={() => { setError(''); setStatus('loading'); loadSession() }}>Try again</button>
         <p className="muted small">Details: {error}</p>
       </main>
     )
@@ -100,15 +134,19 @@ export default function App() {
         <h1>Fuel<span>log</span></h1>
         {status === 'ready' && (
           <nav aria-label="Sections" className="tabs">
-            {[['today', 'Today'], ['progress', 'Progress'], ['profile', 'Targets']].map(([k, l]) => (
+            {[['today', 'Today'], ['progress', 'Progress'], ['profile', 'Targets'], ['account', 'Account']].map(([k, l]) => (
               <button key={k} type="button" aria-pressed={tab === k} onClick={() => setTab(k)}>{l}</button>
             ))}
           </nav>
         )}
       </header>
 
+      {status === 'signed-out' && (
+        <SignIn onSignedIn={(account) => { setMe(account); setStatus('loading'); loadProfile() }} />
+      )}
+
       {status === 'onboarding' && (
-        <ProfileForm profile={null} units={units} setUnits={setUnits} onSaved={applyProfile} />
+        <ProfileForm profile={null} me={me} units={units} setUnits={setUnits} onSaved={applyProfile} />
       )}
 
       {status === 'ready' && tab === 'today' && (
@@ -129,12 +167,23 @@ export default function App() {
       {status === 'ready' && tab === 'profile' && (
         <ProfileForm
           key={profile.id + profile.weight_kg}
-          profile={profile} units={units} setUnits={setUnits}
+          profile={profile} me={me} units={units} setUnits={setUnits}
           onSaved={(data) => { applyProfile(data); setTab('today') }}
         />
       )}
+      {status === 'ready' && tab === 'account' && <Account me={me} onSignedOut={showSignIn} />}
       {error && status === 'ready' && <p className="error" role="alert">{error}</p>}
       {targetsWarning && status === 'ready' && <p className="error" role="alert">{targetsWarning}</p>}
+      <footer className="fineprint">
+        <p>
+          General information for healthy people, not medical advice. Talk to a doctor before changing your diet or
+          training, especially if you are under 18, pregnant, or have a health condition or a history of disordered eating.
+        </p>
+        <p>
+          Food data from <a href="https://world.openfoodfacts.org" target="_blank" rel="noreferrer">Open Food Facts</a>,
+          available under the <a href="https://opendatacommons.org/licenses/odbl/1-0/" target="_blank" rel="noreferrer">Open Database License</a>.
+        </p>
+      </footer>
     </main>
   )
 }

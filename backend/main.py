@@ -10,6 +10,7 @@ from sqlalchemy.exc import IntegrityError
 
 import migrate
 from database import engine
+from routers import auth as auth_routes
 from routers import foods, logs, profile
 
 logger = logging.getLogger(__name__)
@@ -25,6 +26,7 @@ app.add_middleware(
     allow_methods=["*"],
     allow_headers=["*"],
 )
+app.include_router(auth_routes.router)
 app.include_router(profile.router)
 app.include_router(foods.router)
 app.include_router(logs.router)

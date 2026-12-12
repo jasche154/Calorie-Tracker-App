@@ -5,5 +5,6 @@ import { afterEach, vi } from 'vitest'
 // Without vitest globals Testing Library cannot register its own cleanup.
 afterEach(() => {
   cleanup()
+  localStorage.clear()
   vi.restoreAllMocks()
 })

@@ -1,5 +1,6 @@
 import os
 import sys
+from datetime import date, timedelta
 
 import pytest
 from fastapi.testclient import TestClient
@@ -9,9 +10,12 @@ from sqlalchemy.pool import StaticPool
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(__file__)))
 os.environ.setdefault("DATABASE_URL", "sqlite://")
+# Tests talk plain http to the app, like local development.
+os.environ.setdefault("DEV_MODE", "1")
 
 from database import Base, enable_foreign_keys, get_db
 from food_provider import FoodProviderError, get_food_provider
+from mailer import MailError, get_mailer
 from main import app
 
 FAKE_FOODS = [
@@ -35,9 +39,39 @@ class FakeProvider:
         return [dict(f) for f in self.foods]
 
 
+class FakeMailer:
+    """Collects the codes instead of sending them; `fail` simulates a mail outage."""
+
+    def __init__(self):
+        self.codes: dict[str, str] = {}
+        self.fail = False
+
+    def __call__(self, email: str, code: str) -> None:
+        if self.fail:
+            raise MailError("down")
+        self.codes[email] = code
+
+
+# About 30 years ago, so the signed-in test user is the same age as PROFILE.
+ADULT_BIRTH_DATE = (date.today() - timedelta(days=30 * 365 + 10)).isoformat()
+USER_EMAIL = "user@example.com"
+
+
+def sign_in(client, mailer, email=USER_EMAIL, birth_date=ADULT_BIRTH_DATE, consent=True):
+    """Go through the real sign-in flow; returns the verify response."""
+    assert client.post("/api/auth/request-code", json={"email": email}).status_code == 202
+    body = {"email": email, "code": mailer.codes[email.strip().lower()], "birth_date": birth_date, "consent": consent}
+    return client.post("/api/auth/verify", json=body)
+
+
 @pytest.fixture
 def provider():
     return FakeProvider()
+
+
+@pytest.fixture
+def mailer():
+    return FakeMailer()
 
 
 @pytest.fixture
@@ -52,7 +86,8 @@ def session_factory():
 
 
 @pytest.fixture
-def client(provider, session_factory):
+def anon_client(provider, mailer, session_factory):
+    """A browser that has not signed in."""
     def override_db():
         db = session_factory()
         try:
@@ -62,9 +97,17 @@ def client(provider, session_factory):
 
     app.dependency_overrides[get_db] = override_db
     app.dependency_overrides[get_food_provider] = lambda: provider
+    app.dependency_overrides[get_mailer] = lambda: mailer
     with TestClient(app) as c:
         yield c
     app.dependency_overrides.clear()
+
+
+@pytest.fixture
+def client(anon_client, mailer):
+    """Signed in as a 30-year-old, which is what almost every test needs."""
+    assert sign_in(anon_client, mailer).status_code == 200
+    return anon_client
 
 
 PROFILE = {

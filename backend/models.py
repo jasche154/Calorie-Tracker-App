@@ -1,6 +1,6 @@
 from datetime import date, datetime, timezone
 
-from sqlalchemy import Column, Date, DateTime, Float, ForeignKey, Integer, String, Table
+from sqlalchemy import Column, Date, DateTime, Float, ForeignKey, Integer, String, Table, UniqueConstraint
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from database import Base
@@ -19,10 +19,55 @@ search_cache_foods = Table(
 )
 
 
+class User(Base):
+    __tablename__ = "users"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    email: Mapped[str] = mapped_column(String(254), unique=True, index=True)
+    birth_date: Mapped[date] = mapped_column(Date)
+    # When the person agreed to the app storing their weight, intake and goals.
+    consented_at: Mapped[datetime] = mapped_column(DateTime)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
+
+
+class LoginCode(Base):
+    """A one-time sign-in code that was emailed. Only its hash is kept."""
+
+    __tablename__ = "login_codes"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    email: Mapped[str] = mapped_column(String(254), index=True)
+    code_hash: Mapped[str] = mapped_column(String(64))
+    # Hash of a cookie set in the browser that asked for the code: only that browser can use it.
+    request_hash: Mapped[str] = mapped_column(String(64), index=True)
+    ip: Mapped[str | None] = mapped_column(String(45), index=True)
+    attempts: Mapped[int] = mapped_column(Integer, default=0)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
+    expires_at: Mapped[datetime] = mapped_column(DateTime)
+
+
+class UserSession(Base):
+    """A signed-in browser. Only the hash of the cookie value is kept."""
+
+    __tablename__ = "sessions"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    token_hash: Mapped[str] = mapped_column(String(64), unique=True, index=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id"), index=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
+    expires_at: Mapped[datetime] = mapped_column(DateTime)
+    user: Mapped[User] = relationship()
+
+
+# user_id / owner_id are nullable only for rows from before accounts existed;
+# the first account created adopts them (auth.adopt_rows_from_before_accounts).
+
+
 class Profile(Base):
     __tablename__ = "profile"
 
     id: Mapped[int] = mapped_column(primary_key=True)
+    user_id: Mapped[int | None] = mapped_column(ForeignKey("users.id"), unique=True)
     sex: Mapped[str] = mapped_column(String(10))
     age: Mapped[int] = mapped_column(Integer)
     height_cm: Mapped[float] = mapped_column(Float)
@@ -40,6 +85,8 @@ class Food(Base):
     name: Mapped[str] = mapped_column(String(200))
     brand: Mapped[str | None] = mapped_column(String(200))
     source: Mapped[str] = mapped_column(String(20), default="openfoodfacts")
+    # Set for custom foods, which only their creator can see. Shared foods have no owner.
+    owner_id: Mapped[int | None] = mapped_column(ForeignKey("users.id"), index=True)
     # All nutrient values are per 100 g.
     calories: Mapped[float] = mapped_column(Float, default=0)
     protein: Mapped[float] = mapped_column(Float, default=0)
@@ -61,6 +108,7 @@ class FoodLog(Base):
     __tablename__ = "food_log"
 
     id: Mapped[int] = mapped_column(primary_key=True)
+    user_id: Mapped[int | None] = mapped_column(ForeignKey("users.id"), index=True)
     date: Mapped[date] = mapped_column(Date, index=True)
     food_id: Mapped[int] = mapped_column(ForeignKey("foods.id"))
     grams: Mapped[float] = mapped_column(Float)
@@ -69,7 +117,10 @@ class FoodLog(Base):
 
 class WeightEntry(Base):
     __tablename__ = "weights"
+    # One weigh-in per person per day.
+    __table_args__ = (UniqueConstraint("user_id", "date"),)
 
     id: Mapped[int] = mapped_column(primary_key=True)
-    date: Mapped[date] = mapped_column(Date, unique=True, index=True)
+    user_id: Mapped[int | None] = mapped_column(ForeignKey("users.id"), index=True)
+    date: Mapped[date] = mapped_column(Date, index=True)
     weight_kg: Mapped[float] = mapped_column(Float)

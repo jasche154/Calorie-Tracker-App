@@ -4,10 +4,12 @@ from datetime import timedelta
 from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlalchemy.orm import Session
 
-from calculator import calculate_targets, scale_nutrients
+import auth
+from calculator import scale_nutrients
 from database import get_db
-from models import Food, FoodLog, Profile, WeightEntry
-from schemas import LogDate, LogIn, ProfileIn, WeightIn, WeightOut
+from models import Food, FoodLog, User, WeightEntry
+from routers.profile import get_profile, targets_for
+from schemas import LogDate, LogIn, WeightIn, WeightOut
 
 router = APIRouter(prefix="/api", tags=["logs"])
 
@@ -31,16 +33,19 @@ def sum_nutrients(entries: list[dict]) -> dict:
 
 
 @router.get("/log")
-def read_log(date: LogDate, db: Session = Depends(get_db)) -> dict:
-    entries = [entry_to_dict(e) for e in db.query(FoodLog).filter_by(date=date).order_by(FoodLog.id)]
+def read_log(date: LogDate, user: User = Depends(auth.current_user), db: Session = Depends(get_db)) -> dict:
+    rows = db.query(FoodLog).filter_by(user_id=user.id, date=date).order_by(FoodLog.id)
+    entries = [entry_to_dict(e) for e in rows]
     return {"date": date.isoformat(), "entries": entries, "totals": sum_nutrients(entries)}
 
 
 @router.post("/log", status_code=201)
-def add_log_entry(body: LogIn, db: Session = Depends(get_db)) -> dict:
-    if db.get(Food, body.food_id) is None:
+def add_log_entry(body: LogIn, user: User = Depends(auth.current_user), db: Session = Depends(get_db)) -> dict:
+    food = db.get(Food, body.food_id)
+    # Someone else's custom food is as good as missing.
+    if food is None or not auth.food_is_usable_by(food, user):
         raise HTTPException(status_code=404, detail="Food not found")
-    entry = FoodLog(**body.model_dump())
+    entry = FoodLog(user_id=user.id, **body.model_dump())
     db.add(entry)
     db.commit()
     db.refresh(entry)
@@ -48,8 +53,8 @@ def add_log_entry(body: LogIn, db: Session = Depends(get_db)) -> dict:
 
 
 @router.delete("/log/{entry_id}", status_code=204)
-def delete_log_entry(entry_id: int, db: Session = Depends(get_db)) -> None:
-    entry = db.get(FoodLog, entry_id)
+def delete_log_entry(entry_id: int, user: User = Depends(auth.current_user), db: Session = Depends(get_db)) -> None:
+    entry = db.query(FoodLog).filter_by(id=entry_id, user_id=user.id).first()
     if entry is None:
         raise HTTPException(status_code=404, detail="Log entry not found")
     db.delete(entry)
@@ -57,23 +62,27 @@ def delete_log_entry(entry_id: int, db: Session = Depends(get_db)) -> None:
 
 
 @router.get("/weights", response_model=list[WeightOut])
-def list_weights(db: Session = Depends(get_db)):
-    return db.query(WeightEntry).order_by(WeightEntry.date).all()
+def list_weights(user: User = Depends(auth.current_user), db: Session = Depends(get_db)):
+    return db.query(WeightEntry).filter_by(user_id=user.id).order_by(WeightEntry.date).all()
+
+
+def newest_weigh_in(db: Session, user: User) -> WeightEntry | None:
+    return db.query(WeightEntry).filter_by(user_id=user.id).order_by(WeightEntry.date.desc()).first()
 
 
 @router.post("/weights", response_model=WeightOut, status_code=201)
-def log_weight(body: WeightIn, db: Session = Depends(get_db)):
+def log_weight(body: WeightIn, user: User = Depends(auth.current_user), db: Session = Depends(get_db)):
     """One weigh-in per day (re-posting a date overwrites it). The latest weigh-in
     also updates the profile so calorie targets follow your current weight."""
-    entry = db.query(WeightEntry).filter_by(date=body.date).first()
+    entry = db.query(WeightEntry).filter_by(user_id=user.id, date=body.date).first()
     if entry is None:
-        entry = WeightEntry(**body.model_dump())
+        entry = WeightEntry(user_id=user.id, **body.model_dump())
         db.add(entry)
     else:
         entry.weight_kg = body.weight_kg
 
-    latest = db.query(WeightEntry).order_by(WeightEntry.date.desc()).first()
-    profile = db.query(Profile).first()
+    latest = newest_weigh_in(db, user)
+    profile = get_profile(db, user)
     if profile and (latest is None or body.date >= latest.date):
         profile.weight_kg = body.weight_kg
     db.commit()
@@ -82,16 +91,16 @@ def log_weight(body: WeightIn, db: Session = Depends(get_db)):
 
 
 @router.delete("/weights/{weight_id}", status_code=204)
-def delete_weight(weight_id: int, db: Session = Depends(get_db)) -> None:
-    entry = db.get(WeightEntry, weight_id)
+def delete_weight(weight_id: int, user: User = Depends(auth.current_user), db: Session = Depends(get_db)) -> None:
+    entry = db.query(WeightEntry).filter_by(id=weight_id, user_id=user.id).first()
     if entry is None:
         raise HTTPException(status_code=404, detail="Weight entry not found")
     deleted_date = entry.date
     db.delete(entry)
     db.flush()
     # The profile follows the newest weigh-in, so removing that one falls back to the one before it.
-    latest = db.query(WeightEntry).order_by(WeightEntry.date.desc()).first()
-    profile = db.query(Profile).first()
+    latest = newest_weigh_in(db, user)
+    profile = get_profile(db, user)
     if profile and latest and latest.date < deleted_date:
         profile.weight_kg = latest.weight_kg
     db.commit()
@@ -110,19 +119,22 @@ def moving_average(values: list[float | None], window: int) -> list[float | None
 def progress(
     days: int = Query(default=30, ge=7, le=365),
     end: LogDate | None = None,
+    user: User = Depends(auth.current_user),
     db: Session = Depends(get_db),
 ) -> dict:
     end = end or Date.today()
     start = end - timedelta(days=days - 1)
 
     by_day: dict[Date, list[dict]] = {}
-    for e in db.query(FoodLog).filter(FoodLog.date.between(start, end)):
+    for e in db.query(FoodLog).filter(FoodLog.user_id == user.id, FoodLog.date.between(start, end)):
         by_day.setdefault(e.date, []).append(entry_to_dict(e))
     # Load the days just before the window too, so a date's trend is the same in every range.
     trend_start = start - timedelta(days=TREND_WINDOW_DAYS - 1)
     weights = {
         w.date: w.weight_kg
-        for w in db.query(WeightEntry).filter(WeightEntry.date.between(trend_start, end))
+        for w in db.query(WeightEntry).filter(
+            WeightEntry.user_id == user.id, WeightEntry.date.between(trend_start, end)
+        )
     }
 
     dates = [start + timedelta(days=i) for i in range(days)]
@@ -139,8 +151,6 @@ def progress(
         for i, d in enumerate(dates)
     ]
 
-    profile = db.query(Profile).first()
-    targets = None
-    if profile:
-        targets = calculate_targets(**ProfileIn.model_validate(profile, from_attributes=True).model_dump())
+    profile = get_profile(db, user)
+    targets = targets_for(profile, user) if profile else None
     return {"start": start.isoformat(), "end": end.isoformat(), "days": series, "targets": targets}

@@ -25,7 +25,8 @@ function paceLabel(name, pct, weight, units) {
   return `${name} (about ${perWeek.toFixed(1)} ${units === 'imperial' ? 'lb' : 'kg'} a week)`
 }
 
-const EMPTY_PROFILE = { sex: 'male', age: '', height_cm: '', weight_kg: '', activity: 'moderate', goal: 'cut', pace: 'moderate' }
+const EMPTY_PROFILE = { sex: 'male', height_cm: '', weight_kg: '', activity: 'moderate', goal: 'cut', pace: 'moderate' }
+const GOALS = [['cut', 'Lose fat'], ['maintain', 'Maintain'], ['bulk', 'Build muscle']]
 const round = (n, digits) => Math.round(n * 10 ** digits) / 10 ** digits
 
 /** Form fields shown for a metric height/weight. An empty value stays empty. */
@@ -43,9 +44,11 @@ function displayFields(height_cm, weight_kg, units) {
 // The form keeps the exact metric height_cm / weight_kg next to the displayed fields.
 // Only a field the user edits is converted back, so switching units or saving an
 // untouched profile can never drift (180 cm -> 5 ft 11 in -> 180.3 cm).
-function toForm(profile, units) {
+function toForm(profile, units, isMinor) {
   const base = profile ?? EMPTY_PROFILE
-  return { ...base, ...displayFields(base.height_cm, base.weight_kg, units) }
+  // Under 18 the app sets no weight-loss targets, so that goal is not offered.
+  const goal = isMinor && base.goal === 'cut' ? 'maintain' : base.goal
+  return { ...base, goal, ...displayFields(base.height_cm, base.weight_kg, units) }
 }
 
 function withMetric(form, editedKey, units) {
@@ -63,10 +66,11 @@ function withMetric(form, editedKey, units) {
   return form
 }
 
-function toProfile(form) {
+function toProfile(form, age) {
   return {
     sex: form.sex,
-    age: Number(form.age),
+    // From the account's date of birth; the server uses its own copy regardless.
+    age,
     height_cm: Number(form.height_cm),
     weight_kg: Number(form.weight_kg),
     activity: form.activity,
@@ -75,8 +79,8 @@ function toProfile(form) {
   }
 }
 
-export default function ProfileForm({ profile, units, setUnits, onSaved }) {
-  const [form, setForm] = useState(() => toForm(profile, units))
+export default function ProfileForm({ profile, me, units, setUnits, onSaved }) {
+  const [form, setForm] = useState(() => toForm(profile, units, me.is_minor))
   const [preview, setPreview] = useState(null)
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
@@ -94,7 +98,7 @@ export default function ProfileForm({ profile, units, setUnits, onSaved }) {
 
   async function run(action) {
     setError('')
-    const body = toProfile(form)
+    const body = toProfile(form, me.age)
     // Feet and inches cannot carry a min/max of their own, so the combined height is checked here.
     if (body.height_cm < HEIGHT_LIMITS_CM.min || body.height_cm > HEIGHT_LIMITS_CM.max) {
       setError(units === 'imperial'
@@ -132,9 +136,6 @@ export default function ProfileForm({ profile, units, setUnits, onSaved }) {
             <option value="female">Female</option>
           </select>
         </label>
-        <label>Age
-          <input type="number" min="13" max="100" required value={form.age} onChange={set('age')} />
-        </label>
 
         {units === 'imperial' ? (
           <div className="row">
@@ -162,13 +163,13 @@ export default function ProfileForm({ profile, units, setUnits, onSaved }) {
 
         <fieldset className="toggle">
           <legend>Goal</legend>
-          {[['cut', 'Lose fat'], ['maintain', 'Maintain'], ['bulk', 'Build muscle']].map(([v, l]) => (
+          {GOALS.filter(([v]) => !(me.is_minor && v === 'cut')).map(([v, l]) => (
             <button type="button" key={v} aria-pressed={form.goal === v} onClick={() => set('goal')({ target: { value: v } })}>
               {l}
             </button>
           ))}
         </fieldset>
-        {form.goal !== 'maintain' && (
+        {form.goal !== 'maintain' && !me.is_minor && (
           <label>Pace
             <select value={form.pace} onChange={set('pace')}>
               {PACES.map(([value, name]) => (
@@ -178,6 +179,12 @@ export default function ProfileForm({ profile, units, setUnits, onSaved }) {
           </label>
         )}
 
+        {me.is_minor && (
+          <p className="muted small minor-note">
+            Because you are under 18, the app does not set weight-loss targets and keeps any gain gentle: you are
+            still growing. If you are worried about your weight, talk to a parent or a doctor.
+          </p>
+        )}
         {error && <p className="error" role="alert">{error}</p>}
         <div className="actions">
           <button type="submit" disabled={busy}>Calculate</button>

@@ -155,6 +155,19 @@ label input, label select { text-transform: none; letter-spacing: normal; font-w
 .weight-form { display: flex; flex-wrap: wrap; gap: 8px; }
 .weight-form input { flex: 1 1 120px; }
 
+/* Sign-in and account */
+.signin { max-width: 460px; margin: 0 auto 20px; }
+.signin form { display: grid; gap: 16px; }
+.actions { display: flex; gap: 8px; flex-wrap: wrap; }
+label.check { display: flex; gap: 10px; align-items: flex-start; text-transform: none; letter-spacing: normal; font-weight: 400; font-size: 0.9rem; color: var(--ink); }
+label.check input { margin-top: 3px; flex-shrink: 0; }
+button.danger { background: var(--danger); border-color: var(--danger); }
+.confirm { border: 1.5px solid var(--danger); border-radius: var(--radius-sm); padding: 16px; margin: 16px 0; }
+.profile-form .minor-note { grid-column: 1 / -1; margin: 0; }
+.fineprint { margin-top: 32px; padding-top: 16px; border-top: 1px solid var(--line); font-size: 0.8rem; color: var(--muted); }
+.fineprint p { margin: 0 0 6px; }
+.fineprint a { color: inherit; }
+
 /* Charts */
 .charts .range { margin-bottom: 16px; }
 .chart-pair { display: grid; grid-template-columns: 1fr 1fr; gap: 20px; }

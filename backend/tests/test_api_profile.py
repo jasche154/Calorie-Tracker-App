@@ -43,7 +43,7 @@ def test_racing_second_profile_insert_is_a_conflict_not_a_second_row(client, mon
 
     client.put("/api/profile", json=PROFILE)
     # Both requests saw "no profile yet": the loser of the race must not create row 2.
-    monkeypatch.setattr(profile, "get_profile", lambda db: None)
+    monkeypatch.setattr(profile, "get_profile", lambda db, user: None)
     r = client.put("/api/profile", json={**PROFILE, "weight_kg": 90})
     assert r.status_code == 409
     monkeypatch.undo()
