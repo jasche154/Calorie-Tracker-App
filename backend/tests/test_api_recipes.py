@@ -285,6 +285,29 @@ def test_eating_a_recipe_twice_logs_exact_macros_on_one_food(ready, session_fact
     assert [(f["name"], f["brand"], f["serving_label"]) for f in recent] == [("Greek Yogurt Berry Parfait", "Recipe", "1 serving")]
 
 
+def test_a_corrected_recipe_does_not_rewrite_what_was_logged_before(ready, session_factory, monkeypatch):
+    recipe = LIBRARY["greek-yogurt-berry-parfait"]
+    yesterday = (date.today() - timedelta(days=1)).isoformat()
+    logged = ready.post(f"/api/recipes/{recipe['id']}/log", json={"date": yesterday, "servings": 1}).json()
+
+    # A data update: same dish, corrected to 100 kcal more per serving.
+    corrected = {**recipe, "per_serving": {**recipe["per_serving"], "calories": recipe["per_serving"]["calories"] + 100}}
+    monkeypatch.setitem(LIBRARY, recipe["id"], corrected)
+    relogged = ready.post(f"/api/recipes/{recipe['id']}/log", json={"date": TODAY, "servings": 1}).json()
+
+    assert relogged["calories"] == pytest.approx(logged["calories"] + 100, abs=0.1)
+    assert relogged["food"]["id"] != logged["food"]["id"]
+    # Yesterday still shows what was eaten as it was counted then.
+    assert ready.get("/api/log", params={"date": yesterday}).json()["totals"]["calories"] == logged["calories"]
+
+
+def test_recipe_food_ids_fit_the_column(ready):
+    from routers.recipes import nutrition_version
+
+    longest = max(LIBRARY.values(), key=lambda r: len(r["id"]))
+    assert len(f"recipe:{10**9}:{longest['id']}:{nutrition_version(longest)}") <= 64
+
+
 @pytest.mark.parametrize("body", [
     {"date": TODAY, "servings": 0.2}, {"date": TODAY, "servings": 10.5}, {"date": TODAY},
     {"date": "9999-12-31", "servings": 1}, {"servings": 1},

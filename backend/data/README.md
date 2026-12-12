@@ -46,11 +46,13 @@ this along with ingredient references, calorie/macro consistency and variety cou
   and thumbs. Recipes are never copied into the database; only those choices are
   (`recipe_preferences`, `recipe_settings`).
 - "I ate this" (`POST /api/recipes/{id}/log`) logs a custom food owned by the person, one per recipe
-  and reused on every log (`external_id` `recipe:<user id>:<recipe id>`). Its per-100 g values are the
-  per-serving macros divided by the serving weight (ingredient grams / servings, to the gram), and
+  version and reused on every log (`external_id` `recipe:<user id>:<recipe id>:<version>`, where the
+  version is a short hash of the serving weight and per-serving nutrition). Its per-100 g values are
+  the per-serving macros divided by the serving weight (ingredient grams / servings, to the gram), and
   the entry stores servings x that weight, so day totals equal the macros on the card. The log,
-  recent foods, export and account deletion therefore need no recipe-specific code. Correcting a
-  recipe's ingredients also corrects earlier log entries of it, like any food.
+  recent foods, export and account deletion therefore need no recipe-specific code. A recipe food is
+  never rewritten: when a recipe's nutrition changes it gets a new food, and what was logged before
+  keeps the numbers it was logged with.
 - The interface credits USDA FoodData Central under the recipes (`frontend/src/components/Recipes.jsx`).
 
 ## Evidence library (`guidelines.json`, `guideline_sources_verified.json`)

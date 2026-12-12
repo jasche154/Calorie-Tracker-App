@@ -3,6 +3,8 @@
 The recipes come from the read-only library in recipes.py; only a person's opinions and settings
 are stored. General guidance, not medical advice: diet flags are a filter, not an allergen guarantee.
 """
+import hashlib
+import json
 import math
 from datetime import date as Date
 from typing import Annotated, Literal
@@ -34,6 +36,7 @@ MAX_STYLES = len(STYLES)
 MAX_SEARCH_RESULTS = 100
 MIN_SERVINGS, MAX_SERVINGS = 0.25, 10
 RECIPE_FOOD_BRAND = "Recipe"
+VERSION_CHARS = 8
 
 MealType = Literal[recipes.MEAL_TYPES]
 DietFlag = Literal[recipes.DIET_FLAGS]
@@ -246,19 +249,30 @@ def rate_recipe(
     return {"recipe_id": recipe_id, "rating": body.rating}
 
 
+def nutrition_version(recipe: dict) -> str:
+    """Changes whenever the recipe's serving weight or per-serving nutrition changes."""
+    facts = json.dumps([serving_grams(recipe), recipe["per_serving"]], sort_keys=True)
+    return hashlib.sha256(facts.encode()).hexdigest()[:VERSION_CHARS]
+
+
 def food_for(db: Session, user: User, recipe: dict) -> Food:
-    """The person's own food that stands for one recipe in the log: made on first use, then reused."""
+    """The person's own food that stands for one recipe in the log: made on first use, then reused.
+
+    Log entries keep only grams and read their nutrition from the food, so a food is never
+    rewritten. When a recipe's nutrition changes it gets a new food; what was logged before
+    keeps the numbers it was logged with.
+    """
     # The user id is part of the key because external_id is unique across everyone's foods.
-    external_id = f"recipe:{user.id}:{recipe['id']}"
+    external_id = f"recipe:{user.id}:{recipe['id']}:{nutrition_version(recipe)}"
     food = db.query(Food).filter_by(external_id=external_id).first()
     if food is None:
-        food = Food(external_id=external_id, owner_id=user.id, source=auth.CUSTOM_SOURCE)
+        serving_g = serving_grams(recipe)
+        per_100g = {nutrient: amount * 100 / serving_g for nutrient, amount in recipe["per_serving"].items()}
+        food = Food(
+            external_id=external_id, owner_id=user.id, source=auth.CUSTOM_SOURCE, name=recipe["name"],
+            brand=RECIPE_FOOD_BRAND, serving_g=serving_g, serving_label="1 serving", **per_100g,
+        )
         db.add(food)
-    serving_g = serving_grams(recipe)
-    # Refreshed on every use: after a recipe is corrected, logging it must add what its card shows.
-    food.name, food.brand, food.serving_g, food.serving_label = recipe["name"], RECIPE_FOOD_BRAND, serving_g, "1 serving"
-    for nutrient, per_serving in recipe["per_serving"].items():
-        setattr(food, nutrient, per_serving * 100 / serving_g)
     return food
 
 

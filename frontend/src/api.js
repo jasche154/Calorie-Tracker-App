@@ -80,7 +80,7 @@ export const api = {
 const RECIPE_SEARCH_LIMIT = 100
 
 /** An id from the recipe data as words: "east_asian" is "East Asian". */
-export const labelOf = (id) => id.split('_').map((word) => word[0].toUpperCase() + word.slice(1)).join(' ')
+export const labelOf = (id) => id.split('_').map((word) => word.charAt(0).toUpperCase() + word.slice(1)).join(' ')
 
 export const LB_PER_KG = 2.20462
 export const CM_PER_IN = 2.54
