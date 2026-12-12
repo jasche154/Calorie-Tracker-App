@@ -18,7 +18,7 @@ from sqlalchemy.orm import Session
 import ai_access
 import ai_coach
 import auth
-import evidence_store
+import guideline_audit
 import settings
 import training_plans
 from ai_provider import AIProviderError, get_ai_provider
@@ -131,7 +131,7 @@ def ask_coach(
         targets=targets_for(profile, user),
         checkin=checkin_for(db, user, profile, body.today or Date.today()),
         prefs=training_plans.prefs_of(db, user),
-        guidelines=evidence_store.current_guidelines(db),
+        guidelines=guideline_audit.current_guidelines(db),
     )
     if ai_access.day_is_full(db, Date.today()):
         raise HTTPException(status_code=429, detail=DAY_FULL)
