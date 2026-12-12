@@ -19,6 +19,11 @@ export default function AiConsent({ status, onChanged }) {
       setHasAgreed(false)
     } catch (err) {
       if (err.status !== 401) setError(err.message)
+      if (err.status === 409) {
+        // The wording changed since this page loaded: show the new one, to be read and ticked again.
+        setHasAgreed(false)
+        api.getAiStatus().then(onChanged, () => setError('The new text could not be loaded. Reload the page, then try again.'))
+      }
     } finally {
       setBusy(false)
     }
@@ -45,7 +50,7 @@ export default function AiConsent({ status, onChanged }) {
             <span>{status.disclosure}</span>
           </label>
           <div className="actions">
-            <button type="button" disabled={!hasAgreed || busy} onClick={change(api.aiOptIn)}>Turn the AI coach on</button>
+            <button type="button" disabled={!hasAgreed || busy} onClick={change(() => api.aiOptIn(status.disclosure))}>Turn the AI coach on</button>
           </div>
           <p className="muted small">You can turn it off again here at any time.</p>
         </>

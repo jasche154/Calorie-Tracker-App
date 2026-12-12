@@ -204,6 +204,8 @@ about AI.
 - It costs money, and the bill is the operator's. Each question is one API call capped at 2,000 output
   tokens; each person can ask 20 questions a day (`ai_access.MAX_QUESTIONS_PER_DAY`), counted whether or
   not the call succeeds, one question at a time, and everyone together `AI_MAX_QUESTIONS_PER_DAY`.
+  Known limit: the counts live with the account, so deleting an account and signing up again starts a new
+  20 and drops that person's questions from the day's total. Set a spend limit on the key as well.
   At most 8 questions are at the provider at once (`routers/ai.MAX_CALLS_IN_FLIGHT`), so a slow provider
   cannot stall the rest of the app; beyond that the coach says it is busy.
 - It is general information, not medical advice. The fixed rules sent with every question
@@ -215,7 +217,8 @@ Who can use it, even when it is on (`ai_access.py`):
 - Nobody under 18. For them the section does not exist: the status says unavailable and the routes
   answer 404, checked on every request from the account's date of birth.
 - Adults only after opting in to the exact disclosure text (`ai_access.DISCLOSURE`), with
-  `PUT /api/ai/consent {"accept": true}`. The time of consent is stored, is part of the account export, and
+  `PUT /api/ai/consent {"accept": true, "disclosure": "<the text shown>"}`; a text that is no longer the
+  current one is refused with 409, so a yes is only recorded for wording the person saw. The time of consent is stored, is part of the account export, and
   is deleted with the account. A hash of the text is stored with it: change `DISCLOSURE` (which must happen
   whenever what `ai_coach.py` sends changes) and everyone is asked again before anything more is sent. `DELETE /api/ai/consent` opts out again at any time.
 

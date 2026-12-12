@@ -194,13 +194,13 @@ describe('new calls', () => {
   it('opts in to AI with an explicit yes, opts out with DELETE, and sends a question with the date', async () => {
     answer({})
     await api.getAiStatus()
-    await api.aiOptIn()
+    await api.aiOptIn('The text shown.')
     await api.aiOptOut()
     await api.askCoach('More protein?')
     expect(fetch.mock.calls.map(([url, options]) => [url, options.method ?? 'GET'])).toEqual([
       ['/api/ai/status', 'GET'], ['/api/ai/consent', 'PUT'], ['/api/ai/consent', 'DELETE'], ['/api/ai/coach', 'POST'],
     ])
-    expect(fetch.mock.calls[1][1].body).toBe('{"accept":true}')
+    expect(fetch.mock.calls[1][1].body).toBe('{"accept":true,"disclosure":"The text shown."}')
     expect(JSON.parse(fetch.mock.calls[3][1].body)).toEqual({ question: 'More protein?', today: expect.stringMatching(/^\d{4}-\d{2}-\d{2}$/) })
   })
 

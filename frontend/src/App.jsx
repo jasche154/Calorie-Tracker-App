@@ -86,7 +86,8 @@ export default function App() {
     // optional, so failing to load them never keeps anyone out of the app.
     const [prefs, loaded, aiStatus] = await Promise.allSettled([api.getTrainingPrefs(), api.getProfile(), api.getAiStatus()])
     setTraining(prefs.status === 'fulfilled' ? prefs.value : null)
-    setAi(aiStatus.status === 'fulfilled' ? aiStatus.value : null)
+    // A failed reload keeps what was known: losing it would also hide the way to turn the coach off.
+    setAi((known) => (aiStatus.status === 'fulfilled' ? aiStatus.value : known))
     if (loaded.status === 'fulfilled') {
       applyProfile(loaded.value)
       return
@@ -183,7 +184,7 @@ export default function App() {
       </header>
 
       {status === 'signed-out' && (
-        <SignIn onSignedIn={(account) => { setMe(account); setStatus('loading'); loadProfile() }} />
+        <SignIn onSignedIn={(account) => { setMe(account); setAi(null); setStatus('loading'); loadProfile() }} />
       )}
 
       {status === 'onboarding' && (asksAboutTraining
@@ -215,7 +216,7 @@ export default function App() {
           <ThisWeek units={units} refreshKey={refreshKey} />
           {/* Mounted only on this tab, so a question and its answer are gone once the tab is left. */}
           {ai?.available && ai.opted_in && (
-            <AskCoach onUnavailable={() => api.getAiStatus().then(setAi, () => setAi(null))} />
+            <AskCoach onUnavailable={() => api.getAiStatus().then(setAi, () => {})} />
           )}
           <Charts units={units} refreshKey={refreshKey} />
         </>
