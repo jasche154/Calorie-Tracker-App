@@ -42,7 +42,7 @@ def ai_on(monkeypatch):
 def reader(client, ai_on):
     """Signed in, with a profile, opted in."""
     client.put("/api/profile", json=PROFILE)
-    assert client.put("/api/ai/consent", json={"accept": True}).status_code == 200
+    assert client.put("/api/ai/consent", json={"accept": True, "disclosure": ai_access.DISCLOSURE}).status_code == 200
     return client
 
 

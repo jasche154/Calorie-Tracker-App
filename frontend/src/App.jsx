@@ -79,7 +79,8 @@ export default function App() {
   const showError = (err) => { if (err.status !== 401) setError(err.message) }
 
   // Opted out in another tab, or switched off by the operator: ask again, and show nothing about AI if that fails.
-  const refreshAi = () => api.getAiStatus().then(setAi, () => setAi(null))
+  // A failed reload keeps what was known: losing it would also hide the way to turn the coach off.
+  const refreshAi = () => api.getAiStatus().then(setAi, () => {})
 
   // Bumping the key reloads the log (below).
   const refreshLog = useCallback(() => setRefreshKey((k) => k + 1), [])
