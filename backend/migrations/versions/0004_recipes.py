@@ -3,13 +3,13 @@
 Recipes themselves are not stored: they come from data/recipes.json, so recipe_id is a plain
 string and not a foreign key.
 
-Revision ID: 0005
+Revision ID: 0004
 Revises: 0003
 """
 import sqlalchemy as sa
 from alembic import op
 
-revision = "0005"
+revision = "0004"
 down_revision = "0003"
 branch_labels = None
 depends_on = None
