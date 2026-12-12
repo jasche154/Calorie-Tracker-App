@@ -108,8 +108,12 @@ label input, label select { text-transform: none; letter-spacing: normal; font-w
     background: none; color: inherit; padding: 4px 0 0; box-shadow: none;
   }
   .metric.is-open { grid-column: 1 / -1; }
-  /* A tap toggles it; a mouse or Tab key on a narrow window still gets it on hover/focus. */
-  .metric.is-open .metric__tip, .metric:hover .metric__tip, .metric:focus-visible .metric__tip { display: block; }
+  .metric.is-open .metric__tip, .metric:focus-visible .metric__tip { display: block; }
+}
+/* A mouse on a narrow window still gets it on hover. Not on touch: a tap leaves :hover
+   stuck there, and the second tap could no longer close the explanation. */
+@media (hover: hover) and (max-width: 860px) {
+  .metric:hover .metric__tip { display: block; }
 }
 
 /* Today layout */
