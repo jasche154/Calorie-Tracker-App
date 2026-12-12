@@ -3,7 +3,8 @@ const FIELD_LABELS = {
   email: 'Email', code: 'Code', birth_date: 'Date of birth',
   weight_kg: 'Weight (kg)', height_cm: 'Height (cm)', age: 'Age', grams: 'Amount (g)', date: 'Date',
   name: 'Name', calories: 'Calories', protein: 'Protein', carbs: 'Carbs', fat: 'Fat', q: 'Search',
-  serving_g: 'Serving size (g)', serving_label: 'Serving name',
+  serving_g: 'Serving size (g)', serving_label: 'Serving name', servings: 'Servings',
+  diet: 'Diet', styles: 'Styles', exclude_ingredients: 'Ingredients to leave out', meal_type: 'Meal',
 }
 
 function describeValidationError({ loc, msg }) {
@@ -40,6 +41,9 @@ async function request(path, options = {}) {
   return data
 }
 
+// Leaves out what is empty, so an unset filter is not sent at all.
+const queryString = (params) => new URLSearchParams(Object.entries(params).filter(([, value]) => value)).toString()
+
 export const api = {
   me: () => request('/auth/me'),
   requestCode: (email) => request('/auth/request-code', { method: 'POST', body: { email } }),
@@ -62,7 +66,21 @@ export const api = {
   addWeight: (entry) => request('/weights', { method: 'POST', body: entry }),
   deleteWeight: (id) => request(`/weights/${id}`, { method: 'DELETE' }),
   getProgress: (days) => request(`/progress?days=${days}&end=${today()}`),
+  recipeOptions: () => request('/recipes/options'),
+  recipePreferences: () => request('/recipes/preferences'),
+  saveRecipeSettings: (settings) => request('/recipes/preferences', { method: 'PUT', body: settings }),
+  recipeSuggestions: (date, mealType) => request(`/recipes/suggestions?${queryString({ date, meal_type: mealType })}`),
+  searchRecipes: (q) => request(`/recipes?${queryString({ limit: RECIPE_SEARCH_LIMIT, q })}`),
+  getRecipe: (id) => request(`/recipes/${encodeURIComponent(id)}`),
+  rateRecipe: (id, rating) => request(`/recipes/${encodeURIComponent(id)}/rating`, { method: 'PUT', body: { rating } }),
+  logRecipe: (id, entry) => request(`/recipes/${encodeURIComponent(id)}/log`, { method: 'POST', body: entry }),
 }
+
+// The most the recipe search returns: enough to browse the whole library.
+const RECIPE_SEARCH_LIMIT = 100
+
+/** An id from the recipe data as words: "east_asian" is "East Asian". */
+export const labelOf = (id) => id.split('_').map((word) => word[0].toUpperCase() + word.slice(1)).join(' ')
 
 export const LB_PER_KG = 2.20462
 export const CM_PER_IN = 2.54

@@ -295,3 +295,27 @@ it("does not leave one day's log on screen when another day fails to load", asyn
   // Today's entries must not pass for yesterday's.
   expect(screen.queryByText('Chicken breast')).not.toBeInTheDocument()
 })
+
+it('opens recipe ideas from their own tab, and logging one there reloads the day', async () => {
+  const user = userEvent.setup()
+  const tacos = {
+    id: 'tacos', name: 'Chicken Tacos', minutes: 20, rating: null, reason: 'Fits',
+    per_serving: { calories: 450, protein: 35, carbs: 40, fat: 12 },
+  }
+  vi.spyOn(api, 'getProfile').mockResolvedValue(READY)
+  vi.spyOn(api, 'recipeOptions').mockResolvedValue({ meal_types: [], styles: [], diet_flags: [], ingredients: [] })
+  vi.spyOn(api, 'recipePreferences').mockResolvedValue({ settings: { diet: [], exclude_ingredients: [], styles: [] } })
+  vi.spyOn(api, 'recipeSuggestions').mockResolvedValue({
+    remaining: { calories: 640, protein: 52, carbs: 80, fat: 20 }, suggestions: [tacos], message: null,
+  })
+  vi.spyOn(api, 'logRecipe').mockResolvedValue({ calories: 450, protein: 35, carbs: 40, fat: 12 })
+  render(<App />)
+  await screen.findByRole('heading', { name: "Today's log" })
+
+  await user.click(screen.getByRole('button', { name: 'Recipes' }))
+  await user.click(await screen.findByRole('button', { name: 'I ate this' }))
+
+  expect(await screen.findByText("✓ Added 1 serving to today's log")).toBeInTheDocument()
+  expect(api.logRecipe).toHaveBeenCalledWith('tacos', { date: expect.stringMatching(/^\d{4}-\d{2}-\d{2}$/), servings: 1 })
+  expect(api.getLog).toHaveBeenCalledTimes(2)
+})
