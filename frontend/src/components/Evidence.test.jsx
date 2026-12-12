@@ -1,4 +1,4 @@
-import { render, screen, within } from '@testing-library/react'
+import { act, render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { expect, it, vi } from 'vitest'
 import { api } from '../api'
@@ -7,12 +7,13 @@ import Evidence from './Evidence'
 const SCREENING = 'Screened means each paper was checked by rule; it does not mean the app has read the paper.'
 const CREDIT = 'Citations from PubMed, U.S. National Library of Medicine'
 const EMPTY_STATUS = {
-  last_refreshed_at: null, papers: 0,
+  last_refreshed_at: null, last_attempt_at: null, last_attempt_status: null, failing_topics: [], papers: 0,
   topics: [{ topic: 'protein_intake', papers: 0 }, { topic: 'fibre', papers: 0 }],
   turned_away: { total: 0, reasons: [] }, screening: SCREENING, credit: CREDIT,
 }
 const FULL_STATUS = {
-  ...EMPTY_STATUS, last_refreshed_at: '2026-12-09T10:00:00Z', papers: 21,
+  ...EMPTY_STATUS, last_refreshed_at: '2026-12-09T10:00:00Z', last_attempt_at: '2026-12-09T09:58:00Z',
+  last_attempt_status: 'ok', papers: 21,
   topics: [{ topic: 'protein_intake', papers: 20 }, { topic: 'fibre', papers: 1 }, { topic: 'brand_new_topic', papers: 0 }],
   turned_away: { total: 3, reasons: [{ reason: 'preprint', papers: 2 }, { reason: 'some_new_reason', papers: 1 }] },
 }
@@ -65,6 +66,89 @@ it('lists papers with links, when it was last updated, and why others were turne
   expect(link).toHaveAttribute('rel', 'noreferrer')
   expect(screen.getAllByText(/Sports medicine · 2026 · Meta-analysis \(combines the results of many studies\)/)).toHaveLength(20)
   expect(screen.getByText('Showing 20 of 21, newest first.')).toBeInTheDocument()
+  expect(screen.queryByText(/could not be checked/)).not.toBeInTheDocument()
+})
+
+it('says calmly when the last update could not check every topic', async () => {
+  vi.spyOn(api, 'getEvidenceStatus').mockResolvedValue({
+    ...FULL_STATUS, last_refreshed_at: '2026-12-05T12:00:00Z', last_attempt_at: '2026-12-11T12:00:00Z', last_attempt_status: 'partial',
+    failing_topics: ['fibre', 'brand_new_topic'],
+  })
+  servePapers([])
+  const { unmount } = render(<Evidence />)
+  // "Last updated" is still the last complete update, not the attempt that fell short.
+  expect(await screen.findByText(/Last updated (5 Dec|Dec 5,) 2026/)).toBeInTheDocument()
+  const note = screen.getByText(/Some topics could not be checked on the last update/)
+  expect(note).toHaveTextContent('Some topics could not be checked on the last update (Fiber, brand new topic). The app will try again by itself.')
+  expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+  unmount()
+
+  // Nothing could be reached at all, or only the re-check failed: no topics to name.
+  api.getEvidenceStatus.mockResolvedValue({ ...EMPTY_STATUS, last_attempt_at: '2026-12-11T08:00:00Z', last_attempt_status: 'failed' })
+  render(<Evidence />)
+  expect(await screen.findByText('Not updated yet.')).toBeInTheDocument()
+  expect(screen.getByText(/Some topics could not be checked/)).toHaveTextContent('Some topics could not be checked on the last update. The app will try again by itself.')
+})
+
+it('does not list a paper twice when a new one arrives between two pages', async () => {
+  const user = userEvent.setup()
+  vi.spyOn(api, 'getEvidenceStatus').mockResolvedValue(FULL_STATUS)
+  const first = Array.from({ length: 20 }, (_, i) => paper(i + 1))
+  vi.spyOn(api, 'getPapers')
+    .mockResolvedValueOnce({ total: 21, limit: 20, offset: 0, papers: first })
+    // A paper was added at the top meanwhile, so page two starts with the last paper of page one.
+    .mockResolvedValueOnce({ total: 22, limit: 20, offset: 20, papers: [first[19], paper(21)] })
+  render(<Evidence />)
+
+  await user.click(await screen.findByRole('button', { name: 'Show more' }))
+
+  expect(await screen.findByText('Showing 21 of 22, newest first.')).toBeInTheDocument()
+  expect(screen.getAllByRole('link', { name: /Protein paper 20\./ })).toHaveLength(1)
+  expect(screen.getByRole('link', { name: /Protein paper 21\./ })).toBeInTheDocument()
+  // Everything the server has was asked for (22 rows), so there is nothing more to offer.
+  expect(screen.queryByRole('button', { name: 'Show more' })).not.toBeInTheDocument()
+})
+
+it('stops offering more when the server has no more to give, whatever the total said', async () => {
+  const user = userEvent.setup()
+  vi.spyOn(api, 'getEvidenceStatus').mockResolvedValue(FULL_STATUS)
+  vi.spyOn(api, 'getPapers')
+    .mockResolvedValueOnce({ total: 25, limit: 20, offset: 0, papers: Array.from({ length: 20 }, (_, i) => paper(i + 1)) })
+    .mockResolvedValueOnce({ total: 20, limit: 20, offset: 20, papers: [] })
+  render(<Evidence />)
+  await user.click(await screen.findByRole('button', { name: 'Show more' }))
+  expect(await screen.findByText('Showing 20 of 20, newest first.')).toBeInTheDocument()
+  expect(screen.queryByRole('button', { name: 'Show more' })).not.toBeInTheDocument()
+})
+
+it('ignores a slow "Show more" that answers after the reader has moved to another topic', async () => {
+  const user = userEvent.setup()
+  vi.spyOn(api, 'getEvidenceStatus').mockResolvedValue(FULL_STATUS)
+  const protein = Array.from({ length: 21 }, (_, i) => paper(i + 1))
+  const fibre = Array.from({ length: 21 }, (_, i) => paper(100 + i, { title: `Fibre paper ${i + 1}.`, topics: ['fibre'] }))
+  let answerSlowPage
+  vi.spyOn(api, 'getPapers').mockImplementation(({ topic, offset }) => {
+    const all = topic === 'fibre' ? fibre : protein
+    const page = { total: all.length, limit: 20, offset, papers: all.slice(offset, offset + 20) }
+    // Only the second page of the first topic is slow.
+    return topic === '' && offset === 20 ? new Promise((resolve) => { answerSlowPage = () => resolve(page) }) : Promise.resolve(page)
+  })
+  render(<Evidence />)
+
+  await user.click(await screen.findByRole('button', { name: 'Show more' }))
+  await user.selectOptions(screen.getByLabelText('Topic'), 'Fiber (1)')
+  expect(await screen.findByText('Showing 20 of 21, newest first.')).toBeInTheDocument()
+  expect(screen.getByRole('link', { name: /Fibre paper 1\./ })).toBeInTheDocument()
+  // The other topic's request is still out, but this topic's own button works.
+  expect(screen.getByRole('button', { name: 'Show more' })).toBeEnabled()
+
+  await act(async () => answerSlowPage())
+
+  expect(screen.getByText('Showing 20 of 21, newest first.')).toBeInTheDocument()
+  expect(screen.getAllByRole('link')).toHaveLength(20)
+  expect(screen.queryByRole('link', { name: /Protein paper/ })).not.toBeInTheDocument()
+  await user.click(screen.getByRole('button', { name: 'Show more' }))
+  expect(await screen.findByRole('link', { name: /Fibre paper 21\./ })).toBeInTheDocument()
 })
 
 it('shows more papers on request and filters by topic with a labelled control', async () => {

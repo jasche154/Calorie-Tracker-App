@@ -1,33 +1,80 @@
-"""The evidence library in the database: screened papers, refresh runs, and the guideline audit trail.
+"""The evidence library in the database: screened papers and the record of every refresh.
 
 "Screened" means evidence.screen(): a rule check of a paper's type and status. Nothing here reads
-or judges findings, and nothing here changes a number on its own. Only metadata and links are
-stored, never abstract text.
+or judges findings, and nothing here changes a number the app gives people (that gate is in
+guideline_audit.py). Only metadata and links are stored, never abstract text.
 """
 
-from collections import Counter
 from collections.abc import Callable, Iterable
-from datetime import date, datetime
+from dataclasses import dataclass, field
+from datetime import date, datetime, timedelta
 
-from sqlalchemy import func
+from sqlalchemy import func, or_, true, update
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 import evidence
-import guidelines
-from models import GuidelineChange, Paper, PaperTopic, RefreshRun, utcnow
+from models import Paper, PaperTopic, RefreshRun, utcnow
 
-# NLM can add the publication type days after a record appears, so each weekly run looks back
-# further than a week; papers already stored are recognised by PMID.
-SEARCH_WINDOW_DAYS = 30
+# NLM can add the publication type days after a record appears, so a weekly run looks back 30 days.
+# After a longer gap the window grows to reach the last complete run, or those papers are lost for good.
+MIN_SEARCH_DAYS = 30
+SEARCH_MARGIN_DAYS = MIN_SEARCH_DAYS - 7
+MAX_SEARCH_DAYS = 365
 RECHECK_BATCH_SIZE = 200
+# Oldest-checked first, so a large library is re-checked over several runs instead of one endless one.
+RECHECK_LIMIT_PER_RUN = 1000
+MISSING_RUNS_BEFORE_GONE = 3
+# Request deadlines and the paging and re-check caps keep a real run far under this, so a row
+# still "running" after it belongs to a process that died.
+STALE_RUN_AFTER = timedelta(hours=2)
+# SQLite does not enforce column lengths, and these strings come from outside.
+MAX_TITLE_LENGTH = 1000
+MAX_JOURNAL_LENGTH = 300
+MAX_DOI_LENGTH = 200
+MAX_PUBLICATION_TYPES = 20
+MAX_PUBLICATION_TYPE_LENGTH = 100
+MAX_ERROR_LENGTH = 300
 
-ACCEPTED, REJECTED, RETRACTED = "accepted", "rejected", "retracted"
+ACCEPTED, REJECTED, RETRACTED, GONE = "accepted", "rejected", "retracted", "gone"
+REASON_GONE = "no_longer_in_pubmed"
 RUN_RUNNING, RUN_OK, RUN_PARTIAL, RUN_FAILED = "running", "ok", "partial", "failed"
-SUCCESSFUL_RUNS = (RUN_OK, RUN_PARTIAL)
+IN_PROGRESS, NOT_DUE = "already_running", "not_due"
+DIED = "refresh: the process stopped before the run finished"
 _WITHDRAWN_REASONS = frozenset({evidence.REASON_RETRACTED, evidence.REASON_CONCERN})
 
 Search = Callable[..., list[dict]]
 Fetch = Callable[[Iterable[str]], list[dict]]
+IsDue = Callable[[Session, datetime], bool]
+
+
+class RefreshSkipped(Exception):
+    """No run was started: `reason` is IN_PROGRESS (another one is live) or NOT_DUE."""
+
+    def __init__(self, reason: str) -> None:
+        super().__init__(reason)
+        self.reason = reason
+
+
+@dataclass
+class _Tally:
+    """What a run has done so far. It goes into the run's row however the run ends."""
+
+    topics: dict[str, dict] = field(default_factory=dict)
+    errors: list[str] = field(default_factory=list)
+    capped: list[str] = field(default_factory=list)
+    rechecked: int = 0
+    retracted: int = 0
+    not_found: int = 0
+
+
+def _describe(exc: Exception) -> str:
+    text = str(exc) if isinstance(exc, evidence.EvidenceSourceError) else f"{type(exc).__name__}: {exc}"
+    return text[:MAX_ERROR_LENGTH]
+
+
+def _clip(value: object, length: int) -> str | None:
+    return str(value)[:length] if value else None
 
 
 def _published(record: dict) -> date | None:
@@ -44,68 +91,158 @@ def _status(screening: dict, previous: str | None) -> str:
     return RETRACTED if was_in_library and _WITHDRAWN_REASONS & set(screening["reasons"]) else REJECTED
 
 
-def _update(paper: Paper, record: dict, now: datetime) -> None:
-    """Bring a stored paper in line with what NCBI says about it now, and screen it again."""
+def _update(paper: Paper, record: dict, now: datetime) -> bool:
+    """Bring a stored paper in line with what NCBI says about it now, and screen it again.
+    True when that took an accepted paper out as retracted or flagged."""
+    previous = paper.status
     screening = evidence.screen(record)
-    paper.title = record["title"]
-    paper.journal = record.get("journal")
+    types = [str(t)[:MAX_PUBLICATION_TYPE_LENGTH] for t in record.get("publication_types") or []]
+    paper.title = _clip(record.get("title"), MAX_TITLE_LENGTH) or ""
+    paper.journal = _clip(record.get("journal"), MAX_JOURNAL_LENGTH)
     paper.year = record.get("year")
     paper.published = _published(record)
-    paper.publication_types = list(record.get("publication_types") or [])
-    paper.doi = record.get("doi")
-    paper.url = record["url"]
-    paper.status = _status(screening, paper.status)
+    paper.publication_types = types[:MAX_PUBLICATION_TYPES]
+    paper.doi = _clip(record.get("doi"), MAX_DOI_LENGTH)
+    # Built from the checked PMID, not taken from the record: this is a link people will click.
+    paper.url = evidence.PUBMED_URL.format(pmid=paper.pmid)
+    paper.status = _status(screening, previous)
     paper.tier = screening["tier"]
     paper.reasons = list(screening["reasons"])
     paper.last_checked_at = now
+    paper.missing_runs = 0
+    return previous == ACCEPTED and paper.status == RETRACTED
 
 
-def _store_found(db: Session, topic: str, records: list[dict], now: datetime) -> dict:
-    """Store what one topic search found. `accepted` and `rejected` count papers new to the library."""
+def _store_found(db: Session, topic: str, records: list[dict], now: datetime) -> tuple[dict, int]:
+    """Store what one topic search found. Returns the topic's counts (`accepted` and `rejected`
+    count papers new to the library) and how many accepted papers turned out to be retracted."""
+    pmids = [str(record.get("pmid")) for record in records]
+    malformed = [pmid for pmid in pmids if not evidence.is_pmid(pmid)]
+    if malformed:
+        raise evidence.EvidenceSourceError(f"records with malformed PMIDs: {malformed[:3]}")
     counts = {"found": len(records), ACCEPTED: 0, REJECTED: 0}
-    known = {p.pmid: p for p in db.query(Paper).filter(Paper.pmid.in_([r["pmid"] for r in records]))}
-    for record in records:
-        paper = known.get(record["pmid"])
+    retracted = 0
+    known = {p.pmid: p for p in db.query(Paper).filter(Paper.pmid.in_(pmids))}
+    for pmid, record in zip(pmids, records, strict=True):
+        paper = known.get(pmid)
         is_new = paper is None
         if is_new:
-            paper = Paper(pmid=record["pmid"], first_seen_at=now)
-            known[paper.pmid] = paper
-        _update(paper, record, now)
+            paper = Paper(pmid=pmid, first_seen_at=now)
+            known[pmid] = paper
+        if _update(paper, record, now):
+            retracted += 1
         if topic not in paper.topics:
             paper.topic_links.append(PaperTopic(topic=topic))
         if is_new:
             db.add(paper)
             counts[paper.status] += 1
-    return counts
+    return counts, retracted
 
 
-def _recheck_accepted(db: Session, fetch: Fetch, now: datetime, errors: list[str]) -> tuple[int, int]:
+def _store_topic(db: Session, topic: str, records: list[dict], now: datetime) -> tuple[dict, int]:
+    try:
+        stored = _store_found(db, topic, records, now)
+        db.commit()
+    except IntegrityError:
+        # Another writer stored one of these papers between our lookup and our insert.
+        # Looking again finds its row, and the paper is updated instead of inserted.
+        db.rollback()
+        stored = _store_found(db, topic, records, now)
+        db.commit()
+    return stored
+
+
+def _search_days(db: Session, now: datetime) -> int:
+    last_complete = db.query(func.max(RefreshRun.started_at)).filter(RefreshRun.status == RUN_OK).scalar()
+    if last_complete is None or last_complete > now:
+        return MIN_SEARCH_DAYS
+    return min(max((now - last_complete).days + SEARCH_MARGIN_DAYS, MIN_SEARCH_DAYS), MAX_SEARCH_DAYS)
+
+
+def _search_topics(db: Session, search: Search, now: datetime, tally: _Tally) -> None:
+    days = _search_days(db, now)
+    for topic in evidence.TOPICS:
+        try:
+            records = search(topic, days=days)
+            counts, retracted = _store_topic(db, topic, records, now)
+        except Exception as exc:
+            # Whatever went wrong (the network, an odd record, the database) is this topic's
+            # failure: it is recorded and the other topics carry on.
+            db.rollback()
+            tally.errors.append(f"{topic}: {_describe(exc)}")
+            continue
+        tally.topics[topic] = counts
+        tally.retracted += retracted
+        if getattr(records, "truncated", False):
+            tally.capped.append(topic)
+
+
+def _mark_missing(paper: Paper, now: datetime) -> None:
+    paper.missing_runs += 1
+    paper.last_checked_at = now
+    if paper.missing_runs >= MISSING_RUNS_BEFORE_GONE:
+        paper.status, paper.tier, paper.reasons = GONE, None, [REASON_GONE]
+
+
+def _recheck_accepted(db: Session, fetch: Fetch, now: datetime, tally: _Tally) -> None:
     """Look up accepted papers again: one may have been retracted or flagged since it was stored.
 
-    Papers this run's searches already refreshed are skipped. Returns (rechecked, newly retracted).
+    Papers this run's searches already refreshed are skipped. A paper PubMed does not return
+    several runs in a row is no longer available and leaves the library.
     """
-    stale = db.query(Paper.pmid).filter(Paper.status == ACCEPTED, Paper.last_checked_at < now).order_by(Paper.id)
+    stale = (
+        db.query(Paper.pmid)
+        .filter(Paper.status == ACCEPTED, Paper.last_checked_at < now)
+        .order_by(Paper.last_checked_at, Paper.id)
+        .limit(RECHECK_LIMIT_PER_RUN)
+    )
     pmids = [pmid for (pmid,) in stale]
-    rechecked = retracted = 0
     for start in range(0, len(pmids), RECHECK_BATCH_SIZE):
         batch = pmids[start : start + RECHECK_BATCH_SIZE]
         try:
-            records = fetch(batch)
-        except evidence.EvidenceSourceError as exc:
-            errors.append(f"recheck: {exc}")
+            records = {record["pmid"]: record for record in fetch(batch)}
+            rechecked = retracted = not_found = 0
+            for paper in db.query(Paper).filter(Paper.pmid.in_(batch)):
+                if paper.pmid not in records:
+                    _mark_missing(paper, now)
+                    not_found += 1
+                    continue
+                rechecked += 1
+                if _update(paper, records[paper.pmid], now):
+                    retracted += 1
+            db.commit()
+        except Exception as exc:
+            db.rollback()
+            tally.errors.append(f"recheck: {_describe(exc)}")
             continue
-        papers = {p.pmid: p for p in db.query(Paper).filter(Paper.pmid.in_(batch))}
-        # shortcut: a PMID NCBI no longer returns keeps its old status, upgrade if deleted records turn up.
-        for record in records:
-            paper = papers.get(record["pmid"])
-            if paper is None:
-                continue
-            _update(paper, record, now)
-            rechecked += 1
-            if paper.status == RETRACTED:
-                retracted += 1
-        db.commit()
-    return rechecked, retracted
+        tally.rechecked += rechecked
+        tally.retracted += retracted
+        tally.not_found += not_found
+
+
+def _claim_run(db: Session, now: datetime, is_due: IsDue | None) -> RefreshRun:
+    """Start a run, unless one is live or (when `is_due` is given) none is due.
+
+    The UPDATE comes first on purpose: it takes SQLite's write lock, so a second process waits
+    here and then sees the row inserted below. Only one refresh runs at a time, whatever starts it.
+    shortcut: relies on SQLite's single writer; another database needs a row or advisory lock.
+    """
+    # A run nobody finished (the process died), or one "started" in the future (the clock was set back).
+    dead = or_(RefreshRun.started_at < now - STALE_RUN_AFTER, RefreshRun.started_at > now)
+    db.execute(
+        update(RefreshRun)
+        .where(RefreshRun.status == RUN_RUNNING, dead)
+        .values(status=RUN_FAILED, finished_at=now, errors=[DIED])
+    )
+    is_live = db.query(RefreshRun.id).filter(RefreshRun.status == RUN_RUNNING).first() is not None
+    reason = IN_PROGRESS if is_live else NOT_DUE if is_due is not None and not is_due(db, now) else None
+    if reason:
+        db.commit()  # gives the lock back, and keeps any dead run closed above
+        raise RefreshSkipped(reason)
+    run = RefreshRun(started_at=now, status=RUN_RUNNING, topics={}, errors=[], capped=[])
+    db.add(run)
+    db.commit()
+    return run
 
 
 def refresh_library(
@@ -113,32 +250,31 @@ def refresh_library(
     *,
     search: Search = evidence.search_new_papers,
     fetch: Fetch = evidence.fetch_papers,
-    days: int = SEARCH_WINDOW_DAYS,
+    is_due: IsDue | None = None,
 ) -> RefreshRun:
     """Search every topic, screen and store what is new, and re-check what was accepted before.
 
-    A topic that cannot be searched is recorded in the run and the others carry on. Each topic is
-    committed on its own, so the database is never locked while waiting for the network.
-    Running it twice in a row adds nothing.
+    Raises RefreshSkipped when another refresh is live, or when `is_due` is given and says no.
+    Otherwise it always returns a finished run: a topic that fails is recorded in it and the others
+    carry on, and anything unexpected ends the run as failed with the error. Each topic is committed
+    on its own, so the database is never locked while waiting for the network. Running it twice in
+    a row adds nothing.
     """
-    run = RefreshRun(started_at=utcnow(), status=RUN_RUNNING, topics={}, errors=[])
-    db.add(run)
-    db.commit()
-    now = run.started_at
-    counts: dict[str, dict] = {}
-    errors: list[str] = []
-    for topic in evidence.TOPICS:
-        try:
-            records = search(topic, days=days)
-        except evidence.EvidenceSourceError as exc:
-            errors.append(f"{topic}: {exc}")
-            continue
-        counts[topic] = _store_found(db, topic, records, now)
-        db.commit()
-    run.rechecked, run.retracted = _recheck_accepted(db, fetch, now, errors)
-    run.topics, run.errors = counts, errors
-    run.status = RUN_FAILED if not counts else RUN_PARTIAL if errors else RUN_OK
-    run.finished_at = utcnow()
+    now = utcnow()
+    run = _claim_run(db, now, is_due)
+    tally = _Tally()
+    try:
+        _search_topics(db, search, now, tally)
+        _recheck_accepted(db, fetch, now, tally)
+        status = RUN_FAILED if not tally.topics else RUN_PARTIAL if tally.errors else RUN_OK
+    except Exception as exc:
+        # The row must not stay "running", and what was stored before this still gets its counts.
+        db.rollback()
+        tally.errors.append(f"refresh: {_describe(exc)}")
+        status = RUN_FAILED
+    run.topics, run.errors, run.capped = tally.topics, tally.errors, tally.capped
+    run.rechecked, run.retracted, run.not_found = tally.rechecked, tally.retracted, tally.not_found
+    run.status, run.finished_at = status, utcnow()
     db.commit()
     return run
 
@@ -155,10 +291,26 @@ def list_papers(db: Session, *, topic: str | None, limit: int, offset: int) -> t
     return query.count(), query.order_by(*newest_first).offset(offset).limit(limit).all()
 
 
-def library_status(db: Session) -> dict:
-    last_success = (
-        db.query(func.max(RefreshRun.finished_at)).filter(RefreshRun.status.in_(SUCCESSFUL_RUNS)).scalar()
+def _common_reasons(db: Session, limit: int) -> list[tuple[str, int]]:
+    """Why papers were turned away, commonest first, counted in SQL (each paper lists its reasons as JSON)."""
+    reason = func.json_each(Paper.reasons).table_valued("value")
+    rows = (
+        db.query(reason.c.value, func.count())
+        .select_from(Paper)
+        .join(reason, true())
+        .filter(Paper.status != ACCEPTED)
+        .group_by(reason.c.value)
+        .order_by(func.count().desc(), reason.c.value)
+        .limit(limit)
     )
+    return [(name, count) for name, count in rows]
+
+
+def library_status(db: Session, *, max_reasons: int = 5) -> dict:
+    """`last_refreshed_at` is the last run in which everything worked; the last attempt, with the
+    topics it could not check, is reported next to it so a topic that keeps failing is visible."""
+    last = db.query(RefreshRun).order_by(RefreshRun.started_at.desc(), RefreshRun.id.desc()).first()
+    did_not_finish_everything = last is not None and last.status in (RUN_PARTIAL, RUN_FAILED)
     by_topic = dict(
         db.query(PaperTopic.topic, func.count())
         .join(Paper)
@@ -166,52 +318,13 @@ def library_status(db: Session) -> dict:
         .group_by(PaperTopic.topic)
         .all()
     )
-    turned_away = db.query(Paper.reasons).filter(Paper.status != ACCEPTED).all()
     return {
-        "last_refreshed_at": last_success,
+        "last_refreshed_at": db.query(func.max(RefreshRun.finished_at)).filter(RefreshRun.status == RUN_OK).scalar(),
+        "last_attempt_at": last.started_at if last else None,
+        "last_attempt_status": last.status if last else None,
+        "failing_topics": [t for t in evidence.TOPICS if t not in last.topics] if did_not_finish_everything else [],
         "accepted": db.query(Paper).filter(Paper.status == ACCEPTED).count(),
         "by_topic": {topic: by_topic.get(topic, 0) for topic in evidence.TOPICS},
-        "turned_away": len(turned_away),
-        "reasons": Counter(reason for (reasons,) in turned_away for reason in reasons).most_common(),
+        "turned_away": db.query(Paper).filter(Paper.status != ACCEPTED).count(),
+        "reasons": _common_reasons(db, max_reasons),
     }
-
-
-# --- the numbers and their audit trail -----------------------------------------------------------
-
-
-def current_guidelines(db: Session) -> list[dict]:
-    """Every guideline with the value in force: the curated one, or the latest audited change."""
-    latest = {change.key: change.new_value for change in db.query(GuidelineChange).order_by(GuidelineChange.id)}
-    return [{**g, "value": latest.get(g["key"], g["value"])} for g in guidelines.load_guidelines()]
-
-
-def apply_guideline_update(
-    db: Session, key: str, new_value: float, *, why: str, source_pmids: Iterable[str]
-) -> dict:
-    """The one place a guideline value changes: through the propose_update gate, with an audit row.
-
-    Nothing calls this yet. Raises KeyError for an unknown key and ValueError when the gate refuses
-    the value, no reason is given, or a source is not an accepted paper in the library.
-    """
-    current = current_guidelines(db)
-    guideline = next((g for g in current if g["key"] == key), None)
-    if guideline is None:
-        raise KeyError(key)
-    if guideline["constant"]:
-        # shortcut: calculator.py still computes with its own constant, so a change here would make the
-        # app show one number and use another; lift this once the calculator reads current_guidelines().
-        raise ValueError(f"{key}: still a constant in calculator.py ({guideline['constant']}); change it there")
-    if not why.strip():
-        raise ValueError(f"{key}: a change needs a reason")
-    pmids = list(dict.fromkeys(str(pmid) for pmid in source_pmids))
-    accepted = {p for (p,) in db.query(Paper.pmid).filter(Paper.pmid.in_(pmids), Paper.status == ACCEPTED)}
-    if not pmids or set(pmids) - accepted:
-        raise ValueError(f"{key}: sources must be accepted papers in the library, got {pmids}")
-    updated = guidelines.propose_update(guideline, new_value, others=current)
-    db.add(
-        GuidelineChange(
-            key=key, old_value=guideline["value"], new_value=new_value, why=why.strip(), source_pmids=pmids
-        )
-    )
-    db.commit()
-    return updated

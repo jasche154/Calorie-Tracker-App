@@ -26,40 +26,54 @@ const REASONS = {
   animal_or_non_human: 'About animals or lab work, not people',
   no_journal: 'Not published in a journal',
 }
+const UNFINISHED = ['partial', 'failed'] // a last update that could not check everything
 // A topic or reason added on the server still reads sensibly before it gets a label here.
 const plain = (labels, key) => labels[key] ?? key.replaceAll('_', ' ')
 const day = (iso) => new Date(iso).toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' })
 
 function Papers({ topics }) {
   const [topic, setTopic] = useState('')
-  const [page, setPage] = useState(null) // { topic, total, papers }
-  const [error, setError] = useState('')
-  const [isLoadingMore, setIsLoadingMore] = useState(false)
+  const [page, setPage] = useState(null) // { topic, total, papers, fetched: rows received so far }
+  const [failure, setFailure] = useState(null) // { topic, message }: shown only under the topic it belongs to
+  const [loadingMoreFor, setLoadingMoreFor] = useState(null) // the topic a "Show more" is in flight for
 
   useEffect(() => {
     let isCurrent = true
     api.getPapers({ topic, limit: PAGE_SIZE, offset: 0 })
-      .then((first) => { if (isCurrent) { setPage({ topic, total: first.total, papers: first.papers }); setError('') } })
-      .catch((err) => { if (isCurrent) setError(err.message) })
+      .then((first) => {
+        if (!isCurrent) return
+        setPage({ topic, total: first.total, papers: first.papers, fetched: first.papers.length })
+        setFailure(null)
+      })
+      .catch((err) => { if (isCurrent) setFailure({ topic, message: err.message }) })
     return () => { isCurrent = false }
   }, [topic])
 
   const showMore = async () => {
-    setIsLoadingMore(true)
+    setLoadingMoreFor(topic)
     try {
-      const next = await api.getPapers({ topic, limit: PAGE_SIZE, offset: page.papers.length })
-      // Only if the topic on screen is still the one that was asked for.
-      setPage((shown) => (shown.topic === topic ? { ...shown, total: next.total, papers: [...shown.papers, ...next.papers] } : shown))
-      setError('')
+      const next = await api.getPapers({ topic, limit: PAGE_SIZE, offset: page.fetched })
+      setPage((shown) => {
+        // An answer for a topic the reader has since left must not touch the list now on screen.
+        if (shown.topic !== topic) return shown
+        // Pages are cut by position, so a paper added in between pushes one from the last page onto this one.
+        const seen = new Set(shown.papers.map((p) => p.pmid))
+        const fresh = next.papers.filter((p) => !seen.has(p.pmid))
+        // An empty page means there is no more, whatever the total said: stop offering "Show more".
+        const fetched = next.papers.length > 0 ? shown.fetched + next.papers.length : next.total
+        return { ...shown, total: next.total, papers: [...shown.papers, ...fresh], fetched }
+      })
+      setFailure((failed) => (failed?.topic === topic ? null : failed))
     } catch (err) {
-      setError(err.message)
+      setFailure({ topic, message: err.message })
     } finally {
-      setIsLoadingMore(false)
+      setLoadingMoreFor((loading) => (loading === topic ? null : loading))
     }
   }
 
   // While another topic loads, the old topic's papers must not sit under the new topic's name.
   const shown = page?.topic === topic ? page : null
+  const error = failure?.topic === topic ? failure.message : ''
   return (
     <>
       <label>
@@ -80,8 +94,8 @@ function Papers({ topics }) {
         <>
           <p className="muted small" role="status">Showing {shown.papers.length} of {shown.total}, newest first.</p>
           <PaperList papers={shown.papers} />
-          {shown.papers.length < shown.total && (
-            <button type="button" disabled={isLoadingMore} onClick={showMore}>Show more</button>
+          {shown.fetched < shown.total && (
+            <button type="button" disabled={loadingMoreFor === topic} onClick={showMore}>Show more</button>
           )}
         </>
       )}
@@ -126,6 +140,13 @@ export default function Evidence() {
             <strong>{status.last_refreshed_at ? `Last updated ${day(status.last_refreshed_at)}.` : 'Not updated yet.'}</strong>{' '}
             {status.papers.toLocaleString()} {status.papers === 1 ? 'paper' : 'papers'} in the library.
           </p>
+          {UNFINISHED.includes(status.last_attempt_status) && (
+            <p className="muted small">
+              Some topics could not be checked on the last update
+              {status.failing_topics.length > 0 && ` (${status.failing_topics.map((t) => plain(TOPICS, t)).join(', ')})`}.
+              The app will try again by itself.
+            </p>
+          )}
 
           <h3>What the checks do, and what they do not</h3>
           <p>{status.screening}</p>

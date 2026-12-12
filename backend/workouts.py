@@ -52,8 +52,9 @@ COMPOUND_REPS = {"none": (8, 12), "beginner": (8, 12), "intermediate": (6, 10), 
 # Single-joint lifts load joints awkwardly when heavy, so they are trained lighter for more reps.
 ISOLATION_REPS = (10, 15)
 # Longer rests keep performance up on heavy multi-joint sets; small muscles recover faster.
+# Both are guidelines (data/guidelines.json names them); a test fails if the two files disagree.
 REST_SECONDS_COMPOUND = 150
-REST_SECONDS_ISOLATION = 75
+REST_SECONDS_ISOLATION = 90
 # The hardest library level each experience may be given; people new to training get beginner lifts first.
 MAX_LEVEL = {"none": "intermediate", "beginner": "intermediate", "intermediate": "expert", "advanced": "expert"}
 EASIEST_FIRST_EXPERIENCE = frozenset({"none"})

@@ -39,8 +39,8 @@ function Guideline({ guideline }) {
 export default function GuidelineSources({ label, guidelineKeys, onClose }) {
   const headingId = useId()
   const headingRef = useRef(null)
-  const [guidelines, setGuidelines] = useState(null)
-  const [error, setError] = useState('')
+  const [guidelines, setGuidelines] = useState(null) // the ones that loaded; null while loading
+  const [failures, setFailures] = useState([])
   const wanted = guidelineKeys.join(',')
 
   // Opened by a button further up the page: move there, so keyboard and screen reader users land on it.
@@ -48,9 +48,12 @@ export default function GuidelineSources({ label, guidelineKeys, onClose }) {
 
   useEffect(() => {
     let isCurrent = true
-    Promise.all(wanted.split(',').map((key) => api.getGuideline(key)))
-      .then((loaded) => { if (isCurrent) { setGuidelines(loaded); setError('') } })
-      .catch((err) => { if (isCurrent) setError(err.message) })
+    // allSettled: one guideline that fails to load must not hide the others behind the same number.
+    Promise.allSettled(wanted.split(',').map((key) => api.getGuideline(key))).then((results) => {
+      if (!isCurrent) return
+      setGuidelines(results.filter((r) => r.status === 'fulfilled').map((r) => r.value))
+      setFailures(results.filter((r) => r.status === 'rejected').map((r) => r.reason.message))
+    })
     return () => { isCurrent = false }
   }, [wanted])
 
@@ -60,9 +63,15 @@ export default function GuidelineSources({ label, guidelineKeys, onClose }) {
         <h3 id={headingId} ref={headingRef} tabIndex={-1}>Sources for {label}</h3>
         <button type="button" className="ghost" onClick={onClose}>Close</button>
       </div>
-      {error && <p className="error" role="alert">The sources could not be loaded: {error}</p>}
-      {!error && !guidelines && <p className="muted" role="status">Loading sources…</p>}
-      {!error && guidelines?.map((guideline) => <Guideline key={guideline.key} guideline={guideline} />)}
+      {!guidelines && <p className="muted" role="status">Loading sources…</p>}
+      {failures.length > 0 && (
+        <p className="error" role="alert">
+          {guidelines.length === 0
+            ? `The sources could not be loaded: ${failures[0]}`
+            : `${failures.length === 1 ? 'One source' : `${failures.length} sources`} behind this number could not be loaded. The rest are shown below.`}
+        </p>
+      )}
+      {guidelines?.map((guideline) => <Guideline key={guideline.key} guideline={guideline} />)}
       <p className="muted small">
         These are the papers the number was taken from, so you can read them yourself. The app checks what kind of
         paper each one is. It does not judge whether a paper is right, and none of this is medical advice.

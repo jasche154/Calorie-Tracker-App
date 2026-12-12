@@ -2,9 +2,8 @@ import itertools
 from datetime import datetime
 
 import pytest
-from conftest import PROFILE
+from conftest import PROFILE, agrees_with_code, code_constant
 
-import calculator
 import evidence
 import evidence_store
 import guidelines
@@ -27,12 +26,15 @@ def record(pmid, **overrides) -> dict:
 
 
 def fill_library(session_factory, by_topic) -> datetime:
-    """Run one refresh over fake search results; returns when it finished."""
+    """Run one refresh over fake search results (an exception fails that topic); returns when it finished."""
+    def search(topic, *, days):
+        found = by_topic.get(topic, [])
+        if isinstance(found, Exception):
+            raise found
+        return found
+
     with session_factory() as db:
-        run = evidence_store.refresh_library(
-            db, search=lambda topic, *, days: by_topic.get(topic, []), fetch=lambda pmids: []
-        )
-        return run.finished_at
+        return evidence_store.refresh_library(db, search=search, fetch=lambda pmids: []).finished_at
 
 
 # --- sign-in is required -----------------------------------------------------------------------------
@@ -82,33 +84,33 @@ def test_one_guideline_can_be_read_by_key(client):
 def test_the_served_value_is_the_one_in_force_after_an_audited_change(client, session_factory):
     with session_factory() as db:
         db.add(GuidelineChange(
-            key="rest_seconds_compound", old_value=150, new_value=180, why="test", source_pmids=["1"]
+            key="training_frequency_per_muscle_per_week", old_value=2, new_value=3, why="test", source_pmids=["1"]
         ))
         db.commit()
-    assert client.get("/api/evidence/guidelines/rest_seconds_compound").json()["value"] == 180
+    assert client.get("/api/evidence/guidelines/training_frequency_per_muscle_per_week").json()["value"] == 3
 
 
 # --- the numbers the calculator uses are the numbers the library shows -------------------------------
-def constant(path: str):
-    name, *keys = path.split(".")
-    value = getattr(calculator, name)
-    for key in keys:
-        value = value[key]
-    return value
-
-
-def test_every_served_guideline_value_equals_the_calculator_constant_it_describes(client):
+def test_every_served_guideline_value_agrees_with_the_constant_in_code_it_describes(client):
     linked = [g for g in guidelines.load_guidelines() if g["constant"]]
     served = {g["key"]: g["value"] for g in client.get("/api/evidence/guidelines").json()}
-    assert len(linked) == 15
-    assert {g["key"]: served[g["key"]] for g in linked} == {g["key"]: constant(g["constant"]) for g in linked}
+    assert len(linked) == 23  # 16 in calculator.py, 7 in workouts.py
+    for guideline in linked:
+        assert agrees_with_code(served[guideline["key"]], code_constant(guideline["constant"])), guideline["key"]
 
 
-def test_the_served_value_disagreeing_with_the_calculator_is_caught(client, monkeypatch):
+@pytest.mark.parametrize("module, name, value, key", [
+    ("calculator", "WATER_ML_PER_KG", 40, "water_ml_per_kg"),
+    ("workouts", "REST_SECONDS_COMPOUND", 120, "rest_seconds_compound"),
+])
+def test_the_served_value_disagreeing_with_the_code_is_caught(client, monkeypatch, module, name, value, key):
     # The check above is only worth having if it fails when the two drift apart.
-    monkeypatch.setattr(calculator, "WATER_ML_PER_KG", 40)
-    served = client.get("/api/evidence/guidelines/water_ml_per_kg").json()["value"]
-    assert served != constant("WATER_ML_PER_KG")
+    import importlib
+
+    monkeypatch.setattr(importlib.import_module(module), name, value)
+    served = client.get(f"/api/evidence/guidelines/{key}").json()["value"]
+    constant = next(g["constant"] for g in guidelines.load_guidelines() if g["key"] == key)
+    assert not agrees_with_code(served, code_constant(constant))
 
 
 EVERYONE = [
@@ -131,9 +133,11 @@ def test_every_metric_names_guidelines_that_exist():
 
 
 def test_every_number_the_calculator_takes_from_a_guideline_is_reachable_from_a_metric():
-    linked = {g["key"] for g in guidelines.load_guidelines() if g["constant"]}
+    in_calculator = {
+        g["key"] for g in guidelines.load_guidelines() if g["constant"] and not g["constant"].split(".")[0].islower()
+    }
     shown = {key for person in EVERYONE for metric in targets_for(person).values() for key in metric["guidelines"]}
-    assert shown == linked | {"min_age_for_calorie_deficit_years"}
+    assert shown == in_calculator and "min_age_for_calorie_deficit_years" in shown
 
 
 def test_the_guidelines_named_are_the_ones_that_set_the_number():
@@ -217,6 +221,7 @@ def test_the_largest_page_is_allowed(client):
 def test_status_of_a_library_that_has_never_been_refreshed(client):
     status = client.get("/api/evidence/status").json()
     assert status["last_refreshed_at"] is None
+    assert (status["last_attempt_at"], status["last_attempt_status"], status["failing_topics"]) == (None, None, [])
     assert (status["papers"], status["turned_away"]) == (0, {"total": 0, "reasons": []})
     assert status["topics"] == [{"topic": topic, "papers": 0} for topic in evidence.TOPICS]
     assert (status["screening"], status["credit"]) == (SCREENING_NOTE, CREDIT)
@@ -229,11 +234,42 @@ def test_status_after_a_refresh(client, session_factory):
     })
     status = client.get("/api/evidence/status").json()
     assert status["last_refreshed_at"] == finished_at.isoformat() + "Z"
+    assert (status["last_attempt_status"], status["failing_topics"]) == ("ok", [])
+    assert status["last_attempt_at"].endswith("Z") and status["last_attempt_at"] <= status["last_refreshed_at"]
     assert status["papers"] == 2
     assert status["topics"][:2] == [{"topic": FIRST, "papers": 1}, {"topic": SECOND, "papers": 2}]
     assert status["turned_away"] == {"total": 2, "reasons": [
         {"reason": "not_accepted_publication_type", "papers": 2}, {"reason": "preprint", "papers": 1},
     ]}
+
+
+def test_a_refresh_that_could_not_check_every_topic_does_not_count_as_the_last_update(client, session_factory):
+    complete = fill_library(session_factory, {FIRST: [record(1)]})
+    fill_library(session_factory, {FIRST: [record(1)], SECOND: evidence.EvidenceSourceError("timeout")})
+    status = client.get("/api/evidence/status").json()
+    assert status["last_refreshed_at"] == complete.isoformat() + "Z"
+    assert status["last_attempt_at"] > status["last_refreshed_at"]
+    assert (status["last_attempt_status"], status["failing_topics"]) == ("partial", [SECOND])
+    assert "timeout" not in client.get("/api/evidence/status").text  # error text stays in the log and the run row
+
+    fill_library(session_factory, dict.fromkeys(evidence.TOPICS, evidence.EvidenceSourceError("down")))
+    status = client.get("/api/evidence/status").json()
+    assert (status["last_attempt_status"], status["failing_topics"]) == ("failed", list(evidence.TOPICS))
+    assert status["last_refreshed_at"] == complete.isoformat() + "Z"
+
+
+def test_only_the_five_commonest_reasons_are_listed(client, session_factory):
+    turned_away = [
+        record(1, journal=None, title="A study in rats.", publication_types=["Preprint"], retracted=True,
+               expression_of_concern=True),
+        record(2, journal=None, publication_types=["Retraction of Publication"]),
+    ]
+    fill_library(session_factory, {FIRST: turned_away})
+    reasons = client.get("/api/evidence/status").json()["turned_away"]
+    assert reasons["total"] == 2 and len(reasons["reasons"]) == 5
+    assert reasons["reasons"][:2] == [
+        {"reason": "no_journal", "papers": 2}, {"reason": "not_accepted_publication_type", "papers": 2},
+    ]
 
 
 def test_the_screening_statement_is_one_sentence_that_says_what_it_is_not():
