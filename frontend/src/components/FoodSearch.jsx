@@ -9,6 +9,22 @@ const SOURCE_LABEL = {
 
 function ResultRow({ food, onAdd }) {
   const [grams, setGrams] = useState(100)
+  const [status, setStatus] = useState({ state: 'idle' }) // idle | adding | added | error
+
+  const isAdding = status.state === 'adding'
+
+  async function handleSubmit(e) {
+    e.preventDefault()
+    if (isAdding) return
+    setStatus({ state: 'adding' })
+    try {
+      await onAdd(food, Number(grams))
+      setStatus({ state: 'added', text: `✓ Added ${Number(grams)} g to today's log` })
+    } catch (err) {
+      setStatus({ state: 'error', text: err.message })
+    }
+  }
+
   return (
     <li className="food-row">
       <div className="food-row__info">
@@ -18,14 +34,23 @@ function ResultRow({ food, onAdd }) {
           {Math.round(food.calories)} kcal · P {+food.protein.toFixed(1)}g · C {+food.carbs.toFixed(1)}g · F {+food.fat.toFixed(1)}g
           <span className="muted"> per 100 g</span>
         </div>
+        {/* Feedback sits in the row: on a phone the log it changes is off-screen. */}
+        {/* Always mounted: screen readers skip a live region that appears with its text already in it. */}
+        <div className="food-row__status" role="status">{status.state === 'added' ? status.text : ''}</div>
+        {status.state === 'error' && <div className="food-row__status error" role="alert">{status.text}</div>}
       </div>
-      <form className="food-row__add" onSubmit={(e) => { e.preventDefault(); onAdd(food, Number(grams)) }}>
+      <form className="food-row__add" onSubmit={handleSubmit}>
         <input
-          type="number" min="1" max="5000" value={grams} aria-label={`Grams of ${food.name}`}
-          onChange={(e) => setGrams(e.target.value)}
+          type="number" min="1" max="5000" step="any" required value={grams} aria-label={`Grams of ${food.name}`}
+          onChange={(e) => {
+            setGrams(e.target.value)
+            // Clear an old note, but never an in-flight add: that would re-open the double-add path.
+            setStatus((current) => (current.state === 'adding' ? current : { state: 'idle' }))
+          }}
         />
         <span>g</span>
-        <button type="submit">Add</button>
+        {/* aria-disabled, not disabled: a disabled button drops keyboard focus mid-request. */}
+        <button type="submit" aria-disabled={isAdding}>{isAdding ? 'Adding…' : 'Add'}</button>
       </form>
     </li>
   )
@@ -56,12 +81,8 @@ export default function FoodSearch({ date, onLogged }) {
   }
 
   async function handleAdd(food, grams) {
-    try {
-      await api.addLog({ date, food_id: food.id, grams })
-      onLogged()
-    } catch (err) {
-      setError(err.message)
-    }
+    await api.addLog({ date, food_id: food.id, grams })
+    onLogged()
   }
 
   async function handleCustom(e) {
@@ -86,7 +107,7 @@ export default function FoodSearch({ date, onLogged }) {
       <h2 id="search-heading">Add food</h2>
       <form className="search" onSubmit={handleSearch}>
         <input
-          type="search" placeholder="Search foods, e.g. greek yogurt" value={query}
+          type="search" placeholder="Search foods, e.g. greek yogurt" value={query} required minLength={2}
           onChange={(e) => setQuery(e.target.value)} aria-label="Search foods"
         />
         <button type="submit" disabled={isLoading}>{isLoading ? 'Searching…' : 'Search'}</button>
@@ -101,7 +122,8 @@ export default function FoodSearch({ date, onLogged }) {
       {result && result.results.length === 0 && <p className="muted">No foods found. Try a simpler term or add it yourself.</p>}
       {result && (
         <ul className="food-list">
-          {result.results.map((f) => <ResultRow key={f.id} food={f} onAdd={handleAdd} />)}
+          {/* Keyed by query too, so an "Added" note does not carry over to the next search. */}
+          {result.results.map((f) => <ResultRow key={`${result.query}:${f.id}`} food={f} onAdd={handleAdd} />)}
         </ul>
       )}
 
