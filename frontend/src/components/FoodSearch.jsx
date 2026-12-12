@@ -42,7 +42,11 @@ function ResultRow({ food, onAdd }) {
       <form className="food-row__add" onSubmit={handleSubmit}>
         <input
           type="number" min="1" max="5000" step="any" required value={grams} aria-label={`Grams of ${food.name}`}
-          onChange={(e) => { setGrams(e.target.value); setStatus({ state: 'idle' }) }}
+          onChange={(e) => {
+            setGrams(e.target.value)
+            // Clear an old note, but never an in-flight add: that would re-open the double-add path.
+            setStatus((current) => (current.state === 'adding' ? current : { state: 'idle' }))
+          }}
         />
         <span>g</span>
         {/* aria-disabled, not disabled: a disabled button drops keyboard focus mid-request. */}
