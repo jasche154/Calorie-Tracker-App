@@ -25,15 +25,15 @@ function ProgressBar({ label, value, target, unit }) {
 }
 
 export default function DailyLog({ log, targets, onChanged }) {
-  const [error, setError] = useState('')
+  // Remembered with the log it happened on, so the message goes away once the log refreshes.
+  const [failure, setFailure] = useState(null)
 
   async function handleDelete(id) {
-    setError('')
     try {
       await api.deleteLog(id)
       onChanged()
     } catch (err) {
-      setError(`Could not remove that entry: ${err.message}`)
+      setFailure({ log, message: `Could not remove that entry: ${err.message}` })
     }
   }
   const remaining = Math.round(targets.calories.value - log.totals.calories)
@@ -62,7 +62,7 @@ export default function DailyLog({ log, targets, onChanged }) {
           ))}
         </ul>
       )}
-      {error && <p className="error" role="alert">{error}</p>}
+      {failure?.log === log && <p className="error" role="alert">{failure.message}</p>}
     </section>
   )
 }

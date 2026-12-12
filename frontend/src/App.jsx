@@ -27,6 +27,7 @@ export default function App() {
   const [log, setLog] = useState(null)
   const [refreshKey, setRefreshKey] = useState(0)
   const [error, setError] = useState('')
+  const [targetsWarning, setTargetsWarning] = useState('') // separate from error: a log refresh must not clear it
   const date = today()
 
   const setUnits = (u) => {
@@ -37,6 +38,7 @@ export default function App() {
   const applyProfile = ({ profile: p, targets: t }) => {
     setProfile(p)
     setTargets(t)
+    setTargetsWarning('')
     setStatus('ready')
   }
 
@@ -46,8 +48,9 @@ export default function App() {
   }, [date])
 
   const loadProfile = () => {
+    setError('')
     api.getProfile()
-      .then((data) => { setError(''); applyProfile(data) })
+      .then(applyProfile)
       .catch((err) => {
         if (err.status === 404) setStatus('onboarding')
         else { setError(err.message); setStatus('error') }
@@ -64,7 +67,7 @@ export default function App() {
     try {
       applyProfile(await api.getProfile())
     } catch (err) {
-      setError(`Weigh-in saved, but your targets could not be refreshed: ${err.message}`)
+      setTargetsWarning(`Weigh-in saved, but your targets could not be refreshed: ${err.message}`)
     }
   }
 
@@ -120,6 +123,7 @@ export default function App() {
         />
       )}
       {error && status === 'ready' && <p className="error" role="alert">{error}</p>}
+      {targetsWarning && status === 'ready' && <p className="error" role="alert">{targetsWarning}</p>}
     </main>
   )
 }
