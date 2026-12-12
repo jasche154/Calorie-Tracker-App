@@ -27,8 +27,15 @@ Leave `DEV_MODE` unset. Then:
 | `FRONTEND_ORIGINS` | Allowed CORS origins when the frontend is on another origin. |
 | `DATABASE_URL` | Database location (default `calorie_tracker.db` in this folder). |
 
+Sign-in codes are rate limited per hour (5 per caller and address, 20 per email address, 30 per
+caller). This bounds how much mail the app can be made to send; it does not stop someone with
+several network addresses from using up an email address's 20 and keeping its owner from getting a
+code for up to an hour.
+
 Behind a reverse proxy, start uvicorn with `--proxy-headers --forwarded-allow-ips=<proxy address>` and make
-the proxy overwrite `X-Forwarded-For`; the sign-in rate limits use the client address. Run a single worker:
+the proxy overwrite `X-Forwarded-For`; the sign-in rate limits use the client address. If the
+proxy does not pass it on, every caller looks local, the server logs a warning, and all of them share
+one allowance of 100 codes an hour. Run a single worker:
 database upgrades at startup are not safe to run from two processes at once.
 
 ## Database changes

@@ -66,10 +66,13 @@ export default function App() {
     api.getProfile()
       .then(applyProfile)
       .catch((err) => {
+        // 401: the session ended; the signed-out handler has already put up the sign-in screen.
+        if (err.status === 401) return
         if (err.status === 404) setStatus('onboarding')
         else { setError(err.message); setStatus('error') }
       })
   }
+
   const showSignIn = () => {
     // Everything belonging to the person who was signed in goes, so the next one never sees it.
     setMe(null)

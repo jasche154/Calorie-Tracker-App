@@ -57,6 +57,8 @@ export default function SignIn({ onSignedIn }) {
         setNotice('There is no account for that email yet. Tell us a little more to create one.')
         setStep(isSignupClosed() ? 'closed' : 'birth')
       } else if (err.status === 403) {
+        // The server's date can differ from this device's on a birthday: remember its answer too.
+        try { localStorage.setItem(BLOCKED_KEY, '1') } catch { /* storage unavailable */ }
         setStep('closed')
       } else {
         // A code that failed while finishing sign-up from the email step is of no more use

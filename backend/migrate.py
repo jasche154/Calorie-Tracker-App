@@ -79,6 +79,7 @@ def _one_sqlite_transaction(connection: Connection) -> Iterator[None]:
         # keys on, dropping a table that others point at fails. The pragma is ignored inside
         # a transaction, so it is switched before BEGIN.
         connection.exec_driver_sql("PRAGMA foreign_keys=OFF")
+        usual_wait_ms = connection.exec_driver_sql("PRAGMA busy_timeout").scalar()
         connection.exec_driver_sql(f"PRAGMA busy_timeout={LOCK_WAIT_MS}")
         connection.exec_driver_sql("BEGIN IMMEDIATE")
         try:
@@ -97,6 +98,8 @@ def _one_sqlite_transaction(connection: Connection) -> Iterator[None]:
                 connection.exec_driver_sql("ROLLBACK")
             raise
         connection.exec_driver_sql("PRAGMA foreign_keys=ON")
+        # This connection goes back to the app's pool: requests must not inherit the long wait.
+        connection.exec_driver_sql(f"PRAGMA busy_timeout={int(usual_wait_ms)}")
         raw.isolation_level = driver_mode
         connection.rollback()  # resets SQLAlchemy's own bookkeeping; nothing is pending
     except BaseException:

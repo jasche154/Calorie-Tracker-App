@@ -36,11 +36,17 @@ CODE_TTL = timedelta(minutes=10)
 CODE_DIGITS = 6
 MAX_CODE_ATTEMPTS = 5
 RATE_WINDOW = timedelta(hours=1)
-# Per hour. The tight limit is per address-and-email, so a stranger cannot use up someone
-# else's codes; the wider ones cap how much mail one address or one sender can cause.
+# Per hour. These limit how much mail the app can be made to send; they are a trade-off, not
+# a guarantee. A single caller gets 5 codes per address. The cap per email stops a mailbox
+# being flooded from many addresses, at the price that a determined stranger with several
+# addresses can use it up and keep the owner from getting a code for up to an hour.
 MAX_CODES_PER_EMAIL_FROM_ONE_IP = 5
 MAX_CODES_PER_EMAIL = 20
 MAX_CODES_PER_IP = 30
+# All callers whose address cannot be told apart (a proxy on this machine that does not
+# forward the client address) share this one allowance, so a misconfigured deployment
+# cannot be used to send unlimited mail.
+MAX_CODES_FROM_SHARED_ADDRESS = 100
 CUSTOM_SOURCE = "custom"
 # Below this age the app may not collect anything (US COPPA). Under ADULT_AGE the calculator
 # applies its stricter rules.
@@ -92,8 +98,8 @@ def food_is_usable_by(food: Food, user: User) -> bool:
     return food.owner_id == user.id or (food.owner_id is None and food.source != CUSTOM_SOURCE)
 
 
-def codes_match(login: LoginCode, email: str, code: str) -> bool:
-    return hmac.compare_digest(login.code_hash, hash_code(email, code))
+def codes_match(code_hash: str, email: str, code: str) -> bool:
+    return hmac.compare_digest(code_hash, hash_code(email, code))
 
 
 def is_shared_address(ip: str | None) -> bool:

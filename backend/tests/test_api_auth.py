@@ -141,11 +141,16 @@ def test_one_email_has_an_overall_cap_whatever_the_address(anon_client, mailer, 
     assert anon_client.post("/api/auth/request-code", json={"email": USER_EMAIL}).status_code == 429
 
 
-def test_a_local_proxy_address_is_not_used_to_limit_everyone_behind_it(mailer, anon_client, monkeypatch):
+def test_callers_behind_a_local_proxy_share_one_larger_allowance(mailer, anon_client, monkeypatch, caplog):
     monkeypatch.setattr(auth, "MAX_CODES_PER_IP", 2)
-    with browser_at("127.0.0.1") as behind_proxy:
-        for i in range(4):
+    monkeypatch.setattr(auth, "MAX_CODES_FROM_SHARED_ADDRESS", 4)
+    monkeypatch.setattr(settings, "DEV_MODE", False)
+    with browser_at("127.0.0.1") as behind_proxy, caplog.at_level("WARNING", logger="routers.auth"):
+        for i in range(4):  # not held to the per-caller limit of 2...
             assert behind_proxy.post("/api/auth/request-code", json={"email": f"p{i}@example.com"}).status_code == 202
+        # ...but not unlimited either.
+        assert behind_proxy.post("/api/auth/request-code", json={"email": "p9@example.com"}).status_code == 429
+    assert "not passing on the client address" in caplog.text
 
 
 def test_a_code_only_works_in_the_browser_that_asked_for_it(anon_client, mailer):
@@ -183,9 +188,30 @@ def test_ordinary_addresses_are_accepted(anon_client, mailer):
         assert anon_client.post("/api/auth/request-code", json={"email": email}).status_code == 202
 
 
-def test_mail_outage_is_reported(anon_client, mailer):
+def test_mail_outage_is_reported_and_does_not_use_up_the_limit(anon_client, mailer):
     mailer.fail = True
-    assert anon_client.post("/api/auth/request-code", json={"email": USER_EMAIL}).status_code == 502
+    for _ in range(auth.MAX_CODES_PER_EMAIL_FROM_ONE_IP + 1):
+        assert anon_client.post("/api/auth/request-code", json={"email": USER_EMAIL}).status_code == 502
+    mailer.fail = False
+    assert sign_in(anon_client, mailer).status_code == 200
+
+
+def test_a_code_already_used_by_a_parallel_request_is_refused(anon_client, mailer, session_factory, monkeypatch):
+    code = request_code(anon_client, mailer)
+    real_match = auth.codes_match
+
+    def used_elsewhere_meanwhile(login, email, given):
+        # Both requests passed the check; the other one finished first.
+        with session_factory() as db:
+            db.query(LoginCode).delete()
+            db.commit()
+        return real_match(login, email, given)
+
+    monkeypatch.setattr(auth, "codes_match", used_elsewhere_meanwhile)
+    body = {"email": USER_EMAIL, "code": code, "birth_date": ADULT_BIRTH_DATE, "consent": True}
+    assert anon_client.post("/api/auth/verify", json=body).status_code == 400
+    assert count(session_factory, User) == 0  # nothing half-created
+    assert count(session_factory, UserSession) == 0
 
 
 @pytest.mark.parametrize("email", [

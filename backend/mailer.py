@@ -42,7 +42,7 @@ def send_login_code(email: str, code: str) -> None:
                 smtp.login(os.environ["SMTP_USER"], os.getenv("SMTP_PASSWORD", ""))
             # Explicit recipient: never let the To header decide who receives a code.
             smtp.send_message(message, to_addrs=[email])
-    except (OSError, smtplib.SMTPException) as exc:
+    except (OSError, ValueError, smtplib.SMTPException) as exc:  # ValueError: a malformed SMTP_PORT
         logger.error("Could not send the sign-in code: %s", exc)
         raise MailError(str(exc)) from exc
 

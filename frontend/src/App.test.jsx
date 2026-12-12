@@ -63,6 +63,16 @@ it('shows nothing of the previous person after someone else signs in', async () 
   expect(screen.queryByText('Chicken breast')).not.toBeInTheDocument()
 })
 
+it('shows sign-in, not the outage screen, when the session has already ended', async () => {
+  // The account check passed a moment ago, but the profile call (the real one) gets a 401.
+  vi.spyOn(globalThis, 'fetch').mockResolvedValue(
+    new Response(JSON.stringify({ detail: 'Sign in to continue' }), { status: 401 }),
+  )
+  render(<App />)
+  expect(await screen.findByRole('heading', { name: 'Welcome' })).toBeInTheDocument()
+  expect(screen.queryByText(/Can't reach the app's server/)).not.toBeInTheDocument()
+})
+
 it('signs out from the account page', async () => {
   const user = userEvent.setup()
   vi.spyOn(api, 'getProfile').mockResolvedValue(READY)

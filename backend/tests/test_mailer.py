@@ -83,5 +83,12 @@ def test_a_failed_send_becomes_a_mail_error(monkeypatch, error):
         send_login_code("user@example.com", "123456")
 
 
+def test_a_malformed_port_is_a_mail_error_too(monkeypatch):
+    monkeypatch.setenv("SMTP_HOST", "smtp.example.com")
+    monkeypatch.setenv("SMTP_PORT", "smtp")
+    with pytest.raises(MailError):
+        send_login_code("user@example.com", "123456")
+
+
 def test_dependency_returns_the_real_sender():
     assert mailer.get_mailer() is send_login_code
