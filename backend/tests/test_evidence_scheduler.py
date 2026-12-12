@@ -326,6 +326,19 @@ def test_the_script_fails_when_nothing_could_be_searched_and_names_capped_topics
     assert f"{FIRST}: 1 found, 1 accepted, 0 turned away (stopped at the result cap)" in capsys.readouterr().out
 
 
+def test_the_script_does_not_promise_a_retry_will_help_when_the_lock_file_cannot_be_opened(script, monkeypatch, capsys):
+    import sqlite3
+
+    def no_folder(db, *, is_due):
+        raise sqlite3.OperationalError("unable to open database file")
+
+    monkeypatch.setattr(script.evidence_store, "refresh_library", no_folder)
+    assert script.main(["--force"]) == 1
+    printed = capsys.readouterr()
+    assert "nothing was refreshed (unable to open database file)." in printed.out
+    assert "Try again" not in printed.out and "Traceback" not in printed.out + printed.err
+
+
 def test_the_script_says_so_plainly_when_the_database_is_busy(script, monkeypatch, capsys):
     def busy(db, *, is_due):
         raise OperationalError("UPDATE refresh_runs", {}, Exception("database is locked"))

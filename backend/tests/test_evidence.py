@@ -294,23 +294,24 @@ def test_ids_ncbi_does_not_know_are_left_out_with_a_warning(monkeypatch, caplog)
     assert "99999999999" in caplog.text
 
 
-@pytest.mark.parametrize("summary, error", [
-    # A paper is "gone" only when NCBI says it has no such record. Each of these is a glitch instead:
-    ({"result": {"uids": []}}, "left out 2 of the 2 ids"),  # an empty answer
-])
-def test_a_lookup_that_answers_for_nothing_is_a_failure_not_missing_papers(monkeypatch, summary, error):
+@pytest.mark.parametrize("summary", [
+    {"result": {"uids": []}},  # an empty answer
+    # An outage that answers every id with an error:
+    esummary({"uid": "28698222", "error": "Backend failed to respond"}, {"uid": "2", "error": "Backend failed to respond"}),
+], ids=["empty", "every-id-an-error"])
+def test_a_lookup_that_answers_for_nothing_is_a_failure_not_missing_papers(monkeypatch, summary):
     use(monkeypatch, summary=summary)
-    with pytest.raises(EvidenceSourceError, match=error):
+    with pytest.raises(EvidenceSourceError, match="answered for none of the 2 ids"):
         fetch_papers(["28698222", "2"])
 
 
 @pytest.mark.parametrize("second", [[{"uid": "2", "error": "Backend failed\nFORGED log line"}], []], ids=["an-error", "left-out"])
-def test_an_id_ncbi_cannot_answer_for_is_unanswered_and_does_not_sink_the_rest(monkeypatch, caplog, second):
+def test_an_id_ncbi_returns_nothing_for_is_left_out_and_does_not_sink_the_rest(monkeypatch, caplog, second):
     use(monkeypatch, summary=esummary(MORTON, *second))
     with caplog.at_level("WARNING", logger="evidence"):
         papers = fetch_papers(["28698222", "2"])
     assert [p["pmid"] for p in papers] == ["28698222"]
-    assert papers.unanswered == {"2"}
+    assert "['2']" in caplog.text
     assert "FORGED" not in caplog.text  # only the ids asked for are logged, not text from the answer
 
 

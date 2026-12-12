@@ -252,11 +252,24 @@ def test_a_paper_pubmed_stops_returning_leaves_the_library_after_three_runs_with
     gone = stored(db, 1)
     assert (gone.status, gone.tier, gone.reasons) == (GONE, None, [evidence_store.REASON_GONE])
     assert [p.pmid for p in evidence_store.list_papers(db, topic=None, limit=10, offset=0)[1]] == ["2"]
-    # It is not asked for again, week after week.
+    # It is still asked for, though no longer counted as news: a paper that was only out of reach
+    # for a while (a fault at PubMed, not a deleted record) must be able to come back by itself.
     pubmed.fetches = []
     assert refresh(db, pubmed).not_found == 0
-    assert pubmed.fetches == [["2"]]
-    # Unless a search finds it again: then it is a paper like any other.
+    assert sorted(pubmed.fetches[0]) == ["1", "2"]
+    assert stored(db, 1).status == GONE
+    pubmed.current["1"] = record(1)
+    assert refresh(db, pubmed).rechecked == 2
+    assert (stored(db, 1).status, stored(db, 1).missing_runs) == (ACCEPTED, 0)
+
+
+def test_a_search_that_finds_a_gone_paper_again_takes_it_back(db):
+    pubmed = FakePubMed({FIRST: [record(1)]})
+    refresh(db, pubmed)
+    pubmed.by_topic = {}
+    for _ in range(3):
+        refresh(db, pubmed)
+    assert stored(db, 1).status == GONE
     pubmed.by_topic = {FIRST: [record(1)]}
     refresh(db, pubmed)
     assert (stored(db, 1).status, stored(db, 1).missing_runs) == (ACCEPTED, 0)
@@ -294,21 +307,6 @@ def test_a_failed_lookup_is_not_a_missing_paper(db):
     for _ in range(4):
         assert refresh(db, pubmed).not_found == 0
     assert (stored(db, 1).status, stored(db, 1).missing_runs) == (ACCEPTED, 0)
-
-
-def test_a_paper_pubmed_cannot_answer_for_is_neither_gone_nor_an_error_and_goes_to_the_back(db):
-    pubmed = FakePubMed({FIRST: [record(1), record(2)]})
-    refresh(db, pubmed)
-
-    def fetch(pmids):
-        found = evidence.LookedUp([record(2)])
-        found.unanswered = frozenset({"1"})
-        return found
-
-    run = refresh_library(db, search=lambda topic, *, days: [], fetch=fetch)
-    assert (run.status, run.errors, run.rechecked, run.not_found) == (evidence_store.RUN_OK, [], 1, 0)
-    assert (stored(db, 1).status, stored(db, 1).missing_runs) == (ACCEPTED, 0)
-    assert stored(db, 1).last_checked_at == stored(db, 2).last_checked_at == run.started_at
 
 
 def test_only_so_many_papers_are_rechecked_per_run_longest_unchecked_first(db, monkeypatch):

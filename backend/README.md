@@ -63,10 +63,10 @@ text) and refreshes it by itself. Nobody has to run anything:
   `GET /api/evidence/status` reports the last finished attempt, its status, the topics it could
   not search (`failing_topics`) and those it could not read to the end (`capped_topics`), next to
   `last_refreshed_at`, which only moves when everything worked.
-- A stored paper leaves the library as "gone" only when PubMed says it has no such record, three
-  runs in a row. A paper PubMed gives another error for, or leaves out of an answer, is left as it
-  is and re-checked later. A lookup that fails, or answers for none of the papers asked for, is an error
-  in the run and counts towards nothing.
+- A stored paper that PubMed does not return three runs in a row leaves the library as "gone". It
+  is still looked up after that and comes back when PubMed returns it, so a fault at PubMed can
+  hide a paper for a while but never loses it. A lookup that fails, or answers for none of the
+  papers asked for, is an error in the run and counts towards nothing.
 - "Screened" means checked by rule for type and status (a guideline, meta-analysis or systematic
   review, in a journal, about people, not retracted). The app does not read or judge findings, and
   a refresh never changes a number the app gives people. A number can only change through

@@ -247,24 +247,17 @@ def _clean_pmids(pmids: Iterable[str | int]) -> list[str]:
     return ids
 
 
-class LookedUp(list):
-    """Paper records from one lookup. `unanswered` holds the ids NCBI reported a passing error for:
-    those papers are neither found nor gone, and say nothing about the rest of the answer."""
-
-    unanswered: frozenset[str] = frozenset()
-
-
-def fetch_papers(pmids: Iterable[str | int]) -> LookedUp:
+def fetch_papers(pmids: Iterable[str | int]) -> list[dict]:
     """Current metadata for known PMIDs, e.g. to spot a stored paper that was later retracted.
 
-    A PMID is left out of the result, and not listed as `unanswered`, only when NCBI says it has no
-    such record: that one is known to be gone. An id NCBI gives any other error for, or skips, is
-    `unanswered`; an answer with nothing in it raises. A glitch never passes for "this paper is gone".
+    A PMID NCBI returns no summary for is left out of the result. Usually that paper no longer
+    exists; now and then it is a passing fault for that one id. So "left out" means "not returned
+    this time": the library keeps re-checking such a paper and takes it back when it is returned.
+    An answer in which no id at all was found or reported unknown is an outage, and raises.
     Raises EvidenceSourceError on network or malformed-response failures, ValueError on a non-numeric id.
     """
     ids = _clean_pmids(pmids)
-    papers = LookedUp()
-    unanswered: set[str] = set()
+    papers = []
     for start in range(0, len(ids), SUMMARY_BATCH_SIZE):
         batch = ids[start : start + SUMMARY_BATCH_SIZE]
         payload = _request("esummary.fcgi", {"id": ",".join(batch)})
@@ -284,22 +277,16 @@ def fetch_papers(pmids: Iterable[str | int]) -> LookedUp:
             found = [_parse_summary(doc) for doc in docs if "error" not in doc]
         except (KeyError, TypeError, AttributeError) as exc:
             raise EvidenceSourceError(f"NCBI esummary response had an unexpected shape: {exc!r}") from exc
-        left_out = set(batch) - {paper["pmid"] for paper in found} - set(errors)
-        if left_out == set(batch):
-            # Nothing at all came back: that is a broken answer, not a statement about any paper.
-            raise EvidenceSourceError(f"NCBI esummary left out {len(left_out)} of the {len(batch)} ids asked for")
-        # One id NCBI cannot answer for (an error for it, or no entry) must not sink the rest of the batch.
-        passing = left_out | {uid for uid, error in errors.items() if not error.startswith(UNKNOWN_DOCUMENT_MESSAGE)}
-        # Only ids that were asked for are written to the log, never text from the answer.
-        if passing:
-            logger.warning("NCBI could not answer for PMIDs %s", sorted(passing & set(batch)))
-        if errors.keys() - passing:
-            logger.warning("NCBI has no summary for PMIDs %s", sorted((errors.keys() - passing) & set(batch)))
-        unanswered |= passing
+        is_answer = found or any(error.startswith(UNKNOWN_DOCUMENT_MESSAGE) for error in errors.values())
+        if not is_answer:
+            # Nothing found and nothing reported unknown: that says nothing about any of these papers.
+            raise EvidenceSourceError(f"NCBI esummary answered for none of the {len(batch)} ids asked for")
+        not_returned = set(batch) - {paper["pmid"] for paper in found}
+        if not_returned:
+            # Only ids that were asked for are written to the log, never text from the answer.
+            logger.warning("NCBI returned no summary for PMIDs %s", sorted(not_returned))
         papers.extend(found)
-    papers.unanswered = frozenset(unanswered)
     return papers
-
 
 def build_search_term(topic: str) -> str:
     if topic not in TOPICS:

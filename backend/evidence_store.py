@@ -180,23 +180,26 @@ def _search_topics(db: Session, search: Search, now: datetime, tally: _Tally) ->
 
 
 def _mark_missing(paper: Paper, now: datetime) -> None:
-    paper.missing_runs += 1
     paper.last_checked_at = now
+    if paper.status == GONE:
+        return
+    paper.missing_runs += 1
     if paper.missing_runs >= MISSING_RUNS_BEFORE_GONE:
         paper.status, paper.tier, paper.reasons = GONE, None, [REASON_GONE]
 
 
 def _recheck_accepted(db: Session, fetch: Fetch, now: datetime, tally: _Tally) -> None:
-    """Look up accepted papers again: one may have been retracted or flagged since it was stored.
+    """Look up stored papers again: one may have been retracted or flagged since it was stored.
 
-    Papers this run's searches already refreshed are skipped. A paper PubMed says it has no record
-    of, several runs in a row, is no longer available and leaves the library. `fetch` leaves a paper
-    out only for that reason or lists it as `unanswered` (see evidence.fetch_papers); a lookup that
-    merely failed raises, and the batch is an error here, not a count towards "gone".
+    Papers this run's searches already refreshed are skipped. A paper PubMed does not return,
+    several runs in a row, leaves the library as "gone". It is still looked up after that, so a
+    paper that was only out of reach comes back by itself, with no need to tell a passing fault
+    from a deleted record. A lookup that fails as a whole raises (see evidence.fetch_papers) and is
+    an error here, counting towards nothing.
     """
     stale = (
         db.query(Paper.pmid)
-        .filter(Paper.status == ACCEPTED, Paper.last_checked_at < now)
+        .filter(Paper.status.in_((ACCEPTED, GONE)), Paper.last_checked_at < now)
         .order_by(Paper.last_checked_at, Paper.id)
         .limit(RECHECK_LIMIT_PER_RUN)
     )
@@ -204,19 +207,12 @@ def _recheck_accepted(db: Session, fetch: Fetch, now: datetime, tally: _Tally) -
     for start in range(0, len(pmids), RECHECK_BATCH_SIZE):
         batch = pmids[start : start + RECHECK_BATCH_SIZE]
         try:
-            found = fetch(batch)
-            unanswered = getattr(found, "unanswered", frozenset())
-            records = {record["pmid"]: record for record in found}
+            records = {record["pmid"]: record for record in fetch(batch)}
             rechecked = retracted = not_found = 0
             for paper in db.query(Paper).filter(Paper.pmid.in_(batch)):
-                if paper.pmid in unanswered:
-                    # PubMed could not say either way. Stamped, so it goes to the back of the queue
-                    # instead of heading every run; not a count towards "gone", and not an error.
-                    paper.last_checked_at = now
-                    continue
                 if paper.pmid not in records:
+                    not_found += paper.status == ACCEPTED  # one already gone is not news again
                     _mark_missing(paper, now)
-                    not_found += 1
                     continue
                 rechecked += 1
                 if _update(paper, records[paper.pmid], now):
