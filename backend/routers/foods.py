@@ -43,6 +43,13 @@ PHOTO_NOTICE = "AI-generated, check before you log"
 NOT_A_PHOTO = "That file is not a JPEG, PNG or WebP photo."
 PHOTO_TOO_BIG = f"That photo is too large. The limit is {food_photo.MAX_IMAGE_BYTES // (1024 * 1024)} MB."
 NO_PHOTO = "No photo arrived. Choose it again."
+PHOTO_TOO_SLOW = "That photo took too long to arrive. Try again on a better connection."
+# A scaled-down photo is a few hundred kB; one still arriving after this is on a connection too poor to finish.
+# shortcut: only checked as data arrives, so a connection that goes silent waits for the server's own timeout.
+MAX_UPLOAD_SECONDS = 30
+# People whose photo is arriving right now: one each and a few in all (see one_at_a_time), so that
+# photos in transit cannot fill the server's memory or hold all its database connections.
+_arriving: set[int] = set()
 # These say that it counted: a photo is charged against the day whether or not it could be read.
 PHOTO_COUNTED = f"It still counted as {ai_access.PHOTO_COST} of today's questions"
 PHOTO_UNAVAILABLE = f"That photo could not be read just now. {PHOTO_COUNTED}, so wait a little while before you try again."
@@ -223,7 +230,7 @@ def create_custom_food(body: FoodIn, user: User = Depends(auth.current_user), db
     return food
 
 
-async def read_photo(request: Request) -> tuple[str, bytes]:
+async def read_photo(request: Request, user: User = Depends(ai_access.require_opted_in)) -> tuple[str, bytearray]:
     """The request body as (media type, bytes) when it really is a photo of a kind and size we take.
 
     Held in memory only: it is never written to disk and never logged.
@@ -236,16 +243,20 @@ async def read_photo(request: Request) -> tuple[str, bytes]:
     if declared.isdigit() and int(declared) > food_photo.MAX_IMAGE_BYTES:
         raise HTTPException(status_code=413, detail=PHOTO_TOO_BIG)
     photo = bytearray()
-    # The declared length can be missing or untrue, so the reading itself stops at the limit too.
-    async for chunk in request.stream():
-        photo += chunk
-        if len(photo) > food_photo.MAX_IMAGE_BYTES:
-            raise HTTPException(status_code=413, detail=PHOTO_TOO_BIG)
+    deadline = time.monotonic() + MAX_UPLOAD_SECONDS
+    with one_at_a_time(user.id, _arriving):
+        # The declared length can be missing or untrue, so the reading itself stops at the limit too.
+        async for chunk in request.stream():
+            photo += chunk
+            if len(photo) > food_photo.MAX_IMAGE_BYTES:
+                raise HTTPException(status_code=413, detail=PHOTO_TOO_BIG)
+            if time.monotonic() > deadline:
+                raise HTTPException(status_code=408, detail=PHOTO_TOO_SLOW)
     if not photo:
         raise HTTPException(status_code=400, detail=NO_PHOTO)
     if not has_signature(photo):
         raise HTTPException(status_code=415, detail=NOT_A_PHOTO)
-    return media_type, bytes(photo)
+    return media_type, photo
 
 
 def candidates_for(db: Session, user: User, provider, name: str) -> list[dict]:
@@ -262,13 +273,18 @@ def candidates_for(db: Session, user: User, provider, name: str) -> list[dict]:
 def read_food_photo(
     kind: food_photo.Kind,
     user: User = Depends(ai_access.require_opted_in),  # before the photo: where AI is not available, nothing is read
-    photo: tuple[str, bytes] = Depends(read_photo),
+    photo: tuple[str, bytearray] = Depends(read_photo),
     db: Session = Depends(get_db),
     ask=Depends(get_ai_provider),
     provider=Depends(get_food_provider),
 ) -> dict:
     """Read a photo of a nutrition label (a draft custom food) or of a meal (names, rough grams and matching
-    foods). Nothing is stored or logged here: the person checks the result and saves or logs it themselves."""
+    foods). The photo and the reply are not stored or logged, and nothing is saved or logged to the diary:
+    the person checks the result and does that themselves. For a meal, each name goes through the food
+    search like a typed one, so the products found for it are kept in the shared search cache."""
+    # Asked again here: the person may have opted out, or AI been switched off, while the photo arrived.
+    if not ai_access.still_opted_in(db, user):
+        raise HTTPException(status_code=403, detail=ai_access.NOT_OPTED_IN)
     today = Date.today()
     if ai_access.day_is_full(db, today, cost=ai_access.PHOTO_COST):
         raise HTTPException(status_code=429, detail=PHOTO_DAY_FULL)

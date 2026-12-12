@@ -4,8 +4,10 @@ import FoodRow from './FoodRow'
 
 const KINDS = [['label', 'Read a nutrition label'], ['food', 'Photo of a meal']]
 
-const statusText = ({ state, items }) => {
+const statusText = ({ state, items }, isBusy) => {
   if (state === 'reading') return 'Reading the photo…'
+  // Closed while the server was still reading: it takes one photo at a time, so the next one has to wait.
+  if (state === 'idle' && isBusy) return 'Finishing the last photo…'
   if (state === 'foods') return `Found ${items.length} ${items.length === 1 ? 'food' : 'foods'}. Check each one, then add it.`
   return ''
 }
@@ -48,7 +50,8 @@ export default function PhotoReader({ dayName, onAdd, onDraft, onUnavailable }) 
   const pickers = useRef({})
   // Counts the photos sent, so an answer that arrives after Close is dropped.
   const latest = useRef(0)
-  const isReading = status.state === 'reading'
+  // True from sending a photo until the server has answered, also when the person closed it meanwhile.
+  const [isBusy, setIsBusy] = useState(false)
 
   function close() {
     latest.current += 1
@@ -56,9 +59,10 @@ export default function PhotoReader({ dayName, onAdd, onDraft, onUnavailable }) 
   }
 
   async function read(kind, file) {
-    if (!file || isReading) return
+    if (!file || isBusy) return
     latest.current += 1
     const mine = latest.current
+    setIsBusy(true)
     setStatus({ state: 'reading' })
     try {
       const result = await api.readPhoto(kind, file)
@@ -71,6 +75,8 @@ export default function PhotoReader({ dayName, onAdd, onDraft, onUnavailable }) 
       if (err.status === 403 || err.status === 404) onUnavailable?.()
       if (mine !== latest.current) return
       setStatus(err.status === 401 ? { state: 'idle' } : { state: 'error', text: err.message })
+    } finally {
+      setIsBusy(false)
     }
   }
 
@@ -86,7 +92,7 @@ export default function PhotoReader({ dayName, onAdd, onDraft, onUnavailable }) 
         {KINDS.map(([kind, label]) => (
           <Fragment key={kind}>
             {/* aria-disabled, not disabled: a disabled button drops keyboard focus mid-request. */}
-            <button type="button" aria-disabled={isReading} onClick={() => { if (!isReading) pickers.current[kind].click() }}>
+            <button type="button" aria-disabled={isBusy} onClick={() => { if (!isBusy) pickers.current[kind].click() }}>
               {label}
             </button>
             <input
@@ -97,7 +103,7 @@ export default function PhotoReader({ dayName, onAdd, onDraft, onUnavailable }) 
         ))}
       </div>
       {/* Always mounted: screen readers skip a live region that appears with its text already in it. */}
-      <div role="status">{statusText(status)}</div>
+      <div role="status">{statusText(status, isBusy)}</div>
       {status.state === 'error' && <p className="error" role="alert">{status.text}</p>}
       {status.state === 'foods' && (
         <ul className="photo__items">

@@ -5,11 +5,12 @@ so only the fields below are read from it, each one bounded, and a reply that do
 """
 
 import base64
+import json
 from typing import Annotated, Literal
 
 from pydantic import BaseModel, Field, StringConstraints, ValidationError
 
-from schemas import MAX_LOG_GRAMS, MAX_SERVING_G, FoodIn
+from schemas import MAX_LOG_GRAMS, MAX_SERVING_G, SERVING_LABEL_LENGTH, FoodIn
 
 Kind = Literal["label", "food"]
 # Base64 turns 3 MB into 4 MB, inside the 5 MB per image that the strictest Claude platform takes.
@@ -64,7 +65,8 @@ FOOD_RULES = (
 RULES = {"label": LABEL_RULES, "food": FOOD_RULES}
 ASKS = {"label": "Read this nutrition label.", "food": "Name the foods in this photo."}
 
-Words = Annotated[str, StringConstraints(strip_whitespace=True, max_length=MAX_WORDS_CHARS)]
+# No length limit here: long text is cut to fit (see label_draft), since only the numbers have to be exact.
+Words = Annotated[str, StringConstraints(strip_whitespace=True)]
 LabelNumber = Annotated[float, Field(ge=0, le=MAX_LABEL_NUMBER, allow_inf_nan=False)]
 
 
@@ -92,7 +94,7 @@ class SeenFood(BaseModel):
 
 
 class SeenFoods(BaseModel):
-    items: Annotated[list[SeenFood], Field(max_length=MAX_ITEMS)]
+    items: list  # each one is checked by itself in seen_foods
 
 
 def message_for(kind: Kind, media_type: str, image: bytes) -> list[dict]:
@@ -109,6 +111,10 @@ def _json_object(reply: str) -> str:
     return reply[reply.find("{"): reply.rfind("}") + 1]
 
 
+def _cut(words: str | None, length: int) -> str | None:
+    return (words or "")[:length].strip() or None
+
+
 def label_draft(reply: str) -> FoodIn | None:
     """The label as a custom food per 100 g, held to the same rules as one typed in; None when it cannot be."""
     try:
@@ -118,22 +124,35 @@ def label_draft(reply: str) -> FoodIn | None:
             return None  # per-serving values cannot become per 100 g without the serving's weight
         to_100g = 1 if seen.basis == "100g" else 100 / seen.serving_g
         return FoodIn(
-            name=seen.name or DEFAULT_LABEL_NAME,
-            brand=seen.brand or None,
+            name=_cut(seen.name, MAX_WORDS_CHARS) or DEFAULT_LABEL_NAME,
+            brand=_cut(seen.brand, MAX_WORDS_CHARS),
             **{
                 nutrient: round((getattr(seen, nutrient) or 0) * to_100g, 1)
                 for nutrient in ("calories", "protein", "carbs", "fat", "fiber")
             },
-            serving_g=seen.serving_g,
-            serving_label=seen.serving_label or None,
+            serving_g=round(seen.serving_g, 1) if seen.serving_g else None,
+            serving_label=_cut(seen.serving_label, SERVING_LABEL_LENGTH),
         )
     except ValidationError:
         return None
 
 
 def seen_foods(reply: str) -> list[SeenFood] | None:
-    """What the model says is in the photo, names and rough grams only; None when the reply does not fit."""
+    """What the model says is in the photo, names and rough grams only; None when nothing usable is in it.
+
+    An item that does not fit is skipped and anything after MAX_ITEMS ignored: the person has paid for
+    this reply, so one odd item must not cost them the rest of it.
+    """
     try:
-        return SeenFoods.model_validate_json(_json_object(reply), strict=True).items
+        items = SeenFoods.model_validate_json(_json_object(reply), strict=True).items
     except ValidationError:
         return None
+    foods = []
+    for item in items:
+        try:
+            foods.append(SeenFood.model_validate_json(json.dumps(item), strict=True))
+        except (ValidationError, ValueError):
+            continue
+        if len(foods) == MAX_ITEMS:
+            break
+    return foods or None

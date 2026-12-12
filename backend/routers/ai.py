@@ -58,18 +58,21 @@ _asking_lock = threading.Lock()
 
 
 @contextmanager
-def one_at_a_time(user_id: int) -> Iterator[None]:
+def one_at_a_time(user_id: int, among: set[int] | None = None) -> Iterator[None]:
+    """One slot per person and MAX_CALLS_IN_FLIGHT in all, among the questions at the provider
+    or, given another set, among whatever else has to be bounded the same way."""
+    busy = _asking if among is None else among
     with _asking_lock:
-        if user_id in _asking:
+        if user_id in busy:
             raise HTTPException(status_code=429, detail=BUSY)
-        if len(_asking) >= MAX_CALLS_IN_FLIGHT:
+        if len(busy) >= MAX_CALLS_IN_FLIGHT:
             raise HTTPException(status_code=503, detail=ALL_BUSY)
-        _asking.add(user_id)
+        busy.add(user_id)
     try:
         yield
     finally:
         with _asking_lock:
-            _asking.discard(user_id)
+            busy.discard(user_id)
 
 
 def warn_if_half_switched_on() -> None:

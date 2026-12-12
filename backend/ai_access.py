@@ -52,6 +52,18 @@ def has_opted_in(db: Session, user: User) -> bool:
     return row is not None and row.consented_at is not None and row.disclosure_hash == DISCLOSURE_HASH
 
 
+def still_opted_in(db: Session, user: User) -> bool:
+    """Asked again right before something is sent after a wait (a photo arriving): the person may have
+    opted out, or the operator switched AI off, in the meantime. Reads the columns, not the row the
+    session already holds, so it sees what is in the database now."""
+    agreed_to = (
+        db.query(AiSettings.disclosure_hash)
+        .filter(AiSettings.user_id == user.id, AiSettings.consented_at.is_not(None))
+        .scalar()
+    )
+    return is_available_to(user) and agreed_to == DISCLOSURE_HASH
+
+
 def status_of(db: Session, user: User) -> dict:
     available = is_available_to(user)
     return {

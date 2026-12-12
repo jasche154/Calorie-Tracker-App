@@ -17,13 +17,19 @@ export async function downscalePhoto(file) {
   } catch {
     throw new Error(CANNOT_OPEN)
   }
-  const scale = Math.min(1, MAX_EDGE_PX / Math.max(bitmap.width, bitmap.height))
   const canvas = document.createElement('canvas')
-  canvas.width = Math.round(bitmap.width * scale)
-  canvas.height = Math.round(bitmap.height * scale)
-  canvas.getContext('2d').drawImage(bitmap, 0, 0, canvas.width, canvas.height)
-  bitmap.close()
-  const blob = await new Promise((resolve) => canvas.toBlob(resolve, 'image/jpeg', JPEG_QUALITY))
-  if (!blob) throw new Error(CANNOT_OPEN)
-  return blob
+  try {
+    const scale = Math.min(1, MAX_EDGE_PX / Math.max(bitmap.width, bitmap.height))
+    canvas.width = Math.round(bitmap.width * scale)
+    canvas.height = Math.round(bitmap.height * scale)
+    canvas.getContext('2d').drawImage(bitmap, 0, 0, canvas.width, canvas.height)
+    const blob = await new Promise((resolve) => canvas.toBlob(resolve, 'image/jpeg', JPEG_QUALITY))
+    if (!blob) throw new Error(CANNOT_OPEN)
+    return blob
+  } finally {
+    // Given back at once: phones keep little memory for canvases, and a photo is large.
+    bitmap.close()
+    canvas.width = 0
+    canvas.height = 0
+  }
 }

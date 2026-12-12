@@ -12,6 +12,7 @@ from starlette.requests import Request
 import ai_access
 import food_photo
 import settings
+from main import app
 from models import AiSettings
 from routers import ai as ai_routes
 from routers import foods as food_routes
@@ -135,7 +136,7 @@ def test_reading_stops_at_the_limit_instead_of_taking_in_the_rest():
     headers = [(b"content-type", b"image/jpeg"), (b"content-length", b"10")]
     request = Request({"type": "http", "method": "POST", "headers": headers}, receive)
     with pytest.raises(HTTPException) as refused:
-        asyncio.run(food_routes.read_photo(request))
+        asyncio.run(food_routes.read_photo(request, user=SimpleNamespace(id=1)))
     assert (refused.value.status_code, refused.value.detail) == (413, food_routes.PHOTO_TOO_BIG)
     assert len(received) == 5
 
@@ -377,8 +378,6 @@ LABEL_GARBAGE = {
     "over-900-kcal": json.dumps({**PER_100G, "calories": 901}),
     "not-a-number": '{"readable": true, "basis": "100g", "calories": NaN, "protein": 1, "carbs": 1, "fat": 1}',
     "infinite": '{"readable": true, "basis": "100g", "calories": 1e999, "protein": 1, "carbs": 1, "fat": 1}',
-    "name-too-long": json.dumps({**PER_100G, "name": "x" * 201}),
-    "serving-label-too-long": json.dumps({**PER_100G, "serving_label": "x" * 101}),
     "unknown-basis": json.dumps({**PER_100G, "basis": "package"}),
     "per-serving-without-its-weight": json.dumps({**PER_SERVING, "serving_g": None}),
     "per-serving-of-nothing": json.dumps({**PER_SERVING, "serving_g": 0}),
@@ -458,6 +457,60 @@ def test_with_the_food_database_down_the_items_still_come_back(reader, coach, pr
     assert [(item["name"], item["candidates"]) for item in body["items"]] == [("Greek Yogurt", []), ("granola", [])]
 
 
+def test_long_text_on_a_label_is_cut_to_fit_not_a_reason_to_drop_the_reading(reader, coach):
+    coach.reply = json.dumps({**PER_100G, "name": "n" * 300, "brand": "b" * 300, "serving_label": "s" * 150, "serving_g": 28.349})
+    status, body = send(reader)
+    assert status == 200
+    draft = body["draft"]
+    assert (len(draft["name"]), len(draft["brand"]), len(draft["serving_label"]), draft["serving_g"]) == (200, 200, 100, 28.3)
+    assert draft["calories"] == 380
+
+
+def test_items_that_do_not_fit_are_skipped_and_the_rest_of_the_reply_is_kept(reader, coach, provider):
+    coach.reply = json.dumps({"items": [
+        {"name": "rice", "grams": 100}, {"name": "x", "grams": 1}, "not an item", {"name": "beans", "grams": "lots"},
+        {"name": "chicken", "grams": 120},
+    ]})
+    status, body = send(reader, kind="food")
+    assert status == 200
+    assert [(item["name"], item["grams"]) for item in body["items"]] == [("rice", 100), ("chicken", 120)]
+
+
+def test_a_sixth_food_is_left_out_not_a_reason_to_drop_the_other_five(reader, coach, provider):
+    coach.reply = json.dumps({"items": [{"name": f"food {n}", "grams": 50} for n in range(8)]})
+    assert [item["name"] for item in send(reader, kind="food")[1]["items"]] == [f"food {n}" for n in range(5)]
+    assert len(provider.calls) == food_photo.MAX_ITEMS
+
+
+def test_consent_withdrawn_while_the_photo_was_arriving_means_nothing_is_sent(reader, coach, session_factory):
+    def arrives_after_opting_out():
+        with session_factory() as db:
+            db.query(AiSettings).one().consented_at = None
+            db.commit()
+        return "image/jpeg", bytearray(JPEG)
+
+    app.dependency_overrides[food_routes.read_photo] = arrives_after_opting_out
+    assert refusal(reader) == (403, ai_access.NOT_OPTED_IN)
+    assert coach.calls == []
+    assert used(session_factory) == 0
+
+
+def test_one_photo_arrives_at_a_time_per_person_and_a_second_is_not_charged(reader, coach, session_factory, monkeypatch):
+    with session_factory() as db:
+        monkeypatch.setattr(food_routes, "_arriving", {db.query(AiSettings).one().user_id})
+    assert refusal(reader)[0] == 429
+    assert coach.calls == []
+    assert used(session_factory) == 0
+
+
+def test_a_photo_that_takes_too_long_to_arrive_is_refused_uncharged(reader, coach, session_factory, monkeypatch):
+    monkeypatch.setattr(food_routes, "MAX_UPLOAD_SECONDS", -1)
+    assert refusal(reader) == (408, food_routes.PHOTO_TOO_SLOW)
+    assert coach.calls == []
+    assert used(session_factory) == 0
+    assert food_routes._arriving == set()  # the slot is given back on a refusal too
+
+
 def test_five_foods_are_the_most(reader, coach, provider):
     coach.reply = json.dumps({"items": [{"name": f"food {n}", "grams": 50} for n in range(food_photo.MAX_ITEMS)]})
     assert len(send(reader, kind="food")[1]["items"]) == food_photo.MAX_ITEMS
@@ -470,7 +523,6 @@ FOOD_GARBAGE = {
     "no-food": '{"items": []}',
     "no-items-key": '{"foods": [{"name": "rice", "grams": 100}]}',
     "a-bare-list": '[{"name": "rice", "grams": 100}]',
-    "six-items": json.dumps({"items": [{"name": f"food {n}", "grams": 50} for n in range(6)]}),
     "name-too-short": json.dumps({"items": [{"name": " a ", "grams": 50}]}),
     "name-too-long": json.dumps({"items": [{"name": "x" * 61, "grams": 50}]}),
     "name-missing": json.dumps({"items": [{"grams": 50}]}),
@@ -481,7 +533,6 @@ FOOD_GARBAGE = {
     "negative-grams": json.dumps({"items": [{"name": "rice", "grams": -5}]}),
     "more-than-can-be-logged": json.dumps({"items": [{"name": "rice", "grams": 5001}]}),
     "infinite-grams": '{"items": [{"name": "rice", "grams": 1e999}]}',
-    "one-bad-item-among-good": json.dumps({"items": [{"name": "rice", "grams": 100}, {"name": "x", "grams": 1}]}),
     "the-other-kind": json.dumps(PER_100G),
 }
 

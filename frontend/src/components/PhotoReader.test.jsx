@@ -165,17 +165,20 @@ it.each([
   const { user, onDraft } = renderReader()
   await user.upload(screen.getByLabelText(MEAL_PICKER), PHOTO)
   await user.click(screen.getByRole('button', { name: 'Close photo' }))
-  expect(screen.getByRole('status')).toBeEmptyDOMElement()
+  // The server is still on that photo and takes one at a time, so the next one waits for it.
+  expect(screen.getByRole('status')).toHaveTextContent('Finishing the last photo…')
+  expect(screen.getByRole('button', { name: 'Photo of a meal' })).toHaveAttribute('aria-disabled', 'true')
 
   finish(settle)
   await Promise.resolve()
   await Promise.resolve()
 
+  await vi.waitFor(() => expect(screen.getByRole('status')).toBeEmptyDOMElement())
   expect(screen.queryByText('greek yogurt')).not.toBeInTheDocument()
   expect(screen.queryByRole('alert')).not.toBeInTheDocument()
-  expect(screen.getByRole('status')).toBeEmptyDOMElement()
   expect(onDraft).not.toHaveBeenCalled()
   expect(screen.queryByRole('button', { name: 'Close photo' })).not.toBeInTheDocument()
+  await vi.waitFor(() => expect(screen.getByRole('button', { name: 'Photo of a meal' })).toHaveAttribute('aria-disabled', 'false'))
 })
 
 it('does not hand over a label draft that arrives after the photo was closed', async () => {

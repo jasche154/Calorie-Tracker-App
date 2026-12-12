@@ -77,7 +77,8 @@ export default function FoodSearch({ date, today, onLogged, canReadPhotos = fals
   const showDraft = (draft) => {
     const filled = Object.fromEntries(Object.entries(draft).map(([field, value]) => [field, value ?? '']))
     setError('')
-    setCustom({ ...EMPTY_CUSTOM, ...filled, isFromLabel: true })
+    // Numbered, so a second label read while the form is open is a new form (see its key).
+    setCustom((open) => ({ ...EMPTY_CUSTOM, ...filled, isFromLabel: true, draftNumber: (open?.draftNumber ?? 0) + 1 }))
   }
 
   async function handleCustom(e) {
@@ -141,7 +142,7 @@ export default function FoodSearch({ date, today, onLogged, canReadPhotos = fals
 
       {custom ? (
         // Keyed, so a draft that arrives while the form is open starts a fresh form and takes the focus.
-        <form className="custom-food" key={custom.isFromLabel ? 'label' : 'typed'} onSubmit={handleCustom}>
+        <form className="custom-food" key={custom.isFromLabel ? `label-${custom.draftNumber}` : 'typed'} onSubmit={handleCustom}>
           {custom.isFromLabel && (
             <p className="custom-food__note" id="label-draft-note">
               <strong>Check these against the label.</strong> AI-generated, check before you log.
@@ -168,7 +169,7 @@ export default function FoodSearch({ date, today, onLogged, canReadPhotos = fals
           ))}
           <label>Serving size (g), optional
             <input
-              type="number" min="1" max={MAX_SERVING_G} step="0.1" value={custom.serving_g}
+              type="number" min="0.1" max={MAX_SERVING_G} step="any" value={custom.serving_g}
               onChange={(e) => setCustom({ ...custom, serving_g: e.target.value })}
             />
           </label>
