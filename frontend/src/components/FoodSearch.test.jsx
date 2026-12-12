@@ -55,7 +55,10 @@ describe('adding a food from search', () => {
 
   it('labels every custom-food field', async () => {
     await user.click(screen.getByRole('button', { name: '+ Create custom food' }))
-    const labels = ['Food name', 'Calories (kcal)', 'Protein (g)', 'Carbs (g)', 'Fat (g)', 'Serving size (g), optional', 'Serving name, optional']
+    const labels = [
+      'Food name', 'Brand, optional', 'Calories (kcal)', 'Protein (g)', 'Carbs (g)', 'Fat (g)', 'Fiber (g)',
+      'Serving size (g), optional', 'Serving name, optional',
+    ]
     for (const label of labels) {
       expect(screen.getByLabelText(label)).toBeInTheDocument()
     }
@@ -171,9 +174,104 @@ describe('servings', () => {
     await user.click(screen.getByRole('button', { name: 'Save food' }))
 
     expect(api.createFood).toHaveBeenCalledWith({
-      name: 'Lasagna', calories: 160, protein: 0, carbs: 0, fat: 0, serving_g: 250, serving_label: '1 slice',
+      name: 'Lasagna', brand: null, calories: 160, protein: 0, carbs: 0, fat: 0, fiber: 0, serving_g: 250, serving_label: '1 slice',
     })
     expect(await screen.findByLabelText('Unit for Lasagna')).toBeInTheDocument()
+  })
+})
+
+describe('photos', () => {
+  const PHOTO = new File(['pixels'], 'label.jpg', { type: 'image/jpeg' })
+  const DRAFT = {
+    name: 'Granola', brand: 'Brandless', calories: 418.2, protein: 9.1, carbs: 60, fat: 16.4, fiber: 7.3,
+    serving_g: 55, serving_label: '2/3 cup (55g)',
+  }
+
+  function renderWithPhotos() {
+    vi.spyOn(api, 'recentFoods').mockResolvedValue([])
+    const handlers = { onLogged: vi.fn(), onAiUnavailable: vi.fn() }
+    render(<FoodSearch date={TODAY} today={TODAY} canReadPhotos {...handlers} />)
+    return { user: userEvent.setup(), ...handlers }
+  }
+
+  it('says nothing about photos or AI to someone who has not opted in', () => {
+    renderSearch()
+    expect(screen.queryByRole('button', { name: 'Read a nutrition label' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Photo of a meal' })).not.toBeInTheDocument()
+    expect(screen.queryByText(/\bAI\b|photo/i)).not.toBeInTheDocument()
+  })
+
+  it('turns a label into a draft to check, saves it as a custom food, then offers to log it', async () => {
+    const { user, onLogged } = renderWithPhotos()
+    vi.spyOn(api, 'readPhoto').mockResolvedValue({ kind: 'label', draft: DRAFT, notice: '' })
+    vi.spyOn(api, 'createFood').mockResolvedValue({ ...DRAFT, id: 12, source: 'custom' })
+    vi.spyOn(api, 'addLog').mockResolvedValue({})
+
+    await user.upload(screen.getByLabelText('Read a nutrition label: choose a photo'), PHOTO)
+
+    // The draft is in the ordinary custom-food form, with the focus on it and a reminder to check it.
+    const name = await screen.findByLabelText('Food name')
+    expect(name).toHaveValue('Granola')
+    expect(name).toHaveFocus()
+    expect(screen.getByText('Check these against the label.')).toBeInTheDocument()
+    expect(name).toHaveAccessibleDescription('Check these against the label. AI-generated, check before you log.')
+    expect(screen.getAllByText(/AI-generated, check before you log\./).length).toBeGreaterThanOrEqual(1)
+    expect(screen.getByLabelText('Brand, optional')).toHaveValue('Brandless')
+    expect(screen.getByLabelText('Calories (kcal)')).toHaveValue(418.2)
+    expect(screen.getByLabelText('Fiber (g)')).toHaveValue(7.3)
+    expect(screen.getByLabelText('Serving size (g), optional')).toHaveValue(55)
+    expect(screen.getByLabelText('Serving name, optional')).toHaveValue('2/3 cup (55g)')
+    expect(api.createFood).not.toHaveBeenCalled() // nothing is saved until the person says so
+
+    // The label said 16.4; the person corrects it before saving.
+    await user.clear(screen.getByLabelText('Fat (g)'))
+    await user.type(screen.getByLabelText('Fat (g)'), '14.6')
+    await user.click(screen.getByRole('button', { name: 'Save food' }))
+
+    expect(api.createFood).toHaveBeenCalledExactlyOnceWith({ ...DRAFT, fat: 14.6 })
+    expect(api.addLog).not.toHaveBeenCalled() // saved, not logged
+    await user.click(await screen.findByRole('button', { name: 'Add' }))
+    expect(api.addLog).toHaveBeenCalledExactlyOnceWith({ date: TODAY, food_id: 12, grams: 100 })
+    expect(onLogged).toHaveBeenCalledOnce()
+  })
+
+  it('fills in a draft without a brand or serving, and one that arrives while the form is already open', async () => {
+    const { user } = renderWithPhotos()
+    const bare = { ...DRAFT, name: 'Food from a label', brand: null, fiber: 0, serving_g: null, serving_label: null }
+    vi.spyOn(api, 'readPhoto').mockResolvedValue({ kind: 'label', draft: bare, notice: '' })
+    vi.spyOn(api, 'createFood').mockResolvedValue({ ...bare, id: 13, source: 'custom' })
+    await user.click(screen.getByRole('button', { name: '+ Create custom food' }))
+    await user.type(screen.getByLabelText('Food name'), 'Half typed')
+
+    await user.upload(screen.getByLabelText('Read a nutrition label: choose a photo'), PHOTO)
+
+    expect(await screen.findByDisplayValue('Food from a label')).toHaveFocus()
+    expect(screen.getByLabelText('Brand, optional')).toHaveValue('')
+    expect(screen.getByLabelText('Serving size (g), optional')).toHaveValue(null)
+    await user.click(screen.getByRole('button', { name: 'Save food' }))
+    expect(api.createFood).toHaveBeenCalledExactlyOnceWith(bare)
+  })
+
+  it('logs a food from a meal photo to the day on screen', async () => {
+    const { user, onLogged } = renderWithPhotos()
+    vi.spyOn(api, 'readPhoto').mockResolvedValue({
+      kind: 'food', notice: '', items: [{ name: 'greek yogurt', grams: 150, candidates: [{ ...YOGURT, source: 'openfoodfacts' }] }],
+    })
+    vi.spyOn(api, 'addLog').mockResolvedValue({})
+
+    await user.upload(screen.getByLabelText('Photo of a meal: choose a photo'), PHOTO)
+    await user.click(await screen.findByRole('button', { name: 'Add' }))
+
+    expect(api.addLog).toHaveBeenCalledExactlyOnceWith({ date: TODAY, food_id: 7, grams: 150 })
+    expect(onLogged).toHaveBeenCalledOnce()
+  })
+
+  it('passes on that AI is no longer available', async () => {
+    const { user, onAiUnavailable } = renderWithPhotos()
+    vi.spyOn(api, 'readPhoto').mockRejectedValue(Object.assign(new Error('Not available'), { status: 404 }))
+    await user.upload(screen.getByLabelText('Photo of a meal: choose a photo'), PHOTO)
+    expect(await screen.findByRole('alert')).toHaveTextContent('Not available')
+    expect(onAiUnavailable).toHaveBeenCalledOnce()
   })
 })
 

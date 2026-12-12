@@ -20,7 +20,7 @@ Context for whoever picks this up next. See `PLAN.md` for the original plan and 
 | Barcode lookup (`GET /api/foods/barcode/{code}`): typed digits everywhere, camera where the browser has `BarcodeDetector` | Done; the camera path is not covered by tests (jsdom has no camera) |
 | Weekly check-in: "This week" card on the Progress tab, one rule-based suggestion, maintenance estimate from the person's own data | Done, plain code, no AI (`checkin.py`, `GET /api/checkin`) |
 | AI section: opt-in "Ask the coach" (one question, one answer) | Built, off by default: needs `AI_FEATURES=on` and `ANTHROPIC_API_KEY`, adults only, per-person consent (`backend/README.md`) |
-| Image recognition | Stub only: `POST /api/foods/recognize` → 404 while AI is off, 501 when it is on |
+| AI section: read a nutrition label or a photo of a meal (`POST /api/foods/recognize?kind=label\|food`) | Built, behind the same switch and consent. A label becomes a draft custom food to check; a meal becomes named items with rough grams and matches from the food database. Nothing is saved or logged until the person does it. A photo takes 2 of the day's 20 questions (`backend/README.md`). Not tried against the real API or on a phone camera yet |
 
 **Tests:** 28 pytest tests (calculator, API, cache hit/miss, provider parsing). Run: `cd backend && venv/Scripts/python -m pytest tests -q`.
 **Manual browser test done:** onboarding → save → search (cache hit shown) → log 200 g → weigh-in → targets update → progress charts → phone width (375 px) has no horizontal scroll.
@@ -48,13 +48,12 @@ Context for whoever picks this up next. See `PLAN.md` for the original plan and 
 5. Frontend tests (Vitest + Testing Library) and a Playwright e2e test for the onboarding → log → chart flow. Only manual browser testing so far.
 6. Optional: migrate `.jsx` to `.tsx` (the Vite template was JS; kept it for speed).
 
-## Experimental: photo → food (future)
-Proposed design for `POST /api/foods/recognize` (how it plugs into the AI section's provider function is in `backend/README.md`):
-1. Accept a multipart image upload, with size/type validation (≤5 MB, jpeg/png/webp).
-2. Send it to a vision model (e.g. Claude with an image block) and ask for structured JSON: `[{name, estimated_grams, confidence}]`.
-3. For each item, run the existing cached `search_foods(name)` to get nutrients, so the vision model only identifies the food and the database supplies the numbers.
-4. Return the candidates for the user to **confirm/edit before logging**. Never auto-log, because portion estimates from photos are rough.
-5. The API key is the AI section's `ANTHROPIC_API_KEY`, set in the environment; the route sits behind the same switch and consent.
+## Photo → food
+Built as designed here, with two changes: the upload is the raw image body, not multipart (no new dependency), and the model gives no confidence score. How it works and what it sends is in `backend/README.md` ("Food photos and labels").
+1. The app scales the photo down and re-encodes it (`frontend/src/photo.js`); the server checks type, signature and size (3 MB).
+2. Claude gets the image and a fixed prompt and answers in JSON, which is validated strictly: for a meal, names and rough grams only; for a label, the printed values.
+3. For a meal, each name runs through the existing cached food search, so the model only identifies the food and the database supplies the numbers.
+4. The person **confirms or edits before anything is saved or logged**. Never auto-log, because portion estimates from photos are rough.
 
 ## How to run
 ```

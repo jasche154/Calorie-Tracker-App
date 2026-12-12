@@ -35,7 +35,7 @@ class AIProviderError(Exception):
 def ask_claude(system: str, content: str | list[dict]) -> str:
     """One question, one answer: the text of Claude's reply to `content` under `system`.
 
-    `content` is the user message: a string, or content blocks (which is how an image would be sent).
+    `content` is the user message: a string, or content blocks (which is how a photo is sent, see food_photo.py).
     Raises AIProviderError on any failure, including an answer that was refused or cut off.
     """
     body = {

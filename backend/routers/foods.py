@@ -1,21 +1,27 @@
+import logging
 import re
 import threading
 import time
 from collections import defaultdict, deque
+from datetime import date as Date
 from datetime import timedelta
 
-from fastapi import APIRouter, Depends, HTTPException, Path, Query
+from fastapi import APIRouter, Depends, HTTPException, Path, Query, Request
 from sqlalchemy import func
 from sqlalchemy.orm import Session, joinedload
 
 import ai_access
 import auth
+import food_photo
+from ai_provider import AIProviderError, get_ai_provider
 from database import get_db
 from food_provider import FoodProviderError, get_barcode_lookup, get_food_provider
 from models import Food, FoodLog, SearchCache, User, utcnow
+from routers.ai import one_at_a_time
 from schemas import FoodIn, FoodOut, RecentFoodOut, SearchResult
 
 router = APIRouter(prefix="/api/foods", tags=["foods"])
+logger = logging.getLogger(__name__)
 
 LOCAL_FALLBACK_LIMIT = 20
 CACHE_TTL = timedelta(days=30)
@@ -30,6 +36,24 @@ EAN13_DIGITS = 13
 LOOKUP_WINDOW_SECONDS = 60
 _recent_lookups: dict[int, deque[float]] = defaultdict(deque)
 _lookups_lock = threading.Lock()
+
+# Enough to choose from without turning a photo of a plate into five search pages.
+MAX_PHOTO_CANDIDATES = 3
+PHOTO_NOTICE = "AI-generated, check before you log"
+NOT_A_PHOTO = "That file is not a JPEG, PNG or WebP photo."
+PHOTO_TOO_BIG = f"That photo is too large. The limit is {food_photo.MAX_IMAGE_BYTES // (1024 * 1024)} MB."
+NO_PHOTO = "No photo arrived. Choose it again."
+# These say that it counted: a photo is charged against the day whether or not it could be read.
+PHOTO_COUNTED = f"It still counted as {ai_access.PHOTO_COST} of today's questions"
+PHOTO_UNAVAILABLE = f"That photo could not be read just now. {PHOTO_COUNTED}, so wait a little while before you try again."
+PHOTO_UNREADABLE = (
+    f"Nothing could be read from that photo. {PHOTO_COUNTED}. Try a sharper, closer photo, or enter the food yourself."
+)
+PHOTO_LIMIT_REACHED = (
+    f"Reading a photo counts as {ai_access.PHOTO_COST} of your {ai_access.MAX_QUESTIONS_PER_DAY} questions a day, "
+    "and you have fewer than that left today. You can read one again tomorrow."
+)
+PHOTO_DAY_FULL = "No more photos can be read today. You can try again tomorrow."
 
 
 def may_look_up(user_id: int) -> bool:
@@ -199,9 +223,71 @@ def create_custom_food(body: FoodIn, user: User = Depends(auth.current_user), db
     return food
 
 
-@router.post("/recognize", status_code=501)
-def recognize_food_image(user: User = Depends(ai_access.require_opted_in)):
-    """A stub: reading a food photo or label is an AI feature that is not built yet (design in
-    backend/README.md). It sits behind the same switch and consent as the rest of the AI section,
-    so where AI is not available this is a 404 like every other AI route."""
-    raise HTTPException(status_code=501, detail="Image recognition is planned but not implemented yet")
+async def read_photo(request: Request) -> tuple[str, bytes]:
+    """The request body as (media type, bytes) when it really is a photo of a kind and size we take.
+
+    Held in memory only: it is never written to disk and never logged.
+    """
+    media_type = request.headers.get("content-type", "").split(";")[0].strip().lower()
+    has_signature = food_photo.SIGNATURES.get(media_type)
+    if has_signature is None:
+        raise HTTPException(status_code=415, detail=NOT_A_PHOTO)
+    declared = request.headers.get("content-length", "")
+    if declared.isdigit() and int(declared) > food_photo.MAX_IMAGE_BYTES:
+        raise HTTPException(status_code=413, detail=PHOTO_TOO_BIG)
+    photo = bytearray()
+    # The declared length can be missing or untrue, so the reading itself stops at the limit too.
+    async for chunk in request.stream():
+        photo += chunk
+        if len(photo) > food_photo.MAX_IMAGE_BYTES:
+            raise HTTPException(status_code=413, detail=PHOTO_TOO_BIG)
+    if not photo:
+        raise HTTPException(status_code=400, detail=NO_PHOTO)
+    if not has_signature(photo):
+        raise HTTPException(status_code=415, detail=NOT_A_PHOTO)
+    return media_type, bytes(photo)
+
+
+def candidates_for(db: Session, user: User, provider, name: str) -> list[dict]:
+    """The first few foods the food search finds for a name the model gave: that is where the numbers come from."""
+    try:
+        found = search_foods(q=name, user=user, db=db, provider=provider)["results"]
+    except HTTPException:
+        # The food database is down and nothing is stored for this name: the item is shown without a match.
+        return []
+    return [FoodOut.model_validate(food).model_dump() for food in found[:MAX_PHOTO_CANDIDATES]]
+
+
+@router.post("/recognize")
+def read_food_photo(
+    kind: food_photo.Kind,
+    user: User = Depends(ai_access.require_opted_in),  # before the photo: where AI is not available, nothing is read
+    photo: tuple[str, bytes] = Depends(read_photo),
+    db: Session = Depends(get_db),
+    ask=Depends(get_ai_provider),
+    provider=Depends(get_food_provider),
+) -> dict:
+    """Read a photo of a nutrition label (a draft custom food) or of a meal (names, rough grams and matching
+    foods). Nothing is stored or logged here: the person checks the result and saves or logs it themselves."""
+    today = Date.today()
+    if ai_access.day_is_full(db, today, cost=ai_access.PHOTO_COST):
+        raise HTTPException(status_code=429, detail=PHOTO_DAY_FULL)
+    with one_at_a_time(user.id):
+        # Counted before the call, and whether or not it succeeds: every call costs the operator money.
+        if not ai_access.take_question(db, user, today, cost=ai_access.PHOTO_COST):
+            raise HTTPException(status_code=429, detail=PHOTO_LIMIT_REACHED)
+        try:
+            reply = ask(food_photo.RULES[kind], food_photo.message_for(kind, *photo))
+        except AIProviderError:
+            raise HTTPException(status_code=502, detail=PHOTO_UNAVAILABLE) from None
+    result = food_photo.label_draft(reply) if kind == "label" else food_photo.seen_foods(reply)
+    if not result:
+        logger.warning("Photo reply discarded: nothing usable for kind %s", kind)
+        raise HTTPException(status_code=422, detail=PHOTO_UNREADABLE)
+    if kind == "label":
+        return {"kind": kind, "draft": result.model_dump(), "notice": PHOTO_NOTICE}
+    items = [
+        {"name": seen.name, "grams": round(seen.grams), "candidates": candidates_for(db, user, provider, seen.name)}
+        for seen in result
+    ]
+    return {"kind": kind, "items": items, "notice": PHOTO_NOTICE}

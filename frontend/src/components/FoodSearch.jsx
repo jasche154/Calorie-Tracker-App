@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import { api, formatDay } from '../api'
 import BarcodeLookup from './BarcodeLookup'
 import FoodRow from './FoodRow'
+import PhotoReader from './PhotoReader'
 
 const SOURCE_LABEL = {
   cache: 'Saved results from an earlier search',
@@ -9,7 +10,7 @@ const SOURCE_LABEL = {
   local: "Can't reach the food database right now. Showing foods already saved on this device",
 }
 
-const EMPTY_CUSTOM = { name: '', calories: '', protein: '', carbs: '', fat: '', serving_g: '', serving_label: '' }
+const EMPTY_CUSTOM = { name: '', brand: '', calories: '', protein: '', carbs: '', fat: '', fiber: '', serving_g: '', serving_label: '' }
 const MAX_SERVING_G = 2000 // same limit as backend/schemas.py
 const SERVING_LABEL_LENGTH = 100
 // [field, label, highest value the API accepts per 100 g]
@@ -18,9 +19,10 @@ const CUSTOM_FIELDS = [
   ['protein', 'Protein (g)', 100],
   ['carbs', 'Carbs (g)', 100],
   ['fat', 'Fat (g)', 100],
+  ['fiber', 'Fiber (g)', 100],
 ]
 
-export default function FoodSearch({ date, today, onLogged }) {
+export default function FoodSearch({ date, today, onLogged, canReadPhotos = false, onAiUnavailable }) {
   const [query, setQuery] = useState('')
   const [recent, setRecent] = useState({ foods: [], hasFailed: false })
   const [recentVersion, setRecentVersion] = useState(0) // bump to reload the list
@@ -71,15 +73,24 @@ export default function FoodSearch({ date, today, onLogged }) {
     setResult({ query: `food ${food.id}`, source: 'cache', results: [food], hideSource: true })
   }
 
+  // A label read from a photo opens the same form as a food typed in, filled in for the person to check.
+  const showDraft = (draft) => {
+    const filled = Object.fromEntries(Object.entries(draft).map(([field, value]) => [field, value ?? '']))
+    setError('')
+    setCustom({ ...EMPTY_CUSTOM, ...filled, isFromLabel: true })
+  }
+
   async function handleCustom(e) {
     e.preventDefault()
     try {
       const food = await api.createFood({
         name: custom.name,
+        brand: custom.brand.trim() || null,
         calories: Number(custom.calories),
         protein: Number(custom.protein || 0),
         carbs: Number(custom.carbs || 0),
         fat: Number(custom.fat || 0),
+        fiber: Number(custom.fiber || 0),
         serving_g: custom.serving_g ? Number(custom.serving_g) : null,
         serving_label: custom.serving_label.trim() || null,
       })
@@ -112,6 +123,7 @@ export default function FoodSearch({ date, today, onLogged }) {
         <button type="submit" disabled={isLoading}>{isLoading ? 'Searching…' : 'Search'}</button>
       </form>
       <BarcodeLookup onFound={showFood} />
+      {canReadPhotos && <PhotoReader dayName={dayName} onAdd={handleAdd} onDraft={showDraft} onUnavailable={onAiUnavailable} />}
 
       {error && <p className="error" role="alert">{error}</p>}
       {result && !result.hideSource && (
@@ -128,9 +140,23 @@ export default function FoodSearch({ date, today, onLogged }) {
       )}
 
       {custom ? (
-        <form className="custom-food" onSubmit={handleCustom}>
+        // Keyed, so a draft that arrives while the form is open starts a fresh form and takes the focus.
+        <form className="custom-food" key={custom.isFromLabel ? 'label' : 'typed'} onSubmit={handleCustom}>
+          {custom.isFromLabel && (
+            <p className="custom-food__note" id="label-draft-note">
+              <strong>Check these against the label.</strong> AI-generated, check before you log.
+            </p>
+          )}
           <label>Food name
-            <input required maxLength={200} value={custom.name} onChange={(e) => setCustom({ ...custom, name: e.target.value })} />
+            <input
+              required maxLength={200} value={custom.name} autoFocus={custom.isFromLabel}
+              // Read out with the field the focus lands on, so the reminder is heard as well as seen.
+              aria-describedby={custom.isFromLabel ? 'label-draft-note' : undefined}
+              onChange={(e) => setCustom({ ...custom, name: e.target.value })}
+            />
+          </label>
+          <label>Brand, optional
+            <input maxLength={200} value={custom.brand} onChange={(e) => setCustom({ ...custom, brand: e.target.value })} />
           </label>
           {CUSTOM_FIELDS.map(([k, label, max]) => (
             <label key={k}>{label}
@@ -152,14 +178,17 @@ export default function FoodSearch({ date, today, onLogged }) {
               onChange={(e) => setCustom({ ...custom, serving_label: e.target.value })}
             />
           </label>
-          <p className="muted small custom-food__note">Enter the values for 100 g of the food (see the nutrition label).</p>
+          <p className="muted small custom-food__note">
+            {custom.isFromLabel
+              ? 'These are the values for 100 g of the food, worked out from the label.'
+              : 'Enter the values for 100 g of the food (see the nutrition label).'}
+          </p>
           <button type="submit">Save food</button>
           <button type="button" className="ghost" onClick={() => setCustom(null)}>Cancel</button>
         </form>
       ) : (
         <button type="button" className="ghost" onClick={() => setCustom(EMPTY_CUSTOM)}>+ Create custom food</button>
       )}
-      <p className="muted small">📷 Photo logging (computer vision) is planned as an experimental feature.</p>
     </section>
   )
 }
