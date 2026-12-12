@@ -22,13 +22,18 @@ FAT_PCT_OF_CALORIES = 0.27
 FIBER_G_PER_1000_KCAL = 14
 WATER_ML_PER_KG = 35
 MIN_CALORIES = {"male": 1500, "female": 1200}
+# Protein and water needs follow lean mass, so body weight above this BMI does not add to them.
+REFERENCE_BMI = 25
+ADULT_AGE = 18
+MINOR_PACE = "slow"
 
 WHY = {
     "calories": "Total daily energy target. Energy balance is the main driver of weight change: "
     "eat below maintenance to lose, above it to gain.",
     "protein": "Protein preserves muscle during a cut and supports growth during a bulk. "
     "It is also the most filling macro, which makes a deficit easier to stick to. "
-    f"Set at {PROTEIN_G_PER_KG['cut']} g per kg of bodyweight on a cut and {PROTEIN_G_PER_KG['maintain']} g otherwise.",
+    f"Set at {PROTEIN_G_PER_KG['cut']} g per kg on a cut and {PROTEIN_G_PER_KG['maintain']} g otherwise, counting "
+    f"body weight only up to BMI {REFERENCE_BMI} for your height, because protein needs follow lean mass.",
     "fat": "Dietary fat supports hormone production (including testosterone and estrogen) and "
     "absorption of vitamins A, D, E and K. Going too low long-term can hurt both. "
     f"Set at {FAT_PCT_OF_CALORIES:.0%} of your calories.",
@@ -37,7 +42,7 @@ WHY = {
     "fiber": "Fiber improves fullness, digestion and blood sugar control. "
     "About 14 g per 1000 kcal is the common guideline.",
     "water": "Hydration affects performance, appetite and how your scale weight fluctuates. "
-    "Roughly 35 ml per kg of bodyweight, more when you sweat.",
+    f"Roughly {WATER_ML_PER_KG} ml per kg (body weight counted up to BMI {REFERENCE_BMI}), more when you sweat.",
     "bmr": "Basal metabolic rate: calories your body burns at complete rest "
     "(Mifflin-St Jeor equation). The floor of your energy needs.",
     "tdee": "Total daily energy expenditure: BMR plus activity. "
@@ -54,6 +59,11 @@ def bmr_mifflin(sex: str, weight_kg: float, height_cm: float, age: int) -> float
     return base + 5 if sex == "male" else base - 161
 
 
+def reference_weight(weight_kg: float, height_cm: float) -> float:
+    """Weight used for protein and water: the actual weight, capped at BMI 25 for this height."""
+    return min(weight_kg, REFERENCE_BMI * (height_cm / 100) ** 2)
+
+
 def calculate_targets(
     *,
     sex: str,
@@ -65,6 +75,13 @@ def calculate_targets(
     pace: str = "moderate",
 ) -> dict:
     """Return calorie/macro targets. Each metric is {value, unit, why}."""
+    # Under 18 the body is still growing: never a deficit, and only the gentlest surplus.
+    is_minor = age < ADULT_AGE
+    asked_for_cut = goal == "cut"
+    if is_minor:
+        goal = "maintain" if asked_for_cut else goal
+        pace = MINOR_PACE
+
     bmr = bmr_mifflin(sex, weight_kg, height_cm, age)
     tdee = bmr * ACTIVITY_MULTIPLIERS[activity]
 
@@ -83,12 +100,15 @@ def calculate_targets(
     # Recompute weekly change in case the safety floor kicked in.
     weekly_change_kg = (calories - tdee) * DAYS_PER_WEEK / KCAL_PER_KG_FAT
 
-    protein_g = weight_kg * PROTEIN_G_PER_KG[goal]
+    lean_reference_kg = reference_weight(weight_kg, height_cm)
     fat_g = calories * FAT_PCT_OF_CALORIES / 9
-    carbs_left = (calories - protein_g * 4 - fat_g * 9) / 4
-    carbs_g = max(carbs_left, 0)
+    # Macros always add up to the calorie target: protein gives way before carbs could go negative.
+    protein_room_g = (calories - fat_g * 9) / 4
+    protein_wanted_g = lean_reference_kg * PROTEIN_G_PER_KG[goal]
+    protein_g = min(protein_wanted_g, protein_room_g)
+    carbs_g = (calories - protein_g * 4 - fat_g * 9) / 4
     fiber_g = calories / 1000 * FIBER_G_PER_1000_KCAL
-    water_l = weight_kg * WATER_ML_PER_KG / 1000
+    water_l = lean_reference_kg * WATER_ML_PER_KG / 1000
     bmi = weight_kg / (height_cm / 100) ** 2
 
     # Say so when a limit, not the user's choice, decided a number.
@@ -107,8 +127,22 @@ def calculate_targets(
                 f"{minimum} kcal safety minimum, so the target stays at {minimum} kcal."
             )
         notes["weekly_change_kg"] = " Slower than the pace you picked because of the calorie safety minimum."
-    if carbs_left < 0:
+    if lean_reference_kg < weight_kg:
+        notes["protein"] = f" For you that is {round(lean_reference_kg)} kg."
+    if protein_wanted_g > protein_room_g:
+        notes["protein"] = notes.get("protein", "") + " Lowered here so protein and fat fit inside your calorie target."
         notes["carbs"] = " Protein and fat already use up this calorie target, so carbs are 0."
+    if is_minor:
+        rough = " This is an adult formula, so treat it as a rough estimate while you are still growing."
+        notes["bmr"] = rough
+        notes["tdee"] = rough
+        if asked_for_cut:
+            notes["calories"] = (
+                " The app does not set weight-loss targets under 18, so this is your maintenance estimate. "
+                "If you are worried about your weight, talk to a parent or a doctor."
+            )
+        elif goal == "bulk":
+            notes["calories"] = notes.get("calories", "") + " Under 18 the app always uses the gentlest pace."
 
     def metric(key: str, value: float, unit: str, digits: int = 0) -> dict:
         return {"value": round(value, digits), "unit": unit, "why": WHY[key] + notes.get(key, "")}
