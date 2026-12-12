@@ -5,7 +5,7 @@ from datetime import date, timedelta
 import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy import create_engine, event
-from sqlalchemy.orm import sessionmaker
+from sqlalchemy.orm import Query, sessionmaker
 from sqlalchemy.pool import StaticPool
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(__file__)))
@@ -125,6 +125,20 @@ def other_client(client, mailer):
     with TestClient(app) as second:
         assert sign_in(second, mailer, email=OTHER_EMAIL).status_code == 200
         yield second
+
+
+def lose_next_lookup(monkeypatch, model):
+    """Make the next lookup of `model` miss, as it does for the request that loses a race."""
+    real_first = Query.first
+    state = {"missed": False}
+
+    def first(self):
+        if not state["missed"] and self.column_descriptions[0]["entity"] is model:
+            state["missed"] = True
+            return None
+        return real_first(self)
+
+    monkeypatch.setattr(Query, "first", first)
 
 
 PROFILE = {

@@ -48,9 +48,12 @@ def next_targets(slot: dict, history: list[dict]) -> dict:
 
     `history` holds the past sessions of the slot's exercise, newest last, each
     {"weight_kg": float | None, "reps": [int, ...]}; None means it was done without added weight.
-    Returns {"weight_kg", "target_reps", "message"}. `target_reps` always has slot["sets"] entries: sets
-    that were not logged are aimed at rep_min, and weight only goes up once every planned set reached
-    rep_max. An exercise logged without weight keeps weight_kg None and progresses by reps.
+    Returns {"weight_kg", "target_reps", "message", "reason", "step_kg"}. `target_reps` always has
+    slot["sets"] entries: sets that were not logged are aimed at rep_min, and weight only goes up once
+    every planned set reached rep_max. An exercise logged without weight keeps weight_kg None and
+    progresses by reps. `reason` names the case ("start", "add_weight", "deload", "hold", "add_rep") and
+    `step_kg` is how far weight_kg moved from the last session (0 when it did not), so a screen that
+    shows pounds can word the advice in loadable pounds instead of converting the kg message.
     """
     exercise = get_exercise(slot["exercise_id"])
     sets, rep_min, rep_max = slot["sets"], slot["rep_min"], slot["rep_max"]
@@ -61,7 +64,7 @@ def next_targets(slot: dict, history: list[dict]) -> dict:
     if not sessions:
         message = (f"Pick a weight you could lift about {STARTING_REPS_IN_RESERVE} reps more than the target. "
                    f"Starting light is fine. {SHOWING_UP}")
-        return {"weight_kg": None, "target_reps": opening, "message": message}
+        return {"weight_kg": None, "target_reps": opening, "message": message, "reason": "start", "step_kg": 0}
 
     weight = sessions[-1]["weight_kg"]
     logged = sessions[-1]["reps"][:sets]
@@ -71,17 +74,19 @@ def next_targets(slot: dict, history: list[dict]) -> dict:
         step = _weight_step(exercise)
         message = (f"Every set reached {rep_max} reps, so add {step:g} kg and aim for {rep_min}. "
                    "Small jumps you can repeat beat big ones.")
-        return {"weight_kg": weight + step, "target_reps": opening, "message": message}
+        return {"weight_kg": weight + step, "target_reps": opening, "message": message, "reason": "add_weight",
+                "step_kg": step}
 
     stalling = _is_stalling(sessions)
     reset = round((weight or 0) * (1 - RESET_FRACTION) / WEIGHT_ROUNDING_KG) * WEIGHT_ROUNDING_KG
     if stalling and reset < (weight or 0):
         message = (f"Reps have dipped {STALL_SESSIONS} sessions running, which usually means fatigue, not failure. "
                    f"Drop to about {reset:g} kg and build back up, or hold at {weight:g} kg. {SHOWING_UP}")
-        return {"weight_kg": reset, "target_reps": opening, "message": message}
+        return {"weight_kg": reset, "target_reps": opening, "message": message, "reason": "deload",
+                "step_kg": reset - weight}
     if stalling:  # no added weight, or too little for a lighter step to exist: hold
         message = f"Reps have dipped lately, which usually means fatigue. Just match your last session. {SHOWING_UP}"
-        return {"weight_kg": weight, "target_reps": reps, "message": message}
+        return {"weight_kg": weight, "target_reps": reps, "message": message, "reason": "hold", "step_kg": 0}
 
     lowest = reps.index(min(reps))
     target_reps = [count + (index == lowest) for index, count in enumerate(reps)]
@@ -90,7 +95,7 @@ def next_targets(slot: dict, history: list[dict]) -> dict:
                    f"when you are ready. {SHOWING_UP}")
     else:
         message = f"Stay at the same load and aim for one more rep on your lowest set. Small steps add up. {SHOWING_UP}"
-    return {"weight_kg": weight, "target_reps": target_reps, "message": message}
+    return {"weight_kg": weight, "target_reps": target_reps, "message": message, "reason": "add_rep", "step_kg": 0}
 
 
 def _week_start(day: date) -> date:

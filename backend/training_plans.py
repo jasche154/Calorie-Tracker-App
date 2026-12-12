@@ -2,13 +2,13 @@
 their thumbs up and down, the plan stored for them, and how that plan is shown."""
 from urllib.parse import urlencode
 
-from fastapi import HTTPException
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 import auth
 import workouts
 from exercise_library import load_exercises
-from models import ExercisePref, Profile, TrainingPrefs, User, WorkoutPlan, WorkoutSession
+from models import ExercisePref, Profile, TrainingPrefs, User, WorkoutPlan, WorkoutSession, utcnow
 
 # What someone who skipped the questions gets: a plan anyone can start at home.
 DEFAULT_PREFS = {"focus": "everything", "experience": "beginner", "days_per_week": 3, "equipment": ["bodyweight"]}
@@ -16,10 +16,15 @@ RATING_NAMES = {True: "up", False: "down"}
 # A search, never one video: a search keeps working when a video is taken down, and endorses nobody.
 DEMO_SEARCH_URL = "https://www.youtube.com/results?"
 HISTORY_SESSIONS = 100
-NO_PLAN_FITS = (
-    "No plan fits your equipment and thumbs-downs yet. Add equipment in your training settings, "
-    "or clear a thumbs-down."
+THUMBS_SET_ASIDE = (
+    "Nothing fits your equipment with every thumbs-down applied, so a few of those exercises are back. "
+    "Thumbs can be changed below."
 )
+# What changed, in the words of "Your plan was rebuilt because ...".
+INPUT_CHANGES = {
+    "experience": "your experience level changed", "days_per_week": "your training days changed",
+    "equipment": "your equipment changed", "goal": "your goal changed", "is_minor": "you turned 18",
+}
 
 
 def prefs_of(db: Session, user: User) -> dict:
@@ -66,22 +71,90 @@ def _is_usable(row: WorkoutPlan, inputs: dict) -> bool:
     )
 
 
+def _build(inputs: dict, thumbs: dict) -> dict:
+    try:
+        return workouts.generate_plan(**inputs, **thumbs)
+    except ValueError:
+        # Every main lift that fits was thumbed down. Some of them back, said plainly, beats a
+        # dead end: thumbs are changed on the plan, so there has to be one.
+        plan = workouts.generate_plan(**inputs, liked=thumbs["liked"])
+        return {**plan, "notes": [*plan["notes"], THUMBS_SET_ASIDE]}
+
+
+def _swaps_in(row: WorkoutPlan) -> dict[tuple[str, str], list[tuple[str, list[str]]]]:
+    """The swaps a person made, by day name and pattern: the exercise they ended on, and what
+    that slot had shown before it. One the library has since dropped is still a choice they lose."""
+    swaps = {}
+    for day in row.plan["days"]:
+        for slot in day["slots"]:
+            seen = row.offered.get(slot["slot_id"])
+            if seen:
+                swaps.setdefault((day["name"], slot["pattern"]), []).append((slot["exercise_id"], seen))
+    return swaps
+
+
+def _keep_swaps(old: WorkoutPlan, plan: dict, inputs: dict, thumbs: dict) -> tuple[dict, dict, bool]:
+    """Put the person's swaps back into a rebuilt plan wherever it has the same day and pattern
+    and the exercise still fits the equipment and level. Returns the plan, what each slot has
+    shown, and whether every swap found its place."""
+    waiting = _swaps_in(old)
+    every_exercise = len(load_exercises())
+    offered, days = {}, []
+    for day in plan["days"]:
+        in_day = {slot["exercise_id"] for slot in day["slots"]}
+        slots = []
+        for slot in day["slots"]:
+            original = slot["exercise_id"]
+            fitting = {exercise["id"] for exercise in workouts.alternatives(
+                original, equipment=inputs["equipment"], experience=inputs["experience"],
+                is_minor=inputs["is_minor"], limit=every_exercise, **thumbs,
+            )}
+            wanted = waiting.get((day["name"], slot["pattern"]), [])
+            swap = next((s for s in wanted if s[0] == original or (s[0] in fitting and s[0] not in in_day)), None)
+            if swap:
+                exercise_id, seen = swap
+                wanted.remove(swap)
+                in_day = in_day - {original} | {exercise_id}
+                offered[slot["slot_id"]] = [e for e in dict.fromkeys([*seen, original]) if e != exercise_id]
+                slot = {**slot, "exercise_id": exercise_id}
+            slots.append(slot)
+        days.append({**day, "slots": slots})
+    return {**plan, "days": days}, offered, not any(waiting.values())
+
+
+def _rebuild_reason(old: WorkoutPlan, plan: dict, inputs: dict, is_every_swap_kept: bool) -> str | None:
+    """One line for the person when a rebuild changed what they see; None when it did not."""
+    names = [[day["name"] for day in each["days"]] for each in (old.plan, plan)]
+    if is_every_swap_kept and names[0] == names[1]:
+        return None
+    changes = [words for key, words in INPUT_CHANGES.items() if old.inputs.get(key) != inputs[key]]
+    return f"Your plan was rebuilt because {' and '.join(changes) or 'an exercise in it is no longer available'}."
+
+
 def current_plan(db: Session, user: User, *, rebuild: bool = False) -> WorkoutPlan:
-    """The stored plan, so it is the same on every visit; built when missing, out of date or asked for."""
+    """The stored plan, so it is the same on every visit; built when missing, out of date or
+    asked for. Being asked starts over; going out of date keeps the person's swaps where it can."""
     inputs = plan_inputs(db, user)
     row = stored_plan(db, user)
     if row and not rebuild and _is_usable(row, inputs):
         return row
-    try:
-        plan = workouts.generate_plan(**inputs, **_liked_and_disliked(db, user))
-    except ValueError:
-        raise HTTPException(status_code=409, detail=NO_PLAN_FITS) from None
+    thumbs = _liked_and_disliked(db, user)
+    plan, offered, reason = _build(inputs, thumbs), {}, None
+    if row and not rebuild:
+        plan, offered, is_every_swap_kept = _keep_swaps(row, plan, inputs, thumbs)
+        reason = _rebuild_reason(row, plan, inputs, is_every_swap_kept)
     if row is None:
-        # user_id is unique, so a racing second insert is a conflict, not a second plan.
         row = WorkoutPlan(user_id=user.id)
         db.add(row)
-    row.inputs, row.plan, row.offered = inputs, plan, {}
-    db.commit()
+    # "rebuilt_because" travels with the plan so every screen that loads it can say so once.
+    row.inputs, row.plan, row.offered, row.created_at = inputs, {**plan, "rebuilt_because": reason}, offered, utcnow()
+    try:
+        db.commit()
+    except IntegrityError:
+        # Two first visits at once (two tabs, a double render): user_id is unique, so the other
+        # request's plan is the plan.
+        db.rollback()
+        row = stored_plan(db, user)
     return row
 
 
@@ -159,7 +232,20 @@ def plan_view(db: Session, user: User, row: WorkoutPlan) -> dict:
         }
 
     days = [{**day, "slots": [slot_view(slot) for slot in day["slots"]]} for day in row.plan["days"]]
-    return {**row.plan, "days": days, "next_day": _next_day(db, user, row.plan)}
+    # built_at tells one build of the plan from the next, so "rebuilt because" is shown once per build.
+    built_at = row.created_at.isoformat()
+    return {**row.plan, "days": days, "next_day": _next_day(db, user, row.plan), "built_at": built_at}
+
+
+def ratings_view(db: Session, user: User) -> list[dict]:
+    """Every exercise the person rated, by name; an exercise the library dropped keeps its id as its name."""
+    library = load_exercises()
+    rated = [
+        {"exercise_id": exercise_id, "name": library.get(exercise_id, {}).get("name", exercise_id),
+         "rating": RATING_NAMES[liked]}
+        for exercise_id, liked in ratings_of(db, user).items()
+    ]
+    return sorted(rated, key=lambda rating: rating["name"])
 
 
 def session_view(session: WorkoutSession) -> dict:
@@ -182,10 +268,7 @@ def export_of(db: Session, user: User) -> dict:
     sessions = db.query(WorkoutSession).filter_by(user_id=user.id).order_by(WorkoutSession.date, WorkoutSession.id)
     return {
         "preferences": prefs_of(db, user),
-        "exercise_ratings": [
-            {"exercise_id": exercise_id, "rating": RATING_NAMES[liked]}
-            for exercise_id, liked in ratings_of(db, user).items()
-        ],
+        "exercise_ratings": ratings_view(db, user),
         "plan": row.plan if row else None,
         "workouts": [session_view(session) for session in sessions],
     }
