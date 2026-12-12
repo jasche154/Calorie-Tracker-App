@@ -123,6 +123,21 @@ def test_a_stranger_cannot_use_up_someone_elses_codes(anon_client, mailer):
     assert sign_in(anon_client, mailer).status_code == 200
 
 
+@pytest.mark.parametrize("address, key, shared", [
+    ("203.0.113.5", "203.0.113.5", False),
+    ("127.0.0.1", "127.0.0.1", True),
+    ("::1", "::1", True),  # a local proxy over IPv6 is still a local proxy
+    ("::ffff:127.0.0.1", "127.0.0.1", True),
+    ("::ffff:203.0.113.5", "203.0.113.5", False),  # IPv4 clients on a dual-stack listener stay separate
+    ("2001:db8:1:2:aaaa::9", "2001:db8:1:2::", False),
+    ("testclient", "testclient", False),
+    (None, None, True),
+])
+def test_rate_limit_key(address, key, shared):
+    assert auth.rate_limit_key(address) == key
+    assert auth.is_shared_address(auth.rate_limit_key(address)) is shared
+
+
 def test_addresses_in_one_ipv6_site_count_as_one_caller(anon_client, mailer):
     for i in range(auth.MAX_CODES_PER_EMAIL_FROM_ONE_IP):
         with browser_at(f"2001:db8:1:2::{i + 1}") as browser:
@@ -188,12 +203,12 @@ def test_ordinary_addresses_are_accepted(anon_client, mailer):
         assert anon_client.post("/api/auth/request-code", json={"email": email}).status_code == 202
 
 
-def test_mail_outage_is_reported_and_does_not_use_up_the_limit(anon_client, mailer):
+def test_mail_outage_is_reported_and_failed_sends_still_count(anon_client, mailer):
     mailer.fail = True
-    for _ in range(auth.MAX_CODES_PER_EMAIL_FROM_ONE_IP + 1):
+    for _ in range(auth.MAX_CODES_PER_EMAIL_FROM_ONE_IP):
         assert anon_client.post("/api/auth/request-code", json={"email": USER_EMAIL}).status_code == 502
-    mailer.fail = False
-    assert sign_in(anon_client, mailer).status_code == 200
+    # Each failure cost a connection to the mail server, so the limit applies to them too.
+    assert anon_client.post("/api/auth/request-code", json={"email": USER_EMAIL}).status_code == 429
 
 
 def test_a_code_already_used_by_a_parallel_request_is_refused(anon_client, mailer, session_factory, monkeypatch):
@@ -421,6 +436,28 @@ def test_on_a_server_the_first_visitor_does_not_get_the_existing_data(anon_clien
         sign_in(owner, mailer, email=OTHER_EMAIL)
         assert owner.get("/api/profile").json()["profile"]["weight_kg"] == 80
         assert len(owner.get("/api/weights").json()) == 1
+
+
+def test_adopting_old_data_never_collides_with_what_the_owner_already_has(anon_client, mailer, session_factory, monkeypatch):
+    add_data_from_before_accounts(session_factory)  # a profile at 80 kg and a weigh-in on 2026-10-01
+    monkeypatch.setattr(settings, "DEV_MODE", False)
+    sign_in(anon_client, mailer)
+    anon_client.put("/api/profile", json={**PROFILE, "weight_kg": 70})
+    anon_client.post("/api/weights", json={"date": "2026-10-01", "weight_kg": 70})
+    with session_factory() as db:
+        db.add(WeightEntry(date=date(2026, 9, 1), weight_kg=82))  # an old weigh-in on a day the owner has not logged
+        db.commit()
+
+    monkeypatch.setattr(settings, "ADOPT_EXISTING_DATA_FOR", USER_EMAIL)
+    anon_client.post("/api/auth/logout")
+    code = request_code(anon_client, mailer)
+    # Used to fail on the unique profile and weigh-in-per-day rules, at every sign-in.
+    assert anon_client.post("/api/auth/verify", json={"email": USER_EMAIL, "code": code}).status_code == 200
+
+    assert anon_client.get("/api/profile").json()["profile"]["weight_kg"] == 70  # their own profile stays
+    weights = {w["date"]: w["weight_kg"] for w in anon_client.get("/api/weights").json()}
+    assert weights == {"2026-09-01": 82, "2026-10-01": 70}  # the free day adopted, the clash left alone
+    assert len(anon_client.get("/api/log", params={"date": "2026-10-01"}).json()["entries"]) == 1
 
 
 def test_owner_named_after_their_account_exists_gets_the_data_at_the_next_sign_in(anon_client, mailer, session_factory, monkeypatch):

@@ -86,8 +86,9 @@ def test_a_failed_send_becomes_a_mail_error(monkeypatch, error):
 def test_a_malformed_port_is_a_mail_error_too(monkeypatch):
     monkeypatch.setenv("SMTP_HOST", "smtp.example.com")
     monkeypatch.setenv("SMTP_PORT", "smtp")
-    with pytest.raises(MailError):
+    with pytest.raises(MailError, match="SMTP_PORT"):
         send_login_code("user@example.com", "123456")
+    assert FakeSMTP.sent == []
 
 
 def test_dependency_returns_the_real_sender():

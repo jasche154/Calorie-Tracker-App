@@ -57,8 +57,12 @@ export default function App() {
     setStatus('ready')
   }
 
+  // A 401 is not an error to show: the session ended, and the sign-in screen is already up.
+  // Keeping its message would greet the next person to sign in with "Sign in to continue".
+  const showError = (err) => { if (err.status !== 401) setError(err.message) }
+
   const refreshLog = useCallback(() => {
-    api.getLog(date).then((l) => { setLog(l); setError('') }).catch((err) => setError(err.message))
+    api.getLog(date).then((l) => { setLog(l); setError('') }).catch(showError)
     setRefreshKey((k) => k + 1)
   }, [date])
 
@@ -100,7 +104,7 @@ export default function App() {
   }, [])
 
   useEffect(() => {
-    if (status === 'ready') api.getLog(date).then(setLog).catch((err) => setError(err.message))
+    if (status === 'ready') api.getLog(date).then(setLog).catch(showError)
   }, [status, date])
 
   const handleWeightLogged = async () => {

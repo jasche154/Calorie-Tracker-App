@@ -35,14 +35,19 @@ def send_login_code(email: str, code: str) -> None:
         "It works once and expires in 10 minutes. If you did not ask for it, ignore this email."
     )
     try:
-        with smtplib.SMTP(host, int(os.getenv("SMTP_PORT", "587")), timeout=SMTP_TIMEOUT_SECONDS) as smtp:
+        port = int(os.getenv("SMTP_PORT", "587"))
+    except ValueError:
+        logger.error("Cannot send sign-in codes: SMTP_PORT is not a number.")
+        raise MailError("SMTP_PORT is not a number") from None
+    try:
+        with smtplib.SMTP(host, port, timeout=SMTP_TIMEOUT_SECONDS) as smtp:
             # With a context the server's certificate is checked; without one it is not.
             smtp.starttls(context=ssl.create_default_context())
             if os.getenv("SMTP_USER"):
                 smtp.login(os.environ["SMTP_USER"], os.getenv("SMTP_PASSWORD", ""))
             # Explicit recipient: never let the To header decide who receives a code.
             smtp.send_message(message, to_addrs=[email])
-    except (OSError, ValueError, smtplib.SMTPException) as exc:  # ValueError: a malformed SMTP_PORT
+    except (OSError, smtplib.SMTPException) as exc:
         logger.error("Could not send the sign-in code: %s", exc)
         raise MailError(str(exc)) from exc
 

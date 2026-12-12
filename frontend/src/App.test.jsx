@@ -73,6 +73,30 @@ it('shows sign-in, not the outage screen, when the session has already ended', a
   expect(screen.queryByText(/Can't reach the app's server/)).not.toBeInTheDocument()
 })
 
+it('does not greet the next person with the last session\'s 401', async () => {
+  const user = userEvent.setup()
+  vi.spyOn(api, 'getProfile').mockResolvedValue(READY)
+  // A log request still in flight when the session ends; its 401 arrives after sign-out.
+  let failLateRequest
+  api.getLog.mockReturnValueOnce(new Promise((_, reject) => { failLateRequest = reject })).mockResolvedValue(EMPTY_LOG)
+  vi.spyOn(api, 'signOut').mockResolvedValue(null)
+  vi.spyOn(api, 'requestCode').mockResolvedValue({})
+  vi.spyOn(api, 'verifyCode').mockResolvedValue(ME)
+  render(<App />)
+  await user.click(await screen.findByRole('button', { name: 'Account' }))
+  await user.click(screen.getByRole('button', { name: 'Sign out' }))
+  const signInButton = await screen.findByRole('button', { name: 'Sign in' })
+  failLateRequest(signedOut())
+  await user.click(signInButton)
+  await user.type(screen.getByLabelText('Email'), 'user@example.com')
+  await user.click(screen.getByRole('button', { name: 'Email me a code' }))
+  await user.type(await screen.findByLabelText('6-digit code'), '123456')
+  await user.click(screen.getByRole('button', { name: 'Sign in' }))
+
+  expect(await screen.findByRole('heading', { name: "Today's log" })).toBeInTheDocument()
+  expect(screen.queryByText('Sign in to continue')).not.toBeInTheDocument()
+})
+
 it('signs out from the account page', async () => {
   const user = userEvent.setup()
   vi.spyOn(api, 'getProfile').mockResolvedValue(READY)

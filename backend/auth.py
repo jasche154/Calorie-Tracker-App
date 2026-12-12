@@ -87,9 +87,11 @@ def rate_limit_key(ip: str | None) -> str | None:
         parsed = ipaddress.ip_address(ip or "")
     except ValueError:
         return ip
-    if parsed.version == 6:
+    # An IPv4 client seen through a dual-stack listener (::ffff:203.0.113.5) is that IPv4 client.
+    parsed = getattr(parsed, "ipv4_mapped", None) or parsed
+    if parsed.version == 6 and not parsed.is_loopback:
         return str(ipaddress.ip_network((parsed, IPV6_SITE_PREFIX), strict=False).network_address)
-    return ip
+    return str(parsed)
 
 
 def food_is_usable_by(food: Food, user: User) -> bool:
@@ -157,9 +159,19 @@ def adopt_rows_from_before_accounts(db: Session, user: User) -> None:
     """Hand data logged while the app was single-user to its owner."""
     if not may_adopt_rows_from_before_accounts(db, user):
         return
-    for model in (Profile, FoodLog, WeightEntry):
-        db.query(model).filter(model.user_id.is_(None)).update({"user_id": user.id})
-    db.query(Food).filter(Food.source == "custom", Food.owner_id.is_(None)).update({"owner_id": user.id})
+    # This runs at every sign-in, so it must never collide with what the person already has:
+    # one profile each, and one weigh-in per day. What cannot be adopted stays ownerless.
+    if db.query(Profile).filter_by(user_id=user.id).first() is None:
+        old_profile = db.query(Profile).filter(Profile.user_id.is_(None)).first()
+        if old_profile:
+            old_profile.user_id = user.id
+    days_logged = {day for (day,) in db.query(WeightEntry.date).filter_by(user_id=user.id)}
+    for weigh_in in db.query(WeightEntry).filter(WeightEntry.user_id.is_(None)):
+        if weigh_in.date not in days_logged:
+            weigh_in.user_id = user.id
+            days_logged.add(weigh_in.date)
+    db.query(FoodLog).filter(FoodLog.user_id.is_(None)).update({"user_id": user.id})
+    db.query(Food).filter(Food.source == CUSTOM_SOURCE, Food.owner_id.is_(None)).update({"owner_id": user.id})
 
 
 def delete_everything_of(db: Session, user: User) -> None:

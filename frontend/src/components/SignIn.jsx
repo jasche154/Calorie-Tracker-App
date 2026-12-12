@@ -164,7 +164,7 @@ export default function SignIn({ onSignedIn }) {
           <div className="actions">
             <button type="submit" disabled={busy}>{isNew ? 'Create account' : 'Sign in'}</button>
             <button type="button" className="ghost" disabled={busy} onClick={sendCode}>Send a new code</button>
-            <button type="button" className="ghost" onClick={() => { setCode(''); setError(''); setStep('email') }}>
+            <button type="button" className="ghost" disabled={busy} onClick={() => { setCode(''); setError(''); setNotice(''); setStep('email') }}>
               Use a different email
             </button>
           </div>

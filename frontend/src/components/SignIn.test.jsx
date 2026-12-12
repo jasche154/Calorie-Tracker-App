@@ -135,5 +135,11 @@ describe('SignIn', () => {
     await enterEmail('Email me a code')
     await enterCode('Create account')
     expect(await screen.findByRole('heading', { name: "Sorry, you can't use this app." })).toBeInTheDocument()
+
+    // The server's answer is remembered like the local check's: no second try with another date.
+    await user.click(screen.getByRole('button', { name: 'Back' }))
+    await user.click(screen.getByRole('button', { name: 'Create account' }))
+    expect(screen.queryByLabelText('Date of birth')).not.toBeInTheDocument()
+    expect(screen.getByRole('heading', { name: "Sorry, you can't use this app." })).toBeInTheDocument()
   })
 })

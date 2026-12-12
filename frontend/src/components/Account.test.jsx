@@ -47,3 +47,15 @@ it('says so when signing out fails and stays signed in', async () => {
   expect(await screen.findByRole('alert')).toHaveTextContent('Failed to fetch')
   expect(onSignedOut).not.toHaveBeenCalled()
 })
+
+it('sends one delete however many times the button is pressed', async () => {
+  const user = userEvent.setup()
+  vi.spyOn(api, 'deleteAccount').mockReturnValue(new Promise(() => {}))
+  render(<Account me={ME} onSignedOut={() => {}} />)
+  await user.click(screen.getByRole('button', { name: 'Delete my account…' }))
+  const confirm = screen.getByRole('button', { name: 'Yes, delete everything' })
+  await user.click(confirm)
+  await user.click(confirm)
+  expect(api.deleteAccount).toHaveBeenCalledOnce()
+  expect(screen.getByRole('button', { name: 'Download my data' })).toBeDisabled()
+})

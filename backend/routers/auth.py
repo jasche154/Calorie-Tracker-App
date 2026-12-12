@@ -93,9 +93,8 @@ def request_code(
     try:
         mailer(email, code)
     except MailError:
-        # Nothing was sent, so it must not count against the hourly limit.
-        db.query(LoginCode).filter_by(request_hash=auth.hash_token(browser_token)).delete()
-        db.commit()
+        # The attempt still counts toward the limits: each one costs a connection to the mail
+        # server, and an address the server refuses must not be retried without bound.
         raise HTTPException(status_code=502, detail="We could not send the email. Try again shortly.") from None
     auth.set_cookie(response, auth.LOGIN_COOKIE, browser_token, auth.CODE_TTL)
     # Same answer whether or not the address has an account.

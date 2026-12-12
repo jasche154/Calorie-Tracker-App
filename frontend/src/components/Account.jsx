@@ -41,7 +41,7 @@ export default function Account({ me, onSignedOut }) {
       {error && <p className="error" role="alert">{error}</p>}
       <div className="actions">
         <button type="button" disabled={busy} onClick={run(async () => { await api.signOut(); onSignedOut() })}>Sign out</button>
-        <button type="button" onClick={run(async () => download('my-data.json', await api.exportAccount()))}>
+        <button type="button" disabled={busy} onClick={run(async () => download('my-data.json', await api.exportAccount()))}>
           Download my data
         </button>
         <button type="button" className="ghost" onClick={() => setIsConfirmingDelete(true)}>Delete my account…</button>
