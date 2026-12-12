@@ -1,4 +1,5 @@
 import smtplib
+from typing import ClassVar
 
 import pytest
 
@@ -7,8 +8,8 @@ from mailer import MailError, send_login_code
 
 
 class FakeSMTP:
-    sent = []
-    fail_with = None
+    sent: ClassVar[list] = []
+    fail_with: ClassVar[Exception | None] = None
 
     def __init__(self, host, port, timeout):
         self.address = (host, port)
