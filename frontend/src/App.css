@@ -99,6 +99,19 @@ label input, label select { text-transform: none; letter-spacing: normal; font-w
 .targets__headline .metric:nth-child(2) .metric__tip,
 .today__side .targets__grid .metric:nth-child(even) .metric__tip { left: auto; right: 0; }
 .shell { overflow-x: clip; }
+/* Touch and narrow screens: there is no hover and a floating tooltip gets clipped,
+   so the card itself is the toggle: tap, click or Enter widens it to the full row
+   with the explanation inside, and the same action closes it again. Hover and focus
+   deliberately do not open it here, or the closing click would appear to do nothing.
+   Wide screens with a mouse keep the floating tooltip on hover/focus only. */
+@media (hover: none), (max-width: 860px) {
+  .metric__tip {
+    position: static; display: none; width: auto; opacity: 1; transform: none;
+    background: none; color: inherit; padding: 4px 0 0; box-shadow: none;
+  }
+  .metric.is-open { grid-column: 1 / -1; }
+  .metric.is-open .metric__tip { display: block; }
+}
 
 /* Today layout */
 .today { display: grid; grid-template-columns: minmax(0, 1.6fr) minmax(0, 1fr); gap: 20px; align-items: start; }
