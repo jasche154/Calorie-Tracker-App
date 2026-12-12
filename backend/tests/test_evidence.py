@@ -1,0 +1,413 @@
+import copy
+
+import httpx
+import pytest
+
+import evidence
+from evidence import EvidenceSourceError, fetch_papers, rank, screen, search_new_papers
+
+# --- fixtures: captured once from the live E-utilities API (2026-12-11) and trimmed ----------------
+ESEARCH = {
+    "header": {"type": "esearch", "version": "0.3"},
+    "esearchresult": {"count": "2", "retmax": "2", "retstart": "0", "idlist": ["28698222", "9500320"]},
+}
+ESEARCH_EMPTY = {
+    "header": {"type": "esearch", "version": "0.3"},
+    "esearchresult": {
+        "count": "0", "retmax": "0", "retstart": "0", "idlist": [],
+        "warninglist": {"phrasesignored": [], "quotedphrasesnotfound": [], "outputmessages": ["No items found."]},
+    },
+}
+MORTON = {
+    "uid": "28698222", "pubdate": "2018 Mar", "epubdate": "2017 Jul 11", "source": "Br J Sports Med",
+    "authors": [{"name": "Morton RW", "authtype": "Author", "clusterid": ""}],
+    "title": "A systematic review, meta-analysis and meta-regression of the effect of protein supplementation "
+    "on resistance training-induced gains in muscle mass and strength in healthy adults.",
+    "lang": ["eng"], "pubtype": ["Journal Article", "Meta-Analysis", "Systematic Review"],
+    "articleids": [
+        {"idtype": "pubmed", "idtypen": 1, "value": "28698222"},
+        {"idtype": "pmc", "idtypen": 8, "value": "PMC5867436"},
+        {"idtype": "doi", "idtypen": 3, "value": "10.1136/bjsports-2017-097608"},
+    ],
+    "references": [{"refsource": "Br J Sports Med. 2020 Oct;54(19):e7.", "reftype": "Erratum in", "pmid": 32943392}],
+    "attributes": ["Has Abstract"], "fulljournalname": "British journal of sports medicine",
+    "sortpubdate": "2018/03/01 00:00",
+}
+RETRACTED = {
+    "uid": "9500320", "pubdate": "1998 Feb 28", "epubdate": "", "source": "Lancet",
+    "title": "Ileal-lymphoid-nodular hyperplasia, non-specific colitis, and pervasive developmental disorder in children.",
+    "pubtype": ["Journal Article", "Research Support, Non-U.S. Gov't", "Retracted Publication"],
+    "articleids": [{"idtype": "doi", "idtypen": 3, "value": "10.1016/s0140-6736(97)11096-0"}],
+    "references": [
+        {"refsource": "Lancet. 1998 Feb 28;351(9103):611-2.", "reftype": "Comment in", "pmid": 9500313},
+        {"refsource": "Lancet. 2010 Feb 6;375(9713):445.", "reftype": "Retraction in", "pmid": 20137807},
+        {"refsource": "BMJ. 2011;343:d6283", "reftype": "Expression of concern in", "pmid": 21971344},
+    ],
+    "fulljournalname": "Lancet (London, England)", "sortpubdate": "1998/02/28 00:00",
+}
+CONCERN_RAISED = {
+    "uid": "41750847", "pubdate": "2026 Feb 11", "source": "Foods", "pubtype": ["Journal Article", "Review"],
+    "title": "Three-Tier Plate, Triple Win: Health, Sustainability, and Equity in the Slovenian Nutrition Guidelines.",
+    "articleids": [{"idtype": "doi", "idtypen": 3, "value": "10.3390/foods15040656"}],
+    "references": [{"refsource": "Foods. 2026", "reftype": "Expression of concern in", "pmid": 42279794}],
+    "fulljournalname": "Foods (Basel, Switzerland)", "sortpubdate": "2026/02/11 00:00",
+}
+PREPRINT = {
+    "uid": "43162484", "pubdate": "2026 Aug 23", "source": "bioRxiv", "pubtype": ["Journal Article", "Preprint"],
+    "title": "Dietary sugar type determines the response to protein restriction in females, but not males.",
+    "articleids": [{"idtype": "doi", "idtypen": 3, "value": "10.64898/2026.08.18.745207"}], "references": [],
+    "fulljournalname": "bioRxiv : the preprint server for biology", "sortpubdate": "2026/08/23 00:00",
+}
+UNKNOWN_ID = {"uid": "99999999999", "error": "cannot get document summary"}
+
+
+def esummary(*docs):
+    return {
+        "header": {"type": "esummary", "version": "0.3"},
+        "result": {"uids": [d["uid"] for d in docs], **{d["uid"]: d for d in docs}},
+    }
+
+
+class FakeNcbi:
+    """Stands in for httpx.get: answers by endpoint and records every call."""
+
+    def __init__(self, search=None, summary=None, status=200, exc=None, text=None):
+        self.payloads = {"esearch.fcgi": search, "esummary.fcgi": summary}
+        self.status, self.exc, self.text = status, exc, text
+        self.calls: list[tuple[str, dict]] = []
+
+    def __call__(self, url, **kwargs):
+        endpoint = url.rsplit("/", 1)[-1]
+        self.calls.append((endpoint, kwargs["params"]))
+        if self.exc:
+            raise self.exc
+        request = httpx.Request("GET", url, params=kwargs["params"])
+        if self.text is not None:
+            return httpx.Response(self.status, text=self.text, request=request)
+        return httpx.Response(self.status, json=self.payloads[endpoint], request=request)
+
+    def params(self, endpoint):
+        return [params for name, params in self.calls if name == endpoint]
+
+
+class FakeClock:
+    """Replaces the `time` module inside evidence.py: time only moves when a test or a sleep moves it."""
+
+    def __init__(self):
+        self.now = 100.0
+        self.slept: list[float] = []
+
+    def monotonic(self) -> float:
+        return self.now
+
+    def sleep(self, seconds: float) -> None:
+        self.slept.append(seconds)
+        self.now += seconds
+
+
+@pytest.fixture(autouse=True)
+def clock(monkeypatch):
+    """No real waiting, no NCBI settings from the machine, and a fresh rate-limit clock for every test."""
+    for name in ("NCBI_TOOL", "NCBI_EMAIL", "NCBI_API_KEY"):
+        monkeypatch.delenv(name, raising=False)
+    monkeypatch.setattr(evidence, "_last_request_at", float("-inf"))
+    fake = FakeClock()
+    monkeypatch.setattr(evidence, "time", fake)
+    return fake
+
+
+def use(monkeypatch, **kwargs) -> FakeNcbi:
+    fake = FakeNcbi(**kwargs)
+    monkeypatch.setattr(evidence.httpx, "get", fake)
+    return fake
+
+
+def paper(**overrides) -> dict:
+    base = {
+        "pmid": "1", "title": "Protein intake and muscle mass: a meta-analysis.", "journal": "Sports medicine",
+        "year": 2024, "published": "2024-05-01", "publication_types": ["Journal Article", "Meta-Analysis"],
+        "doi": None, "url": "https://pubmed.ncbi.nlm.nih.gov/1/", "retracted": False, "expression_of_concern": False,
+    }
+    return {**base, **overrides}
+
+
+# --- search ------------------------------------------------------------------------------------------
+def test_search_asks_for_the_topic_filtered_by_type_and_date_window(monkeypatch):
+    fake = use(monkeypatch, search=ESEARCH, summary=esummary(MORTON, RETRACTED))
+    papers = search_new_papers("protein_intake")
+    (search,) = fake.params("esearch.fcgi")
+    assert search["term"].startswith(f"({evidence.TOPICS['protein_intake']}) AND ")
+    assert "(systematic review[pt] OR meta-analysis[pt] OR practice guideline[pt] OR guideline[pt])" in search["term"]
+    assert "NOT (animals[mh] NOT humans[mh])" in search["term"]
+    assert search["datetype"] == "edat" and search["reldate"] == 7
+    assert search["db"] == "pubmed" and search["retmode"] == "json" and search["retmax"] == evidence.MAX_RESULTS
+    assert fake.params("esummary.fcgi")[0]["id"] == "28698222,9500320"
+    assert [p["pmid"] for p in papers] == ["28698222", "9500320"]
+
+
+def test_search_uses_the_requested_number_of_days(monkeypatch):
+    fake = use(monkeypatch, search=ESEARCH_EMPTY)
+    search_new_papers("fibre", days=30)
+    assert fake.params("esearch.fcgi")[0]["reldate"] == 30
+
+
+def test_search_with_no_matches_returns_nothing_and_skips_the_summary_call(monkeypatch):
+    fake = use(monkeypatch, search=ESEARCH_EMPTY)
+    assert search_new_papers("fibre") == []
+    assert fake.params("esummary.fcgi") == []
+
+
+def test_every_advice_area_has_a_topic():
+    assert set(evidence.TOPICS) == {
+        "protein_intake", "energy_deficit", "energy_surplus", "dietary_fat", "fibre", "hydration",
+        "training_volume", "training_frequency", "training_progression", "youth_training", "youth_dieting",
+        "adherence",
+    }
+
+
+def test_search_warns_when_the_result_cap_is_hit(monkeypatch, caplog):
+    monkeypatch.setattr(evidence, "MAX_RESULTS", 2)
+    use(monkeypatch, search=ESEARCH, summary=esummary(MORTON, RETRACTED))
+    with caplog.at_level("WARNING", logger="evidence"):
+        search_new_papers("protein_intake")
+    assert "result cap" in caplog.text
+
+
+@pytest.mark.parametrize("kwargs", [{"topic": "astrology"}, {"topic": "fibre", "days": 0}])
+def test_search_rejects_bad_arguments_before_calling_ncbi(monkeypatch, kwargs):
+    fake = use(monkeypatch, search=ESEARCH)
+    with pytest.raises(ValueError):
+        search_new_papers(**kwargs)
+    assert fake.calls == []
+
+
+# --- parsing -----------------------------------------------------------------------------------------
+def test_parses_a_summary_into_metadata_and_links_only(monkeypatch):
+    use(monkeypatch, summary=esummary(MORTON))
+    assert fetch_papers(["28698222"]) == [{
+        "pmid": "28698222",
+        "title": MORTON["title"],
+        "journal": "British journal of sports medicine",
+        "year": 2018,
+        "published": "2018-03-01",
+        "publication_types": ["Journal Article", "Meta-Analysis", "Systematic Review"],
+        "doi": "10.1136/bjsports-2017-097608",
+        "url": "https://pubmed.ncbi.nlm.nih.gov/28698222/",
+        "retracted": False,
+        "expression_of_concern": False,
+    }]
+
+
+def test_parses_retraction_and_expression_of_concern_status(monkeypatch):
+    use(monkeypatch, summary=esummary(RETRACTED, CONCERN_RAISED))
+    retracted, concern = fetch_papers([9500320, 41750847])
+    assert (retracted["retracted"], retracted["expression_of_concern"]) == (True, True)
+    assert (concern["retracted"], concern["expression_of_concern"]) == (False, True)
+
+
+def test_a_retraction_reference_alone_marks_the_paper_retracted(monkeypatch):
+    doc = {**RETRACTED, "pubtype": ["Journal Article"]}
+    use(monkeypatch, summary=esummary(doc))
+    assert fetch_papers(["9500320"])[0]["retracted"] is True
+
+
+def test_sparse_summary_still_parses(monkeypatch):
+    use(monkeypatch, summary=esummary({"uid": "5", "title": "Fish &amp; chips ", "source": "J Food"}))
+    assert fetch_papers(["5"]) == [{
+        "pmid": "5", "title": "Fish & chips", "journal": "J Food", "year": None, "published": None,
+        "publication_types": [], "doi": None, "url": "https://pubmed.ncbi.nlm.nih.gov/5/",
+        "retracted": False, "expression_of_concern": False,
+    }]
+
+
+def test_ids_ncbi_does_not_know_are_left_out_with_a_warning(monkeypatch, caplog):
+    use(monkeypatch, summary=esummary(MORTON, UNKNOWN_ID))
+    with caplog.at_level("WARNING", logger="evidence"):
+        papers = fetch_papers(["28698222", "99999999999"])
+    assert [p["pmid"] for p in papers] == ["28698222"]
+    assert "99999999999" in caplog.text
+
+
+def test_fetch_dedupes_ids_and_splits_large_requests(monkeypatch):
+    monkeypatch.setattr(evidence, "SUMMARY_BATCH_SIZE", 2)
+    fake = use(monkeypatch, summary=esummary(MORTON))
+    fetch_papers(["1", 2, "1", " 3 "])
+    assert [p["id"] for p in fake.params("esummary.fcgi")] == ["1,2", "3"]
+
+
+def test_fetch_with_no_ids_makes_no_request(monkeypatch):
+    fake = use(monkeypatch)
+    assert fetch_papers([]) == []
+    assert fake.calls == []
+
+
+def test_fetch_rejects_non_numeric_ids(monkeypatch):
+    fake = use(monkeypatch)
+    with pytest.raises(ValueError):
+        fetch_papers(["123", "12 OR 1=1"])
+    assert fake.calls == []
+
+
+# --- failures ----------------------------------------------------------------------------------------
+@pytest.mark.parametrize("kwargs", [
+    {"status": 503, "search": {}},
+    {"status": 429, "search": {"error": "API rate limit exceeded"}},
+    {"exc": httpx.ConnectTimeout("timeout")},
+    {"text": "<html>Service unavailable</html>"},
+    {"search": ["not", "an", "object"]},
+    {"search": {"error": "API rate limit exceeded"}},
+    {"search": {"esearchresult": {"ERROR": "Invalid db name"}}},
+    {"search": {"esearchresult": None}},
+    {"search": ESEARCH, "summary": {"header": {}}},
+    {"search": ESEARCH, "summary": {"result": {"uids": ["1"]}}},
+    {"search": ESEARCH, "summary": {"result": {"uids": ["1"], "1": {"title": "no uid"}}}},
+    {"search": ESEARCH, "summary": {"result": {"uids": ["1"], "1": {"uid": "1", "references": ["bad"]}}}},
+])
+def test_network_and_malformed_responses_raise_evidence_source_error(monkeypatch, kwargs):
+    use(monkeypatch, **kwargs)
+    with pytest.raises(EvidenceSourceError):
+        search_new_papers("protein_intake")
+
+
+def test_errors_never_carry_the_api_key(monkeypatch, caplog):
+    monkeypatch.setenv("NCBI_API_KEY", "s3cret-key")
+    use(monkeypatch, status=500, search={})
+    with caplog.at_level("WARNING", logger="evidence"), pytest.raises(EvidenceSourceError) as raised:
+        search_new_papers("protein_intake")
+    assert "HTTP 500" in str(raised.value)
+    assert "s3cret-key" not in str(raised.value) + caplog.text
+    assert raised.value.__cause__ is None
+
+
+# --- request etiquette ---------------------------------------------------------------------------------
+def test_sends_default_tool_and_email_and_no_api_key(monkeypatch):
+    fake = use(monkeypatch, summary=esummary(MORTON))
+    fetch_papers(["28698222"])
+    params = fake.calls[0][1]
+    assert params["tool"] == evidence.DEFAULT_TOOL and params["email"] == evidence.DEFAULT_EMAIL
+    assert "api_key" not in params
+
+
+def test_tool_email_and_api_key_come_from_the_environment(monkeypatch):
+    monkeypatch.setenv("NCBI_TOOL", "my-tool")
+    monkeypatch.setenv("NCBI_EMAIL", "dev@example.org")
+    monkeypatch.setenv("NCBI_API_KEY", "abc123")
+    fake = use(monkeypatch, search=ESEARCH, summary=esummary(MORTON))
+    search_new_papers("protein_intake")
+    assert all((p["tool"], p["email"], p["api_key"]) == ("my-tool", "dev@example.org", "abc123") for _, p in fake.calls)
+
+
+@pytest.mark.parametrize("api_key, max_per_second", [(None, 3), ("abc123", 10)])
+def test_requests_are_spaced_to_stay_under_the_ncbi_limit(monkeypatch, clock, api_key, max_per_second):
+    if api_key:
+        monkeypatch.setenv("NCBI_API_KEY", api_key)
+    monkeypatch.setattr(evidence, "SUMMARY_BATCH_SIZE", 1)
+    use(monkeypatch, search=ESEARCH, summary=esummary(MORTON))
+    search_new_papers("protein_intake")  # three requests back to back: esearch, then one esummary per id
+    assert clock.slept == [pytest.approx(1 / max_per_second)] * 2
+
+
+def test_no_wait_when_the_previous_request_was_long_ago(monkeypatch, clock):
+    use(monkeypatch, summary=esummary(MORTON))
+    fetch_papers(["28698222"])
+    clock.now += 5
+    fetch_papers(["28698222"])
+    assert clock.slept == []
+
+
+# --- screening ---------------------------------------------------------------------------------------
+@pytest.mark.parametrize("publication_types, tier", [
+    (["Journal Article", "Practice Guideline"], "guideline"),
+    (["Guideline"], "guideline"),
+    (["Journal Article", "Meta-Analysis"], "meta_analysis"),
+    (["Network Meta-Analysis"], "meta_analysis"),
+    (["Journal Article", "Systematic Review"], "systematic_review"),
+    (["Systematic Review", "Meta-Analysis"], "meta_analysis"),
+    (["Systematic Review", "Meta-Analysis", "Practice Guideline"], "guideline"),
+])
+def test_screen_accepts_the_three_tiers_and_picks_the_strongest(publication_types, tier):
+    assert screen(paper(publication_types=publication_types)) == {"accepted": True, "tier": tier, "reasons": []}
+
+
+@pytest.mark.parametrize("overrides, reason", [
+    ({"retracted": True}, evidence.REASON_RETRACTED),
+    ({"publication_types": ["Meta-Analysis", "Retracted Publication"]}, evidence.REASON_RETRACTED),
+    ({"expression_of_concern": True}, evidence.REASON_CONCERN),
+    ({"publication_types": ["Meta-Analysis", "Retraction of Publication"]}, evidence.REASON_NOTICE),
+    ({"publication_types": ["Meta-Analysis", "Retraction Notice"]}, evidence.REASON_NOTICE),
+    ({"publication_types": ["Meta-Analysis", "Expression of Concern"]}, evidence.REASON_NOTICE),
+    ({"publication_types": ["Meta-Analysis", "Preprint"]}, evidence.REASON_PREPRINT),
+    ({"journal": "medRxiv : the preprint server for health sciences"}, evidence.REASON_PREPRINT),
+    ({"publication_types": ["Journal Article", "Review"]}, evidence.REASON_TYPE),
+    ({"publication_types": ["Randomized Controlled Trial"]}, evidence.REASON_TYPE),
+    ({"publication_types": []}, evidence.REASON_TYPE),
+    ({"title": "Protein restriction in mice: a meta-analysis."}, evidence.REASON_ANIMAL),
+    ({"title": "High-fat diet-induced obesity in RATS."}, evidence.REASON_ANIMAL),
+    ({"title": "Leucine and muscle protein synthesis in vitro: a systematic review."}, evidence.REASON_ANIMAL),
+    ({"title": "Creatine in animal models of sarcopenia."}, evidence.REASON_ANIMAL),
+    ({"publication_types": ["Meta-Analysis", "Clinical Trial, Veterinary"]}, evidence.REASON_ANIMAL),
+    ({"journal": None}, evidence.REASON_NO_JOURNAL),
+    ({"journal": "   "}, evidence.REASON_NO_JOURNAL),
+])
+def test_screen_rejects_with_the_matching_reason(overrides, reason):
+    assert screen(paper(**overrides)) == {"accepted": False, "tier": None, "reasons": [reason]}
+
+
+@pytest.mark.parametrize("title", [
+    "Protein intake in adults: a meta-analysis.",
+    "Hydration strategies for athletes.",  # "rat" inside a word is not an animal
+    "Moderate deficits and micronutrient status.",
+])
+def test_screen_does_not_mistake_ordinary_words_for_animals(title):
+    assert screen(paper(title=title))["accepted"] is True
+
+
+def test_screen_lists_every_failed_rule():
+    result = screen({"title": "A study in mice", "publication_types": ["Preprint"], "retracted": True})
+    assert result["accepted"] is False and result["tier"] is None
+    assert result["reasons"] == [
+        evidence.REASON_RETRACTED, evidence.REASON_PREPRINT, evidence.REASON_TYPE,
+        evidence.REASON_ANIMAL, evidence.REASON_NO_JOURNAL,
+    ]
+
+
+def test_screen_handles_an_empty_record_and_real_parsed_records(monkeypatch):
+    assert screen({})["accepted"] is False
+    use(monkeypatch, summary=esummary(MORTON, RETRACTED, CONCERN_RAISED, PREPRINT))
+    results = [screen(p) for p in fetch_papers(["28698222", "9500320", "41750847", "43162484"])]
+    assert [r["accepted"] for r in results] == [True, False, False, False]
+    assert results[0]["tier"] == "meta_analysis"
+    assert evidence.REASON_RETRACTED in results[1]["reasons"]
+    assert evidence.REASON_CONCERN in results[2]["reasons"]
+    assert evidence.REASON_PREPRINT in results[3]["reasons"]
+
+
+def test_screen_does_not_change_the_paper():
+    original = paper(publication_types=["Preprint"])
+    before = copy.deepcopy(original)
+    screen(original)
+    assert original == before
+
+
+# --- ranking -----------------------------------------------------------------------------------------
+def test_rank_orders_by_tier_then_recency_then_pmid_and_drops_rejected():
+    papers = [
+        paper(pmid="10", publication_types=["Systematic Review"], published="2026-01-01"),
+        paper(pmid="11", publication_types=["Meta-Analysis"], published="2020-01-01"),
+        paper(pmid="12", publication_types=["Meta-Analysis"], published="2025-06-30"),
+        paper(pmid="13", publication_types=["Practice Guideline"], published=None, year=2009),
+        paper(pmid="14", publication_types=["Meta-Analysis"], published="2025-06-30"),
+        paper(pmid="15", publication_types=["Meta-Analysis"], published=None, year=2025),
+        paper(pmid="16", publication_types=["Meta-Analysis"], retracted=True, published="2026-12-01"),
+        paper(pmid="17", publication_types=["Review"], published="2026-12-01"),
+    ]
+    before = copy.deepcopy(papers)
+    ranked = rank(papers)
+    assert [p["pmid"] for p in ranked] == ["13", "14", "12", "15", "11", "10"]
+    assert [p["tier"] for p in ranked] == ["guideline"] + ["meta_analysis"] * 4 + ["systematic_review"]
+    assert rank(reversed(papers)) == ranked
+    assert papers == before and "tier" not in papers[0]
+
+
+def test_rank_of_nothing_is_nothing():
+    assert rank([]) == []
