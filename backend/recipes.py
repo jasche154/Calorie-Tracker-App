@@ -12,6 +12,8 @@ Shapes the callers rely on:
 
 import copy
 import json
+import math
+import re
 from collections.abc import Iterable
 from functools import lru_cache
 from pathlib import Path
@@ -94,6 +96,24 @@ def _check_filters(meal_type: str | None, diet: Iterable[str]) -> None:
         raise ValueError(f"Unknown diet flag(s) {sorted(unknown)}; expected any of {DIET_FLAGS}")
 
 
+def _ids(value: Iterable[str], name: str) -> set[str]:
+    """A set of ids from a list-like argument. A bare string is refused: set("peanut_butter")
+    is a set of letters, which would make an allergy filter silently exclude nothing."""
+    if isinstance(value, str):
+        raise TypeError(f"{name} must be a list of ids, not a single string: {value!r}")
+    return set(value)
+
+
+def _checked_remaining(remaining: dict) -> dict:
+    """Calories and protein left must be real numbers; carbs and fat are optional limits,
+    and one that is absent or None means "no limit" rather than "none left"."""
+    for field in ("calories", "protein"):
+        value = remaining.get(field)
+        if isinstance(value, bool) or not isinstance(value, int | float) or not math.isfinite(value):
+            raise ValueError(f"remaining[{field!r}] must be a finite number, got {value!r}")
+    return {field: value for field, value in remaining.items() if value is not None}
+
+
 def _passes_filters(recipe: dict, meal_type: str | None, diet: Iterable[str], excluded: set[str]) -> bool:
     if meal_type is not None and meal_type not in recipe["meal_types"]:
         return False
@@ -104,7 +124,7 @@ def _passes_filters(recipe: dict, meal_type: str | None, diet: Iterable[str], ex
 
 def _left(remaining: dict, field: str) -> float:
     """What is left of one macro, never negative (being over budget counts as nothing left)."""
-    return max(remaining.get(field) or 0, 0)
+    return max(remaining.get(field, 0), 0)
 
 
 def _score(per_serving: dict, remaining: dict, target_kcal: float) -> float:
@@ -160,13 +180,15 @@ def suggest(
     defaults to the built-in library (pass your own list, each with `per_serving`, to rank other recipes).
     Returns [{"recipe", "per_serving", "score", "reason"}], or [] when nothing fits.
     """
-    diet, styles, liked, disliked = tuple(diet), set(styles), set(liked), set(disliked)
+    diet, styles = tuple(_ids(diet, "diet")), _ids(styles, "styles")
+    liked, disliked = _ids(liked, "liked"), _ids(disliked, "disliked")
+    excluded = _ids(exclude_ingredients, "exclude_ingredients")
     _check_filters(meal_type, diet)
+    remaining = _checked_remaining(remaining)
     kcal_left = remaining["calories"]
     if kcal_left <= 0 or limit <= 0:
         return []
     target_kcal = min(kcal_left, MEAL_KCAL_CAP.get(meal_type, DEFAULT_MEAL_KCAL_CAP))
-    excluded = set(exclude_ingredients)
     results = []
     for recipe in _library() if recipes is None else recipes:
         per_serving = recipe["per_serving"]
@@ -189,6 +211,11 @@ def suggest(
     return sorted(results, key=lambda result: (-result["score"], result["recipe"]["id"]))[:limit]
 
 
+def _starts_a_word(word: str, text: str) -> bool:
+    """True when `word` begins a word of `text`: "pea" finds "peas" and "peanut", not "chickpeas"."""
+    return re.search(rf"\b{re.escape(word)}", text) is not None
+
+
 def search(
     query: str,
     *,
@@ -203,10 +230,13 @@ def search(
     Same meal type, diet and excluded-ingredient filters as `suggest`. An empty query lists everything
     that passes the filters. Name matches come first, then by id.
     """
-    diet = tuple(diet)
+    diet = tuple(_ids(diet, "diet"))
+    excluded = _ids(exclude_ingredients, "exclude_ingredients")
     _check_filters(meal_type, diet)
-    words = query.lower().split()
-    excluded = set(exclude_ingredients)
+    if limit <= 0:
+        return []
+    # Style ids use underscores ("east_asian"); the searchable text uses spaces.
+    words = query.lower().replace("_", " ").split()
     matches = []
     for recipe in _library() if recipes is None else recipes:
         if not _passes_filters(recipe, meal_type, diet, excluded):
@@ -216,7 +246,7 @@ def search(
         # Recipes passed in by a caller may not carry ingredient display names; fall back to the id.
         ingredient_names = [line.get("name", line["ingredient_id"]).lower() for line in recipe["ingredients"]]
         haystack = " ".join([name, *styles, *ingredient_names])
-        if all(word in haystack for word in words):
-            in_name = all(word in name for word in words)
+        if all(_starts_a_word(word, haystack) for word in words):
+            in_name = all(_starts_a_word(word, name) for word in words)
             matches.append((not in_name, recipe["id"], recipe))
     return [copy.deepcopy(recipe) for _, _, recipe in sorted(matches, key=lambda match: match[:2])[:limit]]

@@ -266,6 +266,40 @@ def test_suggest_rejects_unknown_filters():
         suggest(remaining=LEFT, meal_type="brunch")
 
 
+@pytest.mark.parametrize("argument", ["exclude_ingredients", "styles", "liked", "disliked", "diet"])
+def test_a_bare_string_is_refused_instead_of_silently_filtering_nothing(argument):
+    # set("peanut_butter") is a set of letters: an allergy filter that excludes nothing.
+    with pytest.raises(TypeError, match=argument):
+        suggest(remaining=LEFT, **{argument: "peanut_butter"})
+    if argument in ("exclude_ingredients", "diet"):
+        with pytest.raises(TypeError, match=argument):
+            search("rice", **{argument: "peanut_butter"})
+
+
+@pytest.mark.parametrize("remaining", [
+    {"calories": 600},
+    {"calories": 600, "protein": None},
+    {"calories": float("nan"), "protein": 40},
+    {"calories": float("inf"), "protein": 40},
+    {"calories": "600", "protein": 40},
+    {"protein": 40},
+])
+def test_suggest_needs_real_numbers_for_calories_and_protein_left(remaining):
+    with pytest.raises(ValueError, match="finite number"):
+        suggest(remaining=remaining, recipes=[make("any", 400, 30)])
+
+
+def test_a_missing_carb_or_fat_limit_means_no_limit_either_way():
+    pool = [make("fatty", 500, 30, fat=40), make("lean", 500, 30, fat=5)]
+    base = {"calories": 600, "protein": 40}
+
+    absent = suggest(remaining=base, recipes=pool)
+    as_none = suggest(remaining={**base, "carbs": None, "fat": None}, recipes=pool)
+
+    assert [r["score"] for r in absent] == [r["score"] for r in as_none]
+    assert absent[0]["score"] == absent[1]["score"]  # no fat limit, so no penalty for the fatty one
+
+
 def test_suggest_is_deterministic_and_breaks_ties_by_id():
     pool = [make(recipe_id, 500, 30) for recipe_id in ("delta", "alpha", "charlie", "bravo")]
 
@@ -321,6 +355,26 @@ def test_search_matches_name_style_and_ingredient_names_ignoring_case():
     assert "smoked-salmon-bagel" in ids(search("Cream Cheese"))
     assert "korean-beef-rice-bowl" in ids(search("east asian beef"))
     assert search("zzz-not-a-food") == []
+
+
+def test_search_understands_style_ids_and_matches_from_the_start_of_a_word():
+    pool = [
+        make("pb-toast", 400, 15, ingredient_ids=["peanut_butter"]),
+        make("hummus", 300, 10, ingredient_ids=["chickpeas"]),
+        make("pea-soup", 300, 15, ingredient_ids=["peas"], styles=["east_asian"]),
+    ]
+    # A word may be typed part-way ("pea" for peas or peanut), but it must start one:
+    # "pea" inside "chickpeas" is not a match.
+    assert ids(search("pea", recipes=pool)) == ["pea-soup", "pb-toast"]
+    assert ids(search("peas", recipes=pool)) == ["pea-soup"]
+    assert ids(search("chick", recipes=pool)) == ["hummus"]
+    assert ids(search("east_asian", recipes=pool)) == ["pea-soup"]
+    assert ids(search("a.b", recipes=pool)) == []  # the query is text, never a pattern
+
+
+@pytest.mark.parametrize("limit", [0, -1])
+def test_search_with_no_room_for_results_returns_none(limit):
+    assert search("", limit=limit) == []
 
 
 def test_search_lists_name_matches_first_then_by_id():
