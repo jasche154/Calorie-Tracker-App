@@ -22,7 +22,7 @@ export default function Targets({ targets, units }) {
           />
         ))}
       </div>
-      <p className="hint">Tap or click any number to see why it matters.</p>
+      <p className="hint">Tap, click or hover any number (or press Enter) to see why it matters.</p>
     </section>
   )
 }

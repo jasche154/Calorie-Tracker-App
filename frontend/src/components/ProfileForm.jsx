@@ -19,8 +19,10 @@ const PACE_PCT_PER_WEEK = {
 }
 
 function paceLabel(name, pct, weight, units) {
-  if (weight === '') return `${name} (${pct}% of body weight a week)`
-  return `${name} (about ${(Number(weight) * pct / 100).toFixed(1)} ${units === 'imperial' ? 'lb' : 'kg'} a week)`
+  const perWeek = Number(weight) * pct / 100
+  // Under 0.05 the one-decimal figure would read "0.0", so say the percentage instead.
+  if (weight === '' || perWeek < 0.05) return `${name} (${pct}% of body weight a week)`
+  return `${name} (about ${perWeek.toFixed(1)} ${units === 'imperial' ? 'lb' : 'kg'} a week)`
 }
 
 const EMPTY_PROFILE = { sex: 'male', age: '', height_cm: '', weight_kg: '', activity: 'moderate', goal: 'cut', pace: 'moderate' }
@@ -54,9 +56,9 @@ function withMetric(form, editedKey, units) {
     return { ...form, height_cm: form.height === '' ? '' : round(Number(form.height), 1) }
   }
   if (editedKey === 'feet' || editedKey === 'inches') {
-    const isEmpty = form.feet === '' && form.inches === ''
+    // No feet means no height yet: inches alone (or a leftover 0) is not a height.
     const totalIn = Number(form.feet) * 12 + Number(form.inches || 0)
-    return { ...form, height_cm: isEmpty ? '' : round(totalIn * CM_PER_IN, 1) }
+    return { ...form, height_cm: form.feet === '' ? '' : round(totalIn * CM_PER_IN, 1) }
   }
   return form
 }

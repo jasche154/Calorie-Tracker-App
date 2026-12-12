@@ -66,10 +66,11 @@ def test_why_says_when_the_safety_minimum_decided_the_target():
 
 def test_no_floor_note_when_the_rounded_numbers_already_match(monkeypatch):
     import calculator
-    # A pace that lands a fraction under the minimum: shown as 1200 kcal either way.
-    monkeypatch.setitem(calculator.GOAL_PACE_PCT_PER_WEEK["cut"], "slow", 0)
-    monkeypatch.setitem(calculator.MIN_CALORIES, "male", calculate_targets(**BASE, goal="maintain")["tdee"]["value"] + 0.4)
+    # TDEE 2759, slow cut = 0.2 kg/wk = 220 kcal/day, so the pace wants 2539.0 kcal.
+    # A minimum 0.3 kcal above that raises the target, but both still display as 2539.
+    monkeypatch.setitem(calculator.MIN_CALORIES, "male", 1780 * 1.55 - 220 + 0.3)
     t = calculate_targets(**BASE, goal="cut", pace="slow")
+    assert t["calories"]["value"] == 2539
     assert "safety minimum" not in t["calories"]["why"]
     assert "safety minimum" not in t["weekly_change_kg"]["why"]
 
@@ -94,3 +95,12 @@ def test_every_metric_has_a_why_explanation():
 
 def test_scale_nutrients_handles_missing_values():
     assert scale_nutrients({"calories": 200, "fat": None}, 150) == {"calories": 300, "fat": 0}
+
+
+def test_utcnow_is_naive_utc():
+    from datetime import datetime, timedelta, timezone
+
+    from models import utcnow
+
+    assert utcnow().tzinfo is None
+    assert abs(utcnow() - datetime.now(timezone.utc).replace(tzinfo=None)) < timedelta(seconds=5)

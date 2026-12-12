@@ -46,7 +46,7 @@ def test_skips_products_the_app_could_not_store_or_serve(monkeypatch, product):
     assert search_open_food_facts("oats") == []
 
 
-@pytest.mark.parametrize("fiber", [None, "n/a", 150, -1])
+@pytest.mark.parametrize("fiber", [None, "n/a", 150, -1, "nan", "inf"])
 def test_missing_or_nonsense_fiber_becomes_zero_and_keeps_the_product(monkeypatch, fiber):
     payload = {"products": [{"code": "8", "product_name": "Oats", "nutriments": {**OATS, "fiber_100g": fiber}}]}
     monkeypatch.setattr(food_provider.httpx, "get", fake_get(payload))
@@ -62,6 +62,13 @@ def test_limits_match_the_api_schema(monkeypatch, nutriments, kept):
     payload = {"products": [{"code": "9", "product_name": "Oil", "nutriments": {**OATS, **nutriments}}]}
     monkeypatch.setattr(food_provider.httpx, "get", fake_get(payload))
     assert len(search_open_food_facts("oil")) == kept
+
+
+def test_no_warning_when_the_api_simply_has_no_matches(monkeypatch, caplog):
+    monkeypatch.setattr(food_provider.httpx, "get", fake_get({"products": []}))
+    with caplog.at_level("WARNING", logger="food_provider"):
+        assert search_open_food_facts("oats") == []
+    assert "none were usable" not in caplog.text
 
 
 def test_warns_when_every_product_is_unusable(monkeypatch, caplog):
