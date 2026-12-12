@@ -1,5 +1,5 @@
 from datetime import date as Date
-from datetime import timedelta
+from datetime import datetime, timedelta
 from typing import Annotated, Literal
 
 from pydantic import AfterValidator, BaseModel, ConfigDict, Field
@@ -94,3 +94,76 @@ class WeightOut(BaseModel):
     id: int
     date: Date
     weight_kg: float
+
+
+# --- evidence library ---
+
+
+class SourceOut(BaseModel):
+    pmid: str
+    title: str
+    journal: str | None
+    year: int | None
+    tier: str
+    url: str
+
+
+class GuidelineOut(BaseModel):
+    key: str
+    topic: str
+    value: float
+    unit: str
+    safe_min: float
+    safe_max: float
+    summary: str
+    applies_to: Literal["adults", "minors", "all"]
+    # "cited": backed by the listed sources. "convention": a rule of thumb with no single study behind it.
+    evidence: Literal["cited", "convention"]
+    sources: list[SourceOut]
+
+
+class PaperOut(BaseModel):
+    """Metadata and links only; abstract text is never stored or returned."""
+
+    model_config = ConfigDict(from_attributes=True)
+    pmid: str
+    title: str
+    journal: str | None
+    year: int | None
+    published: Date | None
+    publication_types: list[str]
+    doi: str | None
+    url: str
+    tier: str | None
+    topics: list[str]
+
+
+class PaperPage(BaseModel):
+    total: int
+    limit: int
+    offset: int
+    papers: list[PaperOut]
+
+
+class TopicCount(BaseModel):
+    topic: str
+    papers: int
+
+
+class ReasonCount(BaseModel):
+    reason: str
+    papers: int
+
+
+class TurnedAway(BaseModel):
+    total: int
+    reasons: list[ReasonCount]
+
+
+class EvidenceStatus(BaseModel):
+    last_refreshed_at: datetime | None
+    papers: int
+    topics: list[TopicCount]
+    turned_away: TurnedAway
+    screening: str
+    credit: str

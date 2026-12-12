@@ -15,7 +15,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 import evidence
 import guidelines
 
-VERIFIED_PATH = guidelines.GUIDELINES_PATH.with_name("guideline_sources_verified.json")
+VERIFIED_PATH = guidelines.VERIFIED_SOURCES_PATH
 
 
 def find_problems(records: list[dict], papers: dict[str, dict]) -> list[str]:

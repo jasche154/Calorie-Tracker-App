@@ -38,6 +38,38 @@ proxy does not pass it on, every caller looks local, the server logs a warning, 
 one allowance of 100 codes an hour. Run a single worker:
 database upgrades at startup are not safe to run from two processes at once.
 
+## Evidence library
+
+The app keeps a library of screened research papers (metadata and links from PubMed, never abstract
+text) and refreshes it by itself. Nobody has to run anything:
+
+- When the app starts, and then once an hour while it runs, a background thread checks whether the
+  last successful refresh is more than 7 days old. If so it searches every topic over the last 30
+  days, screens and stores what is new, and looks up the papers it accepted earlier to catch any
+  that have since been retracted or flagged.
+- It never runs inside a request and cannot stop the app from starting. Only one refresh runs at a
+  time. Without network access the run is recorded as failed and tried again 6 hours later.
+- "Screened" means checked by rule for type and status (a guideline, meta-analysis or systematic
+  review, in a journal, about people, not retracted). The app does not read or judge findings, and
+  a refresh never changes a number the app gives people. A number can only change through
+  `evidence_store.apply_guideline_update`, which enforces each guideline's safe range and ordering
+  and writes the `guideline_changes` audit table; nothing calls it yet.
+
+| Setting | Purpose |
+|---|---|
+| `EVIDENCE_REFRESH` | `off` (or `0`, `false`, `no`) switches the automatic refresh off. Default: on. The tests switch it off. |
+| `NCBI_TOOL`, `NCBI_EMAIL` | How the app identifies itself to PubMed, as NCBI asks. Set a real contact address for real use. |
+| `NCBI_API_KEY` | Optional; raises PubMed's limit from 3 to 10 requests a second. |
+
+To refresh by hand, or from cron / Task Scheduler instead of the built-in check:
+
+```bash
+venv/Scripts/python scripts/refresh_evidence.py
+```
+
+Every run is a row in `refresh_runs` (per-topic counts and any errors). See `data/README.md` for what
+the library is and is not, and the credit PubMed data needs wherever papers are listed.
+
 ## Database changes
 
 The schema is managed by Alembic and upgraded automatically at startup (`migrate.py`), keeping a

@@ -17,6 +17,7 @@ from collections.abc import Iterable
 from pathlib import Path
 
 GUIDELINES_PATH = Path(__file__).parent / "data" / "guidelines.json"
+VERIFIED_SOURCES_PATH = GUIDELINES_PATH.with_name("guideline_sources_verified.json")
 
 APPLIES_TO = ("adults", "minors", "all")
 EVIDENCE_KINDS = ("cited", "convention")
@@ -56,6 +57,11 @@ def source_tier_matches(tier: str, title: str, publication_types: list[str]) -> 
 def load_guidelines() -> list[dict]:
     """All guideline records, freshly read, so callers cannot change each other's copy."""
     return json.loads(GUIDELINES_PATH.read_text(encoding="utf-8"))
+
+
+def load_verified_sources() -> dict[str, dict]:
+    """What NCBI returned for every cited PMID (journal, DOI, link), keyed by PMID."""
+    return json.loads(VERIFIED_SOURCES_PATH.read_text(encoding="utf-8"))["papers"]
 
 
 def get(key: str) -> dict:

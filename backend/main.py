@@ -1,5 +1,7 @@
 import logging
 import os
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
 
 from fastapi import FastAPI, Request
 from fastapi.encoders import jsonable_encoder
@@ -8,9 +10,11 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 from sqlalchemy.exc import IntegrityError
 
+import evidence_scheduler
 import migrate
 from database import engine
 from routers import auth as auth_routes
+from routers import evidence as evidence_routes
 from routers import foods, logs, profile
 
 logger = logging.getLogger(__name__)
@@ -19,7 +23,16 @@ FRONTEND_ORIGINS = os.getenv("FRONTEND_ORIGINS", "http://localhost:5173,http://1
 
 migrate.upgrade(engine)
 
-app = FastAPI(title="Calorie Tracker API")
+
+@asynccontextmanager
+async def lifespan(_app: FastAPI) -> AsyncIterator[None]:
+    # Returns at once: the weekly evidence refresh runs in its own thread, never in a request.
+    stop_evidence_refresh = evidence_scheduler.start()
+    yield
+    stop_evidence_refresh.set()
+
+
+app = FastAPI(title="Calorie Tracker API", lifespan=lifespan)
 app.add_middleware(
     CORSMiddleware,
     allow_origins=FRONTEND_ORIGINS,
@@ -30,6 +43,7 @@ app.include_router(auth_routes.router)
 app.include_router(profile.router)
 app.include_router(foods.router)
 app.include_router(logs.router)
+app.include_router(evidence_routes.router)
 
 
 @app.get("/api/health")
