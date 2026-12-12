@@ -1,6 +1,7 @@
 import pytest
 from alembic import command
 from alembic.autogenerate import compare_metadata
+from alembic.config import Config
 from alembic.migration import MigrationContext
 from sqlalchemy import create_engine, event, text
 
@@ -16,13 +17,23 @@ def make_engine(tmp_path):
 
 
 def make_legacy_database(engine):
-    """A database as create_all left it before migrations existed, with one profile in it."""
-    Base.metadata.create_all(engine)
+    """A database as create_all left it before migrations existed: the baseline tables,
+    no alembic_version, and some data that points at other rows."""
+    config = Config()
+    config.set_main_option("script_location", str(migrate.MIGRATIONS_DIR))
     with engine.begin() as connection:
-        connection.execute(text(
+        config.attributes["connection"] = connection
+        command.upgrade(config, migrate.BASELINE)
+        for statement in (
+            "DROP TABLE alembic_version",
             "INSERT INTO profile (sex, age, height_cm, weight_kg, activity, goal, pace) "
-            "VALUES ('male', 30, 180, 80, 'moderate', 'cut', 'moderate')"
-        ))
+            "VALUES ('male', 30, 180, 80, 'moderate', 'cut', 'moderate')",
+            "INSERT INTO foods (id, name, source, calories, protein, carbs, fat, fiber) "
+            "VALUES (1, 'Rice', 'custom', 130, 2.7, 28, 0.3, 0.4)",
+            "INSERT INTO food_log (date, food_id, grams) VALUES ('2026-10-01', 1, 200)",
+            "INSERT INTO weights (date, weight_kg) VALUES ('2026-10-01', 80)",
+        ):
+            connection.execute(text(statement))
 
 
 def test_migrations_build_exactly_the_schema_the_models_describe(tmp_path):
@@ -43,6 +54,10 @@ def test_database_from_before_migrations_is_adopted_with_its_data(tmp_path):
     with engine.connect() as connection:
         assert connection.execute(text("SELECT weight_kg FROM profile")).scalar() == 80
         assert connection.execute(text("SELECT version_num FROM alembic_version")).scalar() is not None
+        # Later migrations rebuilt tables that other rows point at; nothing was lost or orphaned.
+        assert connection.execute(text("SELECT grams FROM food_log JOIN foods ON foods.id = food_id")).scalar() == 200
+        assert connection.execute(text("SELECT weight_kg FROM weights")).scalar() == 80
+        assert connection.exec_driver_sql("PRAGMA foreign_key_check").fetchall() == []
 
 
 def test_upgrade_can_run_on_every_start(tmp_path):

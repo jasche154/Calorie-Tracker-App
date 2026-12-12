@@ -1,0 +1,294 @@
+from datetime import date, timedelta
+
+import pytest
+from conftest import ADULT_BIRTH_DATE, PROFILE, USER_EMAIL, sign_in
+from fastapi.testclient import TestClient
+
+import auth
+from main import app
+from models import Food, FoodLog, LoginCode, Profile, User, UserSession, WeightEntry, utcnow
+
+OTHER_EMAIL = "other@example.com"
+RICE = {"name": "Rice", "calories": 130, "protein": 2.7, "carbs": 28, "fat": 0.3}
+
+
+def birth_date_for_age(years: int) -> str:
+    return (date.today() - timedelta(days=years * 365 + 10)).isoformat()
+
+
+def count(session_factory, model) -> int:
+    with session_factory() as db:
+        return db.query(model).count()
+
+
+def request_code(client, mailer, email=USER_EMAIL) -> str:
+    assert client.post("/api/auth/request-code", json={"email": email}).status_code == 202
+    return mailer.codes[email]
+
+
+# --- signing up and in ---
+
+def test_sign_up_sets_a_session_cookie_and_reports_who_you_are(anon_client, mailer):
+    r = sign_in(anon_client, mailer, email="  User@Example.com ")
+    assert r.status_code == 200
+    assert r.json() == {"id": 1, "email": USER_EMAIL, "age": 30, "is_minor": False}
+    cookie = r.headers["set-cookie"].lower()
+    assert "httponly" in cookie and "samesite=lax" in cookie
+    assert anon_client.get("/api/auth/me").json()["email"] == USER_EMAIL
+
+
+def test_returning_user_signs_in_with_only_email_and_code(anon_client, mailer, session_factory):
+    sign_in(anon_client, mailer)
+    anon_client.post("/api/auth/logout")
+    code = request_code(anon_client, mailer)
+    r = anon_client.post("/api/auth/verify", json={"email": USER_EMAIL, "code": code})
+    assert r.status_code == 200
+    assert count(session_factory, User) == 1
+
+
+@pytest.mark.parametrize("path, method", [
+    ("/api/profile", "get"), ("/api/log?date=2026-10-01", "get"), ("/api/weights", "get"),
+    ("/api/progress", "get"), ("/api/foods/search?q=rice", "get"), ("/api/auth/me", "get"),
+    ("/api/account/export", "get"), ("/api/account", "delete"),
+])
+def test_everything_personal_needs_a_session(anon_client, path, method):
+    assert getattr(anon_client, method)(path).status_code == 401
+
+
+def test_codes_and_tokens_are_stored_only_as_hashes(anon_client, mailer, session_factory):
+    code = request_code(anon_client, mailer)
+    with session_factory() as db:
+        assert db.query(LoginCode).one().code_hash != code
+    token = sign_in(anon_client, mailer).cookies[auth.SESSION_COOKIE]
+    with session_factory() as db:
+        assert db.query(UserSession).one().token_hash == auth.hash_token(token) != token
+
+
+# --- codes ---
+
+def test_a_code_works_once(anon_client, mailer):
+    code = request_code(anon_client, mailer)
+    body = {"email": USER_EMAIL, "code": code, "birth_date": ADULT_BIRTH_DATE, "consent": True}
+    assert anon_client.post("/api/auth/verify", json=body).status_code == 200
+    assert anon_client.post("/api/auth/verify", json=body).status_code == 400
+
+
+def test_wrong_codes_are_limited_and_then_even_the_right_one_fails(anon_client, mailer):
+    code = request_code(anon_client, mailer)
+    wrong = "000000" if code != "000000" else "111111"
+    for _ in range(auth.MAX_CODE_ATTEMPTS):
+        r = anon_client.post("/api/auth/verify", json={"email": USER_EMAIL, "code": wrong})
+        assert r.status_code == 400
+    body = {"email": USER_EMAIL, "code": code, "birth_date": ADULT_BIRTH_DATE, "consent": True}
+    assert anon_client.post("/api/auth/verify", json=body).status_code == 400
+
+
+def test_code_expires(anon_client, mailer, monkeypatch):
+    from routers import auth as auth_routes
+
+    code = request_code(anon_client, mailer)
+    later = utcnow() + auth.CODE_TTL + timedelta(seconds=1)
+    monkeypatch.setattr(auth_routes, "utcnow", lambda: later)
+    body = {"email": USER_EMAIL, "code": code, "birth_date": ADULT_BIRTH_DATE, "consent": True}
+    assert anon_client.post("/api/auth/verify", json=body).status_code == 400
+
+
+def test_code_for_one_email_does_not_open_another(anon_client, mailer):
+    code = request_code(anon_client, mailer)
+    other_code = request_code(anon_client, mailer, OTHER_EMAIL)
+    if code != other_code:  # a one-in-a-million coincidence would make this test meaningless, not wrong
+        assert anon_client.post("/api/auth/verify", json={"email": OTHER_EMAIL, "code": code}).status_code == 400
+
+
+def test_requests_are_rate_limited_per_email(anon_client, mailer):
+    for _ in range(auth.MAX_CODES_PER_EMAIL):
+        assert anon_client.post("/api/auth/request-code", json={"email": USER_EMAIL}).status_code == 202
+    assert anon_client.post("/api/auth/request-code", json={"email": USER_EMAIL}).status_code == 429
+    # Another address is not affected by this one's limit.
+    assert anon_client.post("/api/auth/request-code", json={"email": OTHER_EMAIL}).status_code == 202
+
+
+def test_requests_are_rate_limited_per_address(anon_client, mailer, monkeypatch):
+    monkeypatch.setattr(auth, "MAX_CODES_PER_IP", 2)
+    for i in range(2):
+        assert anon_client.post("/api/auth/request-code", json={"email": f"a{i}@example.com"}).status_code == 202
+    assert anon_client.post("/api/auth/request-code", json={"email": "a9@example.com"}).status_code == 429
+
+
+def test_same_answer_whether_or_not_the_account_exists(anon_client, mailer):
+    sign_in(anon_client, mailer)
+    known = anon_client.post("/api/auth/request-code", json={"email": USER_EMAIL})
+    unknown = anon_client.post("/api/auth/request-code", json={"email": OTHER_EMAIL})
+    assert (known.status_code, known.json()) == (unknown.status_code, unknown.json())
+
+
+def test_mail_outage_is_reported(anon_client, mailer):
+    mailer.fail = True
+    assert anon_client.post("/api/auth/request-code", json={"email": USER_EMAIL}).status_code == 502
+
+
+@pytest.mark.parametrize("email", ["", "no-at-sign", "a@b", "two words@example.com"])
+def test_bad_email_is_rejected(anon_client, email):
+    assert anon_client.post("/api/auth/request-code", json={"email": email}).status_code == 422
+
+
+# --- who may have an account ---
+
+def test_unknown_email_without_a_birth_date_is_sent_to_sign_up_and_the_code_still_works(anon_client, mailer, session_factory):
+    code = request_code(anon_client, mailer)
+    assert anon_client.post("/api/auth/verify", json={"email": USER_EMAIL, "code": code}).status_code == 409
+    assert count(session_factory, User) == 0
+    body = {"email": USER_EMAIL, "code": code, "birth_date": ADULT_BIRTH_DATE, "consent": True}
+    assert anon_client.post("/api/auth/verify", json=body).status_code == 200
+
+
+def test_under_13_is_refused_and_nothing_is_kept(anon_client, mailer, session_factory):
+    r = sign_in(anon_client, mailer, birth_date=birth_date_for_age(12))
+    assert r.status_code == 403
+    assert "set-cookie" not in r.headers
+    assert count(session_factory, User) == 0
+    assert count(session_factory, LoginCode) == 0
+
+
+def test_thirteen_is_old_enough(anon_client, mailer):
+    r = sign_in(anon_client, mailer, birth_date=birth_date_for_age(13))
+    assert r.json()["age"] == 13 and r.json()["is_minor"] is True
+
+
+def test_no_account_without_health_data_consent(anon_client, mailer, session_factory):
+    assert sign_in(anon_client, mailer, consent=False).status_code == 422
+    assert count(session_factory, User) == 0
+
+
+def test_age_comes_from_the_birth_date_not_from_the_form(anon_client, mailer):
+    sign_in(anon_client, mailer, birth_date=birth_date_for_age(16))
+    saved = anon_client.put("/api/profile", json={**PROFILE, "age": 40}).json()
+    assert saved["profile"]["age"] == 16
+    # Under-18 rule from the calculator: a requested cut becomes maintenance.
+    assert saved["targets"]["calories"]["value"] == saved["targets"]["tdee"]["value"]
+    preview = anon_client.post("/api/targets/calculate", json={**PROFILE, "age": 40}).json()
+    assert preview["calories"]["value"] == preview["tdee"]["value"]
+
+
+@pytest.mark.parametrize("birth, today, expected", [
+    (date(2000, 6, 15), date(2026, 6, 14), 25),
+    (date(2000, 6, 15), date(2026, 6, 15), 26),
+    (date(2004, 2, 29), date(2026, 2, 28), 21),
+    (date(2004, 2, 29), date(2026, 3, 1), 22),
+])
+def test_age_on(birth, today, expected):
+    assert auth.age_on(birth, today) == expected
+
+
+# --- sessions ---
+
+def test_logout_ends_the_session_even_if_the_cookie_is_replayed(anon_client, mailer):
+    token = sign_in(anon_client, mailer).cookies[auth.SESSION_COOKIE]
+    assert anon_client.post("/api/auth/logout").status_code == 204
+    anon_client.cookies.set(auth.SESSION_COOKIE, token)
+    assert anon_client.get("/api/auth/me").status_code == 401
+
+
+def test_session_expires(client, monkeypatch):
+    later = utcnow() + auth.SESSION_TTL + timedelta(seconds=1)
+    monkeypatch.setattr(auth, "utcnow", lambda: later)
+    assert client.get("/api/auth/me").status_code == 401
+
+
+def test_made_up_cookie_is_not_a_session(anon_client):
+    anon_client.cookies.set(auth.SESSION_COOKIE, "guess")
+    assert anon_client.get("/api/auth/me").status_code == 401
+
+
+# --- one person never sees another's data ---
+
+@pytest.fixture
+def other_client(client, mailer):
+    """A second signed-in browser on the same database as `client`."""
+    with TestClient(app) as second:
+        assert sign_in(second, mailer, email=OTHER_EMAIL).status_code == 200
+        yield second
+
+
+def test_data_is_private_to_its_owner(client, other_client):
+    client.put("/api/profile", json=PROFILE)
+    food = client.post("/api/foods", json=RICE).json()
+    entry = client.post("/api/log", json={"date": "2026-10-01", "food_id": food["id"], "grams": 200}).json()
+    weight = client.post("/api/weights", json={"date": "2026-10-01", "weight_kg": 79}).json()
+
+    assert other_client.get("/api/profile").status_code == 404
+    assert other_client.get("/api/log", params={"date": "2026-10-01"}).json()["entries"] == []
+    assert other_client.get("/api/weights").json() == []
+    progress = other_client.get("/api/progress", params={"days": 7, "end": "2026-10-01"}).json()
+    assert progress["targets"] is None
+    assert all(day["calories"] is None and day["weight"] is None for day in progress["days"])
+    names = [f["name"] for f in other_client.get("/api/foods/search", params={"q": "rice"}).json()["results"]]
+    assert "Rice" not in names
+    assert other_client.get("/api/account/export").json()["custom_foods"] == []
+
+    # Nor change it.
+    assert other_client.delete(f"/api/log/{entry['id']}").status_code == 404
+    assert other_client.delete(f"/api/weights/{weight['id']}").status_code == 404
+    assert other_client.post("/api/log", json={"date": "2026-10-01", "food_id": food["id"], "grams": 1}).status_code == 404
+    assert len(client.get("/api/log", params={"date": "2026-10-01"}).json()["entries"]) == 1
+
+
+def test_each_person_has_their_own_profile_and_weigh_in_per_day(client, other_client):
+    client.put("/api/profile", json=PROFILE)
+    other_client.put("/api/profile", json={**PROFILE, "weight_kg": 60})
+    assert client.post("/api/weights", json={"date": "2026-10-01", "weight_kg": 81}).status_code == 201
+    assert other_client.post("/api/weights", json={"date": "2026-10-01", "weight_kg": 61}).status_code == 201
+    assert client.get("/api/profile").json()["profile"]["weight_kg"] == 81
+    assert other_client.get("/api/profile").json()["profile"]["weight_kg"] == 61
+
+
+def test_offline_search_does_not_leak_other_peoples_foods(client, other_client, provider):
+    client.post("/api/foods", json=RICE)
+    provider.fail = True
+    assert other_client.get("/api/foods/search", params={"q": "rice"}).status_code == 502
+    assert client.get("/api/foods/search", params={"q": "rice"}).json()["source"] == "local"
+
+
+# --- export, delete, and data from before accounts ---
+
+def test_export_has_everything_and_delete_removes_it(client, other_client, session_factory):
+    client.put("/api/profile", json=PROFILE)
+    food = client.post("/api/foods", json=RICE).json()
+    client.post("/api/log", json={"date": "2026-10-01", "food_id": food["id"], "grams": 200})
+    client.post("/api/weights", json={"date": "2026-10-01", "weight_kg": 79})
+    other_client.put("/api/profile", json=PROFILE)
+
+    export = client.get("/api/account/export").json()
+    assert export["account"]["email"] == USER_EMAIL
+    assert export["profile"]["weight_kg"] == 79
+    assert [w["weight_kg"] for w in export["weights"]] == [79]
+    assert export["food_log"][0]["food"]["name"] == "Rice"
+    assert [f["name"] for f in export["custom_foods"]] == ["Rice"]
+
+    assert client.delete("/api/account").status_code == 204
+    assert client.get("/api/auth/me").status_code == 401
+    with session_factory() as db:
+        assert [u.email for u in db.query(User)] == [OTHER_EMAIL]
+        assert db.query(Profile).count() == 1  # the other person's
+        for model in (FoodLog, WeightEntry, Food):
+            assert db.query(model).count() == 0
+        assert db.query(UserSession).count() == 1
+
+
+def test_first_account_adopts_data_from_before_accounts_and_the_second_does_not(anon_client, mailer, session_factory):
+    with session_factory() as db:
+        db.add(Profile(**PROFILE))
+        db.add(Food(id=1, name="Old custom", source="custom", calories=100, protein=1, carbs=1, fat=1))
+        db.add(FoodLog(date=date(2026, 10, 1), food_id=1, grams=100))
+        db.add(WeightEntry(date=date(2026, 10, 1), weight_kg=80))
+        db.commit()
+
+    sign_in(anon_client, mailer)
+    assert anon_client.get("/api/profile").json()["profile"]["weight_kg"] == 80
+    assert len(anon_client.get("/api/log", params={"date": "2026-10-01"}).json()["entries"]) == 1
+    assert len(anon_client.get("/api/weights").json()) == 1
+
+    with TestClient(app) as second:
+        sign_in(second, mailer, email=OTHER_EMAIL)
+        assert second.get("/api/profile").status_code == 404
+        assert second.get("/api/weights").json() == []
