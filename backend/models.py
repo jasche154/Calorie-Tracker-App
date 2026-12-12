@@ -218,6 +218,23 @@ class RecipeSettings(Base):
     styles: Mapped[list] = mapped_column(JSON, default=list)
 
 
+class AiSettings(Base):
+    """A person's choice about the AI features, and how many questions they asked today.
+
+    The row outlives opting out (consented_at goes back to None) so that opting out and in again
+    does not reset the day's count. No question or answer is ever stored.
+    """
+
+    __tablename__ = "ai_settings"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id"), unique=True)
+    # When the person agreed to what they enter being sent to Anthropic; None = not opted in.
+    consented_at: Mapped[datetime | None] = mapped_column(DateTime)
+    usage_date: Mapped[date | None] = mapped_column(Date)
+    usage_count: Mapped[int] = mapped_column(Integer, default=0)
+
+
 # --- evidence library: shared by everyone, nothing here belongs to a user -------------------------
 
 

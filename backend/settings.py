@@ -9,3 +9,9 @@ DEV_MODE = os.getenv("DEV_MODE", "0") == "1"
 
 # Outside DEV_MODE, the one address allowed to adopt data logged before accounts existed.
 ADOPT_EXISTING_DATA_FOR = os.getenv("ADOPT_EXISTING_DATA_FOR", "").strip().lower()
+
+# The AI features (see backend/README.md) exist only when the operator sets both of these.
+# Switching them on sends what the README lists to Anthropic, and the bill is the operator's.
+AI_FEATURES = os.getenv("AI_FEATURES", "").strip().lower() == "on"
+ANTHROPIC_API_KEY = os.getenv("ANTHROPIC_API_KEY", "").strip()
+AI_MODEL = os.getenv("AI_MODEL", "").strip() or "claude-fable-5-2"

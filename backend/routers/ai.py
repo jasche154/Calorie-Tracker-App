@@ -1,0 +1,114 @@
+"""The AI section: off unless the operator switched it on, and then only for adults who opted in.
+
+See ai_access.py for who may use it, ai_coach.py for what is sent and ai_provider.py for the call.
+Questions and answers are not stored: every question stands alone.
+"""
+
+import logging
+from datetime import date as Date
+from typing import Annotated, Literal
+
+from fastapi import APIRouter, Depends, HTTPException
+from pydantic import BaseModel, StringConstraints
+from sqlalchemy.orm import Session
+
+import ai_access
+import ai_coach
+import auth
+import evidence_store
+import settings
+import training_plans
+from ai_provider import AIProviderError, get_ai_provider
+from database import get_db
+from models import User
+from routers.checkin import checkin_for
+from routers.profile import get_profile, targets_for
+from schemas import LogDate
+
+router = APIRouter(prefix="/api/ai", tags=["ai"])
+logger = logging.getLogger(__name__)
+
+MIN_QUESTION_CHARS = 3
+MAX_QUESTION_CHARS = 500
+# About twice the 120 words the coach is asked for; anything longer did not follow its rules.
+MAX_ANSWER_CHARS = 1500
+NOTICE = "AI-generated, general information, not medical advice"
+COACH_UNAVAILABLE = "The coach could not answer just now. Nothing was lost; try again in a little while."
+LIMIT_REACHED = (
+    f"You have asked {ai_access.MAX_QUESTIONS_PER_DAY} questions today, which is the daily limit. "
+    "You can ask again tomorrow."
+)
+
+
+def warn_if_half_switched_on() -> None:
+    if settings.AI_FEATURES and not settings.ANTHROPIC_API_KEY:
+        logger.warning("AI_FEATURES is on but ANTHROPIC_API_KEY is not set, so the AI features stay off.")
+
+
+warn_if_half_switched_on()
+
+
+class ConsentIn(BaseModel):
+    # Opting in is an explicit yes to the disclosure, never a default or an empty request.
+    accept: Literal[True]
+
+
+class QuestionIn(BaseModel):
+    question: Annotated[
+        str, StringConstraints(strip_whitespace=True, min_length=MIN_QUESTION_CHARS, max_length=MAX_QUESTION_CHARS)
+    ]
+    today: LogDate | None = None
+
+
+@router.get("/status")
+def read_status(user: User = Depends(auth.current_user), db: Session = Depends(get_db)) -> dict:
+    """Whether the AI features exist for this person and whether they opted in. Always answers,
+    so the app can tell without an error; every other AI route is a 404 when they do not exist."""
+    return ai_access.status_of(db, user)
+
+
+@router.put("/consent")
+def opt_in(
+    body: ConsentIn, user: User = Depends(ai_access.require_available), db: Session = Depends(get_db)
+) -> dict:
+    ai_access.opt_in(db, user)
+    db.commit()
+    return ai_access.status_of(db, user)
+
+
+@router.delete("/consent")
+def opt_out(user: User = Depends(auth.current_user), db: Session = Depends(get_db)) -> dict:
+    """Always possible, also after the operator switched the features off."""
+    ai_access.opt_out(db, user)
+    db.commit()
+    return ai_access.status_of(db, user)
+
+
+@router.post("/coach")
+def ask_coach(
+    body: QuestionIn,
+    user: User = Depends(ai_access.require_opted_in),
+    db: Session = Depends(get_db),
+    provider=Depends(get_ai_provider),
+) -> dict:
+    profile = get_profile(db, user)
+    if profile is None:
+        raise HTTPException(status_code=404, detail="No profile yet")
+    system = ai_coach.system_prompt(
+        profile={"sex": profile.sex, "goal": profile.goal, "pace": profile.pace},
+        targets=targets_for(profile, user),
+        checkin=checkin_for(db, user, profile, body.today or Date.today()),
+        prefs=training_plans.prefs_of(db, user),
+        guidelines=evidence_store.current_guidelines(db),
+    )
+    # Counted before the call, and whether or not it succeeds: every call costs the operator money.
+    if not ai_access.take_question(db, user, Date.today()):
+        raise HTTPException(status_code=429, detail=LIMIT_REACHED)
+    try:
+        answer = provider(system, body.question).strip()
+    except AIProviderError:
+        raise HTTPException(status_code=502, detail=COACH_UNAVAILABLE) from None
+    if not answer or len(answer) > MAX_ANSWER_CHARS:
+        logger.warning("Coach answer discarded: %s", "empty" if not answer else "too long")
+        raise HTTPException(status_code=502, detail=COACH_UNAVAILABLE)
+    return {"answer": answer, "notice": NOTICE}

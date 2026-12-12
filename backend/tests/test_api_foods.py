@@ -154,8 +154,10 @@ def test_search_rejects_too_short_query(client):
     assert client.get("/api/foods/search", params={"q": "a"}).status_code == 422
 
 
-def test_image_recognition_is_stubbed(client):
-    assert client.post("/api/foods/recognize").status_code == 501
+def test_image_recognition_does_not_exist_while_ai_is_off(client):
+    # The switched-on states are covered in test_api_ai.py.
+    r = client.post("/api/foods/recognize")
+    assert (r.status_code, r.json()["detail"]) == (404, "Not available")
 
 
 def test_create_custom_food(client):
