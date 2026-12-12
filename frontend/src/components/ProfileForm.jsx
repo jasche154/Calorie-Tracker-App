@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { api, CM_PER_IN, HEIGHT_LIMITS_CM, toDisplayWeight, toKg, weightLimits } from '../api'
+import { api, CM_PER_IN, HEIGHT_LIMITS_CM, toDisplayWeight, toStoredKg, weightLimits } from '../api'
 import Targets from './Targets'
 
 const ACTIVITY = [
@@ -35,7 +35,7 @@ function toForm(profile, units) {
 
 function withMetric(form, editedKey, units) {
   if (editedKey === 'weight') {
-    return { ...form, weight_kg: form.weight === '' ? '' : round(toKg(Number(form.weight), units), 2) }
+    return { ...form, weight_kg: form.weight === '' ? '' : toStoredKg(Number(form.weight), units) }
   }
   if (editedKey === 'height') {
     return { ...form, height_cm: form.height === '' ? '' : round(Number(form.height), 1) }

@@ -6,8 +6,8 @@ const FIELD_LABELS = {
 
 function describeValidationError({ loc, msg }) {
   const field = loc?.at(-1)
-  const text = msg.replace(/^Value error, /, '').replace(/^Input should be/, 'should be')
-  return `${FIELD_LABELS[field] ?? field}: ${text}`
+  const text = String(msg ?? '').replace(/^Value error, /, '').replace(/^Input should be/, 'should be')
+  return `${FIELD_LABELS[field] ?? field ?? 'Request'}: ${text}`
 }
 
 async function request(path, options = {}) {
@@ -62,11 +62,18 @@ export const toKg = (value, units) => (units === 'imperial' ? value / LB_PER_KG 
 export const HEIGHT_LIMITS_CM = { min: 100, max: 250 }
 const WEIGHT_LIMITS_KG = { min: 30, max: 350 }
 
-/** Weight limits in display units, rounded inward to 0.1 so both ends are accepted by the API. */
-export function weightLimits(units) {
-  const factor = units === 'imperial' ? LB_PER_KG : 1
-  return {
-    min: Math.ceil(WEIGHT_LIMITS_KG.min * factor * 10) / 10,
-    max: Math.floor(WEIGHT_LIMITS_KG.max * factor * 10) / 10,
-  }
+/** Weight limits as the forms display them, so a stored weight at either limit is never "out of range". */
+export const weightLimits = (units) => ({
+  min: toDisplayWeight(WEIGHT_LIMITS_KG.min, units),
+  max: toDisplayWeight(WEIGHT_LIMITS_KG.max, units),
+})
+
+/**
+ * A typed weight as the kg value to store (0.01 kg). The displayed limits are rounded to 0.1,
+ * so the lowest allowed entry (66.1 lb) is 29.98 kg: values are held inside the API's range.
+ * The inputs' min/max reject anything further out before this runs.
+ */
+export function toStoredKg(value, units) {
+  const kg = Math.round(toKg(value, units) * 100) / 100
+  return Math.min(Math.max(kg, WEIGHT_LIMITS_KG.min), WEIGHT_LIMITS_KG.max)
 }

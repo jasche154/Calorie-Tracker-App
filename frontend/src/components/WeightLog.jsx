@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { api, toKg, today, weightLimits } from '../api'
+import { api, today, toStoredKg, weightLimits } from '../api'
 
 export default function WeightLog({ units, onLogged }) {
   // null = untouched: the field follows today, so a tab left open rolls over to the new day.
@@ -13,7 +13,7 @@ export default function WeightLog({ units, onLogged }) {
     e.preventDefault()
     setError('')
     try {
-      const saved = await api.addWeight({ date: pickedDate || today(), weight_kg: Math.round(toKg(Number(weight), units) * 100) / 100 })
+      const saved = await api.addWeight({ date: pickedDate || today(), weight_kg: toStoredKg(Number(weight), units) })
       setWeight('')
       setPickedDate(null)
       onLogged(saved)
