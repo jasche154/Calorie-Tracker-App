@@ -1,12 +1,12 @@
 import re
-from datetime import datetime, timedelta
+from datetime import timedelta
 
 from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlalchemy.orm import Session
 
 from database import get_db
 from food_provider import FoodProviderError, get_food_provider
-from models import Food, SearchCache
+from models import Food, SearchCache, utcnow
 from schemas import FoodIn, FoodOut, SearchResult
 
 router = APIRouter(prefix="/api/foods", tags=["foods"])
@@ -58,7 +58,7 @@ def search_foods(
     cached = db.query(SearchCache).filter_by(query=query).first()
     # Rows without foods predate the "never cache an empty answer" rule; treat them as a miss.
     known = cached.foods if cached else []
-    if known and datetime.utcnow() - cached.created_at < CACHE_TTL:
+    if known and utcnow() - cached.created_at < CACHE_TTL:
         return search_result(db, query, "cache", known)
 
     try:
@@ -75,7 +75,7 @@ def search_foods(
         )
         if local:
             return search_result(db, query, "local", local)
-        raise HTTPException(status_code=502, detail="Food database is unavailable, try again shortly")
+        raise HTTPException(status_code=502, detail="Food database is unavailable, try again shortly") from None
 
     foods = [upsert_food(db, item) for item in found]
     if not foods:
@@ -83,7 +83,7 @@ def search_foods(
         # one bad response would otherwise hide the term for good.
         return search_result(db, query, "cache" if known else "api", known)
     if cached:
-        cached.foods, cached.created_at = foods, datetime.utcnow()
+        cached.foods, cached.created_at = foods, utcnow()
     else:
         db.add(SearchCache(query=query, foods=foods))
     db.commit()

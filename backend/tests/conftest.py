@@ -10,9 +10,9 @@ from sqlalchemy.pool import StaticPool
 sys.path.insert(0, os.path.dirname(os.path.dirname(__file__)))
 os.environ.setdefault("DATABASE_URL", "sqlite://")
 
-from database import Base, get_db  # noqa: E402
-from food_provider import FoodProviderError, get_food_provider  # noqa: E402
-from main import app  # noqa: E402
+from database import Base, get_db
+from food_provider import FoodProviderError, get_food_provider
+from main import app
 
 FAKE_FOODS = [
     {"external_id": "off:1", "name": "Greek Yogurt", "brand": "Fage", "calories": 97,

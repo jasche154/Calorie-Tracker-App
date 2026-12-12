@@ -1,7 +1,9 @@
-from datetime import datetime, timedelta
+from datetime import timedelta
 
 import pytest
 from conftest import FAKE_FOODS
+
+from models import utcnow
 from routers import foods
 
 
@@ -53,12 +55,7 @@ def test_empty_refresh_keeps_the_expired_results(client, provider, monkeypatch):
 def test_cache_expires_after_thirty_days(client, provider, monkeypatch, age_days, expected_source, expected_calls):
     client.get("/api/foods/search", params={"q": "yogurt"})
 
-    class Later(datetime):
-        @classmethod
-        def utcnow(cls):
-            return datetime.utcnow() + timedelta(days=age_days)
-
-    monkeypatch.setattr(foods, "datetime", Later)
+    monkeypatch.setattr(foods, "utcnow", lambda: utcnow() + timedelta(days=age_days))
     assert client.get("/api/foods/search", params={"q": "yogurt"}).json()["source"] == expected_source
     assert len(provider.calls) == expected_calls
 
@@ -102,7 +99,7 @@ def test_custom_foods_come_first_in_every_search(client, provider):
 
     from_api = client.get("/api/foods/search", params={"q": "lasagna"}).json()
     assert from_api["source"] == "api"
-    assert [f["id"] for f in from_api["results"]][0] == custom["id"]
+    assert from_api["results"][0]["id"] == custom["id"]
     assert len(from_api["results"]) == 3  # the custom match plus the two provider foods, not "Rice bowl"
 
     from_cache = client.get("/api/foods/search", params={"q": "LASAGNA"}).json()

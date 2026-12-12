@@ -1,6 +1,7 @@
-import food_provider
 import httpx
 import pytest
+
+import food_provider
 from food_provider import FoodProviderError, search_open_food_facts
 
 

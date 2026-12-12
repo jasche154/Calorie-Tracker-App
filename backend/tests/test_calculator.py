@@ -2,7 +2,7 @@ import pytest
 
 from calculator import bmr_mifflin, calculate_targets, scale_nutrients
 
-BASE = dict(sex="male", age=30, height_cm=180, weight_kg=80, activity="moderate")
+BASE = {"sex": "male", "age": 30, "height_cm": 180, "weight_kg": 80, "activity": "moderate"}
 
 
 def test_bmr_mifflin_male_and_female():
@@ -36,7 +36,7 @@ def test_protein_higher_on_cut():
     assert bulk["protein"]["value"] == 144  # 1.8 g/kg
 
 
-SMALL = dict(sex="female", age=60, height_cm=150, weight_kg=45, goal="cut", pace="aggressive")
+SMALL = {"sex": "female", "age": 60, "height_cm": 150, "weight_kg": 45, "goal": "cut", "pace": "aggressive"}
 
 
 def test_calorie_floor_applies_and_weekly_change_reflects_it():
