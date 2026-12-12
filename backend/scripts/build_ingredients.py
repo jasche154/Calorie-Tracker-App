@@ -37,6 +37,11 @@ def per_100g(food: dict) -> dict:
 
 def build_ingredients(selection: list[dict], foods_by_id: dict[int, dict]) -> list[dict]:
     """Join the hand-picked selection with the dataset. Fails on any fdc_id the dataset lacks."""
+    ids = [choice["id"] for choice in selection]
+    duplicates = sorted({i for i in ids if ids.count(i) > 1})
+    if duplicates:
+        # recipes.py keys ingredients by id, so a repeat would silently replace the earlier one.
+        raise ValueError(f"Duplicate ingredient ids in the selection: {duplicates}")
     ingredients = []
     for choice in selection:
         food = foods_by_id.get(choice["fdc_id"])

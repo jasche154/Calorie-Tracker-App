@@ -107,11 +107,12 @@ def _ids(value: Iterable[str], name: str) -> set[str]:
 def _checked_remaining(remaining: dict) -> dict:
     """Calories and protein left must be real numbers; carbs and fat are optional limits,
     and one that is absent or None means "no limit" rather than "none left"."""
-    for field in ("calories", "protein"):
-        value = remaining.get(field)
+    limits = {field: value for field, value in remaining.items() if value is not None}
+    for field in ("calories", "protein", *(f for f in ("carbs", "fat") if f in limits)):
+        value = limits.get(field)
         if isinstance(value, bool) or not isinstance(value, int | float) or not math.isfinite(value):
             raise ValueError(f"remaining[{field!r}] must be a finite number, got {value!r}")
-    return {field: value for field, value in remaining.items() if value is not None}
+    return limits
 
 
 def _passes_filters(recipe: dict, meal_type: str | None, diet: Iterable[str], excluded: set[str]) -> bool:
@@ -213,7 +214,7 @@ def suggest(
 
 def _starts_a_word(word: str, text: str) -> bool:
     """True when `word` begins a word of `text`: "pea" finds "peas" and "peanut", not "chickpeas"."""
-    return re.search(rf"\b{re.escape(word)}", text) is not None
+    return re.search(rf"(?<!\w){re.escape(word)}", text) is not None
 
 
 def search(
@@ -244,7 +245,9 @@ def search(
         name = recipe["name"].lower()
         styles = [style.lower().replace("_", " ") for style in recipe["styles"]]
         # Recipes passed in by a caller may not carry ingredient display names; fall back to the id.
-        ingredient_names = [line.get("name", line["ingredient_id"]).lower() for line in recipe["ingredients"]]
+        ingredient_names = [
+            line.get("name", line["ingredient_id"].replace("_", " ")).lower() for line in recipe["ingredients"]
+        ]
         haystack = " ".join([name, *styles, *ingredient_names])
         if all(_starts_a_word(word, haystack) for word in words):
             in_name = all(_starts_a_word(word, name) for word in words)

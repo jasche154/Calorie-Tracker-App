@@ -283,6 +283,10 @@ def test_a_bare_string_is_refused_instead_of_silently_filtering_nothing(argument
     {"calories": float("inf"), "protein": 40},
     {"calories": "600", "protein": 40},
     {"protein": 40},
+    # Carbs and fat are optional, but when given they must be numbers too:
+    {"calories": 600, "protein": 40, "carbs": ""},
+    {"calories": 600, "protein": 40, "fat": "30"},
+    {"calories": 600, "protein": 40, "carbs": float("nan")},
 ])
 def test_suggest_needs_real_numbers_for_calories_and_protein_left(remaining):
     with pytest.raises(ValueError, match="finite number"):
@@ -372,6 +376,19 @@ def test_search_understands_style_ids_and_matches_from_the_start_of_a_word():
     assert ids(search("a.b", recipes=pool)) == []  # the query is text, never a pattern
 
 
+def test_search_finds_ingredients_by_id_words_when_a_recipe_has_no_display_names():
+    bare = make("pb-toast", 400, 15)
+    bare["ingredients"] = [{"ingredient_id": "peanut_butter", "grams": 30}]
+    assert ids(search("butter", recipes=[bare])) == ["pb-toast"]
+    assert ids(search("peanut_butter", recipes=[bare])) == ["pb-toast"]
+
+
+def test_search_matches_words_that_start_with_punctuation():
+    pool = [make("mac", 500, 20, name="Mac & cheese"), make("chicken", 400, 40, name="Chicken (grilled)")]
+    assert ids(search("&", recipes=pool)) == ["mac"]
+    assert ids(search("(grilled)", recipes=pool)) == ["chicken"]
+
+
 @pytest.mark.parametrize("limit", [0, -1])
 def test_search_with_no_room_for_results_returns_none(limit):
     assert search("", limit=limit) == []
@@ -426,6 +443,12 @@ def test_build_script_copies_usda_values_and_treats_blank_fibre_as_zero():
     assert build_ingredients([choice], {1: food}) == [
         {**choice, "usda_description": "Test food", **per_100g(food)},
     ]
+
+
+def test_build_script_refuses_duplicate_ingredient_ids():
+    twice = [{"id": "rice", "name": "Rice", "fdc_id": 1, "contains": []}] * 2
+    with pytest.raises(ValueError, match="Duplicate ingredient ids"):
+        build_ingredients(twice, {})
 
 
 def test_build_script_fails_loudly_on_missing_data():
