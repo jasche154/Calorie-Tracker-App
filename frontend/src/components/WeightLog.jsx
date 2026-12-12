@@ -2,7 +2,9 @@ import { useState } from 'react'
 import { api, toKg, today } from '../api'
 
 export default function WeightLog({ units, onLogged }) {
-  const [date, setDate] = useState(today())
+  // null = untouched: the field follows today, so a tab left open rolls over to the new day.
+  // Once touched it holds the raw input value ('' while a segment is being retyped).
+  const [pickedDate, setPickedDate] = useState(null)
   const [weight, setWeight] = useState('')
   const [error, setError] = useState('')
   const unit = units === 'imperial' ? 'lb' : 'kg'
@@ -11,8 +13,9 @@ export default function WeightLog({ units, onLogged }) {
     e.preventDefault()
     setError('')
     try {
-      const saved = await api.addWeight({ date, weight_kg: Math.round(toKg(Number(weight), units) * 100) / 100 })
+      const saved = await api.addWeight({ date: pickedDate || today(), weight_kg: Math.round(toKg(Number(weight), units) * 100) / 100 })
       setWeight('')
+      setPickedDate(null)
       onLogged(saved)
     } catch (err) {
       setError(err.message)
@@ -23,7 +26,7 @@ export default function WeightLog({ units, onLogged }) {
     <section className="card" aria-labelledby="weight-heading">
       <h2 id="weight-heading">Weigh-in</h2>
       <form className="weight-form" onSubmit={handleSubmit}>
-        <input type="date" value={date} max={today()} onChange={(e) => setDate(e.target.value)} aria-label="Weigh-in date" />
+        <input type="date" value={pickedDate ?? today()} max={today()} onChange={(e) => setPickedDate(e.target.value)} aria-label="Weigh-in date" />
         <input
           type="number" step="0.1" min="1" required placeholder={`Weight (${unit})`} value={weight}
           onChange={(e) => setWeight(e.target.value)} aria-label={`Weight in ${unit}`}

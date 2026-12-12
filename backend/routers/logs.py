@@ -6,7 +6,7 @@ from sqlalchemy.orm import Session
 from calculator import calculate_targets, scale_nutrients
 from database import get_db
 from models import Food, FoodLog, Profile, WeightEntry
-from schemas import LogIn, ProfileIn, WeightIn, WeightOut
+from schemas import LogDate, LogIn, ProfileIn, WeightIn, WeightOut
 
 router = APIRouter(prefix="/api", tags=["logs"])
 
@@ -30,7 +30,7 @@ def sum_nutrients(entries: list[dict]) -> dict:
 
 
 @router.get("/log")
-def read_log(date: Date, db: Session = Depends(get_db)) -> dict:
+def read_log(date: LogDate, db: Session = Depends(get_db)) -> dict:
     entries = [entry_to_dict(e) for e in db.query(FoodLog).filter_by(date=date).order_by(FoodLog.id)]
     return {"date": date.isoformat(), "entries": entries, "totals": sum_nutrients(entries)}
 
@@ -85,12 +85,19 @@ def delete_weight(weight_id: int, db: Session = Depends(get_db)) -> None:
     entry = db.get(WeightEntry, weight_id)
     if entry is None:
         raise HTTPException(status_code=404, detail="Weight entry not found")
+    deleted_date = entry.date
     db.delete(entry)
+    db.flush()
+    # The profile follows the newest weigh-in, so removing that one falls back to the one before it.
+    latest = db.query(WeightEntry).order_by(WeightEntry.date.desc()).first()
+    profile = db.query(Profile).first()
+    if profile and latest and latest.date < deleted_date:
+        profile.weight_kg = latest.weight_kg
     db.commit()
 
 
 def moving_average(values: list[float | None], window: int) -> list[float | None]:
-    """Trailing average over the last `window` days that have a value."""
+    """Trailing average of the values present in the last `window` calendar days."""
     result = []
     for i in range(len(values)):
         recent = [v for v in values[max(0, i - window + 1): i + 1] if v is not None]
@@ -101,7 +108,7 @@ def moving_average(values: list[float | None], window: int) -> list[float | None
 @router.get("/progress")
 def progress(
     days: int = Query(default=30, ge=7, le=365),
-    end: Date | None = None,
+    end: LogDate | None = None,
     db: Session = Depends(get_db),
 ) -> dict:
     end = end or Date.today()
@@ -110,14 +117,17 @@ def progress(
     by_day: dict[Date, list[dict]] = {}
     for e in db.query(FoodLog).filter(FoodLog.date.between(start, end)):
         by_day.setdefault(e.date, []).append(entry_to_dict(e))
+    # Load the days just before the window too, so a date's trend is the same in every range.
+    trend_start = start - timedelta(days=TREND_WINDOW_DAYS - 1)
     weights = {
         w.date: w.weight_kg
-        for w in db.query(WeightEntry).filter(WeightEntry.date.between(start, end))
+        for w in db.query(WeightEntry).filter(WeightEntry.date.between(trend_start, end))
     }
 
     dates = [start + timedelta(days=i) for i in range(days)]
     weight_series = [weights.get(d) for d in dates]
-    trend = moving_average(weight_series, TREND_WINDOW_DAYS)
+    lead_in = [weights.get(trend_start + timedelta(days=i)) for i in range(TREND_WINDOW_DAYS - 1)]
+    trend = moving_average(lead_in + weight_series, TREND_WINDOW_DAYS)[len(lead_in):]
     series = [
         {
             "date": d.isoformat(),

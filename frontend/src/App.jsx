@@ -9,6 +9,7 @@ import WeightLog from './components/WeightLog'
 import './App.css'
 
 const UNITS_KEY = 'calorie-tracker-units'
+const DATE_CHECK_MS = 60_000
 
 function loadUnits() {
   try {
@@ -28,7 +29,18 @@ export default function App() {
   const [refreshKey, setRefreshKey] = useState(0)
   const [error, setError] = useState('')
   const [targetsWarning, setTargetsWarning] = useState('') // separate from error: a log refresh must not clear it
-  const date = today()
+  const [date, setDate] = useState(today)
+
+  // A tab left open overnight must roll over to the new day, or entries land on yesterday.
+  useEffect(() => {
+    const syncDate = () => setDate(today())
+    const timer = setInterval(syncDate, DATE_CHECK_MS)
+    document.addEventListener('visibilitychange', syncDate)
+    return () => {
+      clearInterval(timer)
+      document.removeEventListener('visibilitychange', syncDate)
+    }
+  }, [])
 
   const setUnits = (u) => {
     setUnitsState(u)

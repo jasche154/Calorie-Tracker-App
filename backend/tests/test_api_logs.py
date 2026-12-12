@@ -26,6 +26,37 @@ def test_log_unknown_food_is_404(client):
     assert r.status_code == 404
 
 
+def test_future_and_absurd_dates_are_rejected(client):
+    client.put("/api/profile", json=PROFILE)
+    food = client.post("/api/foods", json={"name": "Rice", "calories": 130, "protein": 2.7, "carbs": 28, "fat": 0.3}).json()
+    next_week = (date.today() + timedelta(days=7)).isoformat()
+
+    assert client.post("/api/weights", json={"date": next_week, "weight_kg": 50}).status_code == 422
+    assert client.get("/api/profile").json()["profile"]["weight_kg"] == PROFILE["weight_kg"]
+    assert client.post("/api/log", json={"date": "9999-12-31", "food_id": food["id"], "grams": 100}).status_code == 422
+    assert client.get("/api/log", params={"date": "0001-01-01"}).status_code == 422
+    assert client.get("/api/progress", params={"end": "0001-01-01"}).status_code == 422
+    # Today is always accepted.
+    assert client.post("/api/weights", json={"date": date.today().isoformat(), "weight_kg": 80}).status_code == 201
+
+
+def test_date_bounds_are_inclusive(client):
+    def post(day):
+        return client.post("/api/weights", json={"date": day.isoformat(), "weight_kg": 80}).status_code
+
+    assert post(date.today() + timedelta(days=1)) == 201
+    assert post(date.today() + timedelta(days=2)) == 422
+    assert post(date(2000, 1, 1)) == 201
+    assert post(date(1999, 12, 31)) == 422
+
+
+def test_nan_and_infinity_are_a_422_not_a_500(client):
+    for body in ('{"date": "2026-10-01", "weight_kg": Infinity}', '{"date": "2026-10-01", "weight_kg": NaN}'):
+        r = client.post("/api/weights", content=body, headers={"Content-Type": "application/json"})
+        assert r.status_code == 422
+        assert r.json()["detail"][0]["loc"][-1] == "weight_kg"
+
+
 def test_weight_upserts_per_day_and_updates_profile(client):
     client.put("/api/profile", json=PROFILE)
     client.post("/api/weights", json={"date": "2026-10-01", "weight_kg": 80})
@@ -38,6 +69,20 @@ def test_weight_upserts_per_day_and_updates_profile(client):
     # An older back-filled weigh-in must not overwrite the current weight.
     client.post("/api/weights", json={"date": "2026-09-01", "weight_kg": 85})
     assert client.get("/api/profile").json()["profile"]["weight_kg"] == 79.0
+
+
+def test_deleting_newest_weigh_in_restores_previous_profile_weight(client):
+    client.put("/api/profile", json=PROFILE)
+    client.post("/api/weights", json={"date": "2026-10-01", "weight_kg": 80})
+    old = client.post("/api/weights", json={"date": "2026-09-01", "weight_kg": 85}).json()
+    typo = client.post("/api/weights", json={"date": "2026-10-02", "weight_kg": 180}).json()
+
+    assert client.delete(f"/api/weights/{typo['id']}").status_code == 204
+    assert client.get("/api/profile").json()["profile"]["weight_kg"] == 80
+
+    # Deleting an older weigh-in leaves the current weight alone.
+    client.delete(f"/api/weights/{old['id']}")
+    assert client.get("/api/profile").json()["profile"]["weight_kg"] == 80
 
 
 def test_progress_series_has_every_day_and_trend(client):
@@ -58,3 +103,16 @@ def test_progress_series_has_every_day_and_trend(client):
     assert last["weight_trend"] == 79.8
     assert p["days"][0]["calories"] is None
     assert p["targets"]["calories"]["value"] > 0
+
+
+def test_trend_for_a_date_is_the_same_in_every_range(client):
+    end = date(2026, 10, 20)
+    for i in range(40):
+        client.post("/api/weights", json={"date": (end - timedelta(days=i)).isoformat(), "weight_kg": 80 + i * 0.1})
+
+    week = client.get("/api/progress", params={"days": 7, "end": end.isoformat()}).json()["days"]
+    month = client.get("/api/progress", params={"days": 30, "end": end.isoformat()}).json()["days"]
+    assert week[0]["date"] == month[-7]["date"]
+    # First day of the 7-day view: average of that day and the six before it, not just the raw weigh-in.
+    assert week[0]["weight"] == 80.6
+    assert week[0]["weight_trend"] == month[-7]["weight_trend"] == 80.9

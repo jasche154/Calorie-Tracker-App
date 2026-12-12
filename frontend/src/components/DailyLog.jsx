@@ -29,6 +29,7 @@ export default function DailyLog({ log, targets, onChanged }) {
   const [failure, setFailure] = useState(null)
 
   async function handleDelete(id) {
+    setFailure(null)
     try {
       await api.deleteLog(id)
       onChanged()
