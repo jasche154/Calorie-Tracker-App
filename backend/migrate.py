@@ -1,6 +1,11 @@
 """Schema migrations. `upgrade()` runs on every start, so a new version of the
 app upgrades an existing database in place instead of asking for it to be deleted.
 
+Each upgrade runs in a single SQLite transaction: if any step fails, the database
+is left exactly as it was. Before upgrading a database that holds data, a copy is
+saved next to it as `<name>.pre-migration.db`; nothing restores it automatically,
+it is there in case an upgrade that "worked" turns out to be wrong.
+
 To change the schema: edit models.py, then from backend/ run
     venv/Scripts/python migrate.py          (brings your own database up to date first)
     venv/Scripts/python -m alembic -c alembic.ini revision --autogenerate -m "what changed"
@@ -9,7 +14,8 @@ tests/test_migrations.py fails when a model changes without a migration.
 """
 import logging
 import sqlite3
-from contextlib import closing
+from collections.abc import Iterator
+from contextlib import closing, contextmanager
 from pathlib import Path
 
 from alembic import command
@@ -32,10 +38,11 @@ def _database_file(engine: Engine) -> Path | None:
     return Path(name)
 
 
-def _backup_to(db_file: Path, copy: Path) -> None:
-    """Copy the database through SQLite's own backup, which takes its locks: the copy is
-    consistent even if another process has the file open. The copy only appears under its
-    real name once it is complete, so an interrupted backup can never pass for a good one."""
+def _save_pre_upgrade_copy(db_file: Path) -> None:
+    """Copy the database through SQLite's own backup, which reads a consistent snapshot.
+    The copy only gets its real name once complete, so an interrupted copy is never
+    mistaken for a good one."""
+    copy = db_file.with_name(f"{db_file.stem}.pre-migration{db_file.suffix}")
     partial = copy.with_name(copy.name + ".partial")
     partial.unlink(missing_ok=True)
     with closing(sqlite3.connect(db_file)) as src, closing(sqlite3.connect(partial)) as dst:
@@ -43,22 +50,66 @@ def _backup_to(db_file: Path, copy: Path) -> None:
     partial.replace(copy)
 
 
-def _restore_from(copy: Path, db_file: Path) -> None:
-    """Write a copy back over the live database, in place. Going through SQLite (not a
-    file rename) works while something else has the database open."""
-    with closing(sqlite3.connect(copy)) as src, closing(sqlite3.connect(db_file)) as dst:
-        src.backup(dst)
-
-
-def _has_broken_references(connection: Connection) -> list:
-    if connection.dialect.name != "sqlite":
-        return []
-    return list(connection.exec_driver_sql("PRAGMA foreign_key_check").fetchall())
-
-
 def _is_behind(connection: Connection, config: Config) -> bool:
     head = ScriptDirectory.from_config(config).get_current_head()
     return MigrationContext.configure(connection).get_current_revision() != head
+
+
+def _rows_with_missing_parents(connection: Connection) -> set[tuple]:
+    return {(table, rowid) for table, rowid, *_ in connection.exec_driver_sql("PRAGMA foreign_key_check")}
+
+
+@contextmanager
+def _one_sqlite_transaction(connection: Connection) -> Iterator[None]:
+    """Everything inside commits together or not at all, schema changes included.
+
+    Python's sqlite3 driver normally commits before every CREATE/ALTER/DROP, which is what
+    makes a half-applied migration possible. Here the driver's own transaction handling is
+    switched off and BEGIN/COMMIT are issued by hand, so SQLite's transactional DDL applies.
+    BEGIN IMMEDIATE also makes a second process wait instead of migrating at the same time.
+    """
+    raw = connection.connection.driver_connection
+    connection.rollback()
+    driver_mode = raw.isolation_level
+    raw.isolation_level = None
+    try:
+        # Altering a table in SQLite means rebuilding it (drop + recreate), and with foreign
+        # keys on, dropping a table that others point at fails. The pragma is ignored inside
+        # a transaction, so it is switched before BEGIN.
+        connection.exec_driver_sql("PRAGMA foreign_keys=OFF")
+        connection.exec_driver_sql("BEGIN IMMEDIATE")
+        try:
+            already_broken = _rows_with_missing_parents(connection)
+            yield
+            # Rows that pointed nowhere before (older versions did not enforce foreign keys)
+            # are not this upgrade's doing and must not stop the app from starting.
+            newly_broken = _rows_with_missing_parents(connection) - already_broken
+            if newly_broken:
+                raise RuntimeError(f"Migration left rows pointing at missing rows: {sorted(newly_broken)[:5]}")
+            connection.exec_driver_sql("COMMIT")
+        except BaseException:  # including Ctrl+C
+            connection.exec_driver_sql("ROLLBACK")
+            raise
+        connection.exec_driver_sql("PRAGMA foreign_keys=ON")
+        raw.isolation_level = driver_mode
+        connection.rollback()  # resets SQLAlchemy's own bookkeeping; nothing is pending
+    except BaseException:
+        connection.invalidate()  # its settings are in an unknown state: never reuse it
+        raise
+
+
+@contextmanager
+def _one_transaction(connection: Connection) -> Iterator[None]:
+    if connection.dialect.name == "sqlite":
+        with _one_sqlite_transaction(connection):
+            yield
+        return
+    try:  # other databases roll schema changes back with an ordinary transaction
+        yield
+        connection.commit()
+    except BaseException:
+        connection.rollback()
+        raise
 
 
 def _apply(connection: Connection, config: Config) -> None:
@@ -68,108 +119,25 @@ def _apply(connection: Connection, config: Config) -> None:
         # Created by create_all before migrations existed: it already has the baseline schema.
         command.stamp(config, BASELINE)
     command.upgrade(config, "head")
-    # Checked before the commit that records the new version: a database is only ever
-    # "up to date" if it also passed this.
-    broken = _has_broken_references(connection)
-    if broken:
-        raise RuntimeError(f"Migration left {len(broken)} rows pointing at missing rows: {broken[:5]}")
-    connection.commit()
-
-
-def _remove_failed_first_setup(db_file: Path) -> None:
-    """A brand-new database whose first setup failed: remove it so the next start begins clean."""
-    try:
-        db_file.unlink(missing_ok=True)
-    except OSError:
-        # Something else has the file open (common on Windows). Empty it instead, or the
-        # next start would trip over the leftover tables.
-        logger.warning("Could not delete %s; clearing its tables instead.", db_file, exc_info=True)
-        with closing(sqlite3.connect(db_file)) as raw:
-            leftovers = "SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%'"
-            for (name,) in raw.execute(leftovers).fetchall():
-                raw.execute(f'DROP TABLE IF EXISTS "{name}"')
-            raw.commit()
-
-
-def _undo(engine: Engine, db_file: Path | None, in_progress: Path | None) -> None:
-    """Put the database back as it was before a failed upgrade. Never raises: the caller
-    is about to re-raise the migration error, which is the one worth seeing."""
-    if db_file is None:
-        return
-    engine.dispose()
-    try:
-        if in_progress is None:
-            _remove_failed_first_setup(db_file)
-            return
-        _restore_from(in_progress, db_file)
-        in_progress.unlink()
-        logger.error("Migration failed; the database was restored to its state before the upgrade.")
-    except Exception:
-        # The good copy (if any) stays where it is and is restored at the next start.
-        logger.critical("Migration failed and so did the clean-up. Last good copy: %s", in_progress, exc_info=True)
-
-
-def _keep_as_pre_upgrade_copy(in_progress: Path, db_file: Path) -> None:
-    kept = db_file.with_name(f"{db_file.stem}.pre-migration{db_file.suffix}")
-    try:
-        in_progress.replace(kept)
-    except OSError:
-        # The upgrade itself is done and committed; a locked old copy must not stop the app.
-        # upgrade() tries again at the next start.
-        logger.warning("Could not move %s to %s.", in_progress.name, kept.name, exc_info=True)
 
 
 def upgrade(engine: Engine) -> None:
-    """Bring the database to the latest schema. Runs in one process at a time (the app
-    starts a single worker); it does not guard against two processes migrating at once."""
+    """Bring the database to the latest schema. Safe to call on every start."""
     config = Config()
     config.set_main_option("script_location", str(MIGRATIONS_DIR))
-    is_sqlite = engine.dialect.name == "sqlite"
     db_file = _database_file(engine)
-    in_progress = db_file.with_name(f"{db_file.stem}.migrating{db_file.suffix}") if db_file else None
-    left_over = bool(in_progress and in_progress.exists())
 
     with engine.connect() as connection:
-        behind = _is_behind(connection, config)
-        had_data = bool(inspect(connection).get_table_names())
-        # A left-over copy next to an up-to-date, consistent database means the last upgrade
-        # worked and only moving its safety copy aside failed. Anything else means it did not.
-        finished = not behind and not _has_broken_references(connection)
-        connection.rollback()
-    if left_over and finished:
-        _keep_as_pre_upgrade_copy(in_progress, db_file)
-    if finished:
-        return
-    if left_over:
-        # The last upgrade never finished (crash, or its restore failed). A copy under this
-        # name is always complete, and it is the last good state.
-        logger.warning("Found an unfinished upgrade; restoring %s before trying again.", in_progress.name)
-        engine.dispose()
-        _restore_from(in_progress, db_file)
-        had_data = True
-    elif in_progress and had_data:
-        # SQLite applies schema changes immediately, outside any transaction, so a migration
-        # that fails halfway cannot be rolled back. Keep a copy to put back instead.
-        _backup_to(db_file, in_progress)
+        if not _is_behind(connection, config):
+            return
+        has_data = bool(inspect(connection).get_table_names())
+    if db_file and has_data:
+        _save_pre_upgrade_copy(db_file)
 
-    with engine.connect() as connection:
-        if is_sqlite:
-            # Altering a table in SQLite means rebuilding it (drop + recreate). With foreign keys
-            # on, dropping a table that others point at fails. The pragma is ignored inside a
-            # transaction, so it has to be switched before one starts.
-            connection.exec_driver_sql("PRAGMA foreign_keys=OFF")
-        try:
+    with engine.connect() as connection, _one_transaction(connection):
+        # Checked again now that the write lock is held: another process may have just done it.
+        if _is_behind(connection, config):
             _apply(connection, config)
-            if is_sqlite:
-                connection.rollback()
-                connection.exec_driver_sql("PRAGMA foreign_keys=ON")
-        except BaseException:  # including Ctrl+C: never leave a half-migrated database behind
-            connection.invalidate()  # foreign keys may still be off on it; keep it out of the pool
-            _undo(engine, db_file, in_progress if had_data else None)
-            raise
-
-    if in_progress and in_progress.exists():
-        _keep_as_pre_upgrade_copy(in_progress, db_file)
 
 
 if __name__ == "__main__":
