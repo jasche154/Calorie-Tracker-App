@@ -78,6 +78,7 @@ def calculate_targets(
     # Under 18 the body is still growing: never a deficit, and only the gentlest surplus.
     is_minor = age < ADULT_AGE
     asked_for_cut = goal == "cut"
+    asked_for_faster_pace = pace != MINOR_PACE
     if is_minor:
         goal = "maintain" if asked_for_cut else goal
         pace = MINOR_PACE
@@ -106,7 +107,8 @@ def calculate_targets(
     protein_room_g = (calories - fat_g * 9) / 4
     protein_wanted_g = lean_reference_kg * PROTEIN_G_PER_KG[goal]
     protein_g = min(protein_wanted_g, protein_room_g)
-    carbs_g = (calories - protein_g * 4 - fat_g * 9) / 4
+    # max(): when protein gives way, float leftovers could otherwise leave carbs at -0.0.
+    carbs_g = max((calories - protein_g * 4 - fat_g * 9) / 4, 0.0)
     fiber_g = calories / 1000 * FIBER_G_PER_1000_KCAL
     water_l = lean_reference_kg * WATER_ML_PER_KG / 1000
     bmi = weight_kg / (height_cm / 100) ** 2
@@ -141,7 +143,7 @@ def calculate_targets(
                 " The app does not set weight-loss targets under 18, so this is your maintenance estimate. "
                 "If you are worried about your weight, talk to a parent or a doctor."
             )
-        elif goal == "bulk":
+        elif goal == "bulk" and asked_for_faster_pace:
             notes["calories"] = notes.get("calories", "") + " Under 18 the app always uses the gentlest pace."
 
     def metric(key: str, value: float, unit: str, digits: int = 0) -> dict:

@@ -101,14 +101,21 @@ def test_protein_gives_way_so_macros_never_exceed_calories():
     assert "carbs are 0" in t["carbs"]["why"]
     assert "Lowered here" in t["protein"]["why"]
     assert macro_kcal(t) == pytest.approx(t["calories"]["value"], abs=10)
+    assert "carbs are 0" not in calculate_targets(**BASE, goal="cut")["carbs"]["why"]
+
+
+def test_carbs_are_never_negative_zero():
+    t = calculate_targets(sex="female", age=100, height_cm=241, weight_kg=200, activity="sedentary", goal="cut", pace="aggressive")
+    assert str(t["carbs"]["value"]) == "0.0"
 
 
 TEEN = {"sex": "male", "age": 16, "height_cm": 170, "weight_kg": 60, "activity": "moderate"}
 
 
-def test_under_18_never_gets_a_deficit():
+@pytest.mark.parametrize("age", [13, 16, 17])
+def test_under_18_never_gets_a_deficit(age):
     for pace in ("slow", "moderate", "aggressive"):
-        t = calculate_targets(**TEEN, goal="cut", pace=pace)
+        t = calculate_targets(**{**TEEN, "age": age}, goal="cut", pace=pace)
         assert t["calories"]["value"] == t["tdee"]["value"]
         assert t["weekly_change_kg"]["value"] == 0
         assert "does not set weight-loss targets under 18" in t["calories"]["why"]
@@ -120,6 +127,7 @@ def test_under_18_bulk_always_uses_the_slow_pace():
     aggressive = calculate_targets(**TEEN, goal="bulk", pace="aggressive")
     assert aggressive["calories"]["value"] == slow["calories"]["value"]
     assert "gentlest pace" in aggressive["calories"]["why"]
+    assert "gentlest pace" not in slow["calories"]["why"]  # nothing was changed, so nothing to announce
     assert "rough estimate while you are still growing" in aggressive["tdee"]["why"]
 
 
