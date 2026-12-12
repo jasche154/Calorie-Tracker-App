@@ -1,4 +1,5 @@
-from datetime import date as Date, timedelta
+from datetime import date as Date
+from datetime import timedelta
 from typing import Annotated, Literal
 
 from pydantic import AfterValidator, BaseModel, ConfigDict, Field
@@ -14,7 +15,7 @@ EARLIEST_DATE = Date(2000, 1, 1)
 def _check_date(value: Date) -> Date:
     # One day of slack: the browser's local date can be ahead of the server's.
     if not EARLIEST_DATE <= value <= Date.today() + timedelta(days=1):
-        raise ValueError("Date must be between 2000 and today")
+        raise ValueError("Date must be from 2000-01-01 to tomorrow")
     return value
 
 

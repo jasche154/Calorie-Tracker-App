@@ -40,6 +40,16 @@ def test_future_and_absurd_dates_are_rejected(client):
     assert client.post("/api/weights", json={"date": date.today().isoformat(), "weight_kg": 80}).status_code == 201
 
 
+def test_date_bounds_are_inclusive(client):
+    def post(day):
+        return client.post("/api/weights", json={"date": day.isoformat(), "weight_kg": 80}).status_code
+
+    assert post(date.today() + timedelta(days=1)) == 201
+    assert post(date.today() + timedelta(days=2)) == 422
+    assert post(date(2000, 1, 1)) == 201
+    assert post(date(1999, 12, 31)) == 422
+
+
 def test_nan_and_infinity_are_a_422_not_a_500(client):
     for body in ('{"date": "2026-10-01", "weight_kg": Infinity}', '{"date": "2026-10-01", "weight_kg": NaN}'):
         r = client.post("/api/weights", content=body, headers={"Content-Type": "application/json"})
