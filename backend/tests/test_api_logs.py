@@ -58,3 +58,16 @@ def test_progress_series_has_every_day_and_trend(client):
     assert last["weight_trend"] == 79.8
     assert p["days"][0]["calories"] is None
     assert p["targets"]["calories"]["value"] > 0
+
+
+def test_trend_for_a_date_is_the_same_in_every_range(client):
+    end = date(2026, 10, 20)
+    for i in range(40):
+        client.post("/api/weights", json={"date": (end - timedelta(days=i)).isoformat(), "weight_kg": 80 + i * 0.1})
+
+    week = client.get("/api/progress", params={"days": 7, "end": end.isoformat()}).json()["days"]
+    month = client.get("/api/progress", params={"days": 30, "end": end.isoformat()}).json()["days"]
+    assert week[0]["date"] == month[-7]["date"]
+    # First day of the 7-day view: average of that day and the six before it, not just the raw weigh-in.
+    assert week[0]["weight"] == 80.6
+    assert week[0]["weight_trend"] == month[-7]["weight_trend"] == 80.9

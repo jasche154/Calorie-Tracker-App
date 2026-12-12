@@ -90,7 +90,7 @@ def delete_weight(weight_id: int, db: Session = Depends(get_db)) -> None:
 
 
 def moving_average(values: list[float | None], window: int) -> list[float | None]:
-    """Trailing average over the last `window` days that have a value."""
+    """Trailing average of the values present in the last `window` calendar days."""
     result = []
     for i in range(len(values)):
         recent = [v for v in values[max(0, i - window + 1): i + 1] if v is not None]
@@ -110,14 +110,17 @@ def progress(
     by_day: dict[Date, list[dict]] = {}
     for e in db.query(FoodLog).filter(FoodLog.date.between(start, end)):
         by_day.setdefault(e.date, []).append(entry_to_dict(e))
+    # Load the days just before the window too, so a date's trend is the same in every range.
+    trend_start = start - timedelta(days=TREND_WINDOW_DAYS - 1)
     weights = {
         w.date: w.weight_kg
-        for w in db.query(WeightEntry).filter(WeightEntry.date.between(start, end))
+        for w in db.query(WeightEntry).filter(WeightEntry.date.between(trend_start, end))
     }
 
     dates = [start + timedelta(days=i) for i in range(days)]
     weight_series = [weights.get(d) for d in dates]
-    trend = moving_average(weight_series, TREND_WINDOW_DAYS)
+    lead_in = [weights.get(trend_start + timedelta(days=i)) for i in range(TREND_WINDOW_DAYS - 1)]
+    trend = moving_average(lead_in + weight_series, TREND_WINDOW_DAYS)[len(lead_in):]
     series = [
         {
             "date": d.isoformat(),
