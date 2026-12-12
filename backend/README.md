@@ -49,16 +49,22 @@ text) and refreshes it by itself. Nobody has to run anything:
 - A refresh searches every topic back to the last complete refresh plus a margin (30 days as a
   rule, up to 365 after a long gap), screens and stores what is new, and looks up papers it accepted
   earlier to catch any that have since been retracted or flagged: up to 1000 a run, the longest
-  unchecked first. A paper PubMed stops returning three runs in a row leaves the library.
-- It never runs inside a request and cannot stop the app from starting. A run is claimed in the
-  database, so only one runs at a time whatever starts it: a second worker and the script wait their
-  turn. A run still marked as running after 2 hours belongs to a process that died; the next one
-  closes it as failed.
-- Every run is a row in `refresh_runs`: per-topic counts, errors, papers re-checked, retracted and not
-  found, and any topic whose search stopped at the 1000-result cap. A failed topic does not stop
-  the others. Runs that did not fully succeed are logged as warnings with their errors, and
-  `GET /api/evidence/status` reports the last attempt, its status and the topics it could not
-  check next to `last_refreshed_at`, which only moves when everything worked.
+  unchecked first.
+- It never runs inside a request and cannot stop the app from starting. Only one refresh runs at a
+  time, whatever starts it: a run holds a lock for as long as it lasts (an exclusive transaction on
+  `<database>.refresh-lock.db`, next to the database), and a second worker or the script is turned
+  away while it is held. The lock goes when its process ends, however it ends, so a crashed run
+  never holds the next one off; its row is closed as failed by the next run.
+- Every run is a row in `refresh_runs`, closed on every way out (Ctrl-C included): per-topic counts,
+  errors, papers re-checked, retracted and not found, and any topic whose search stopped at the
+  1000-result cap. A failed topic does not stop the others. A run with a failed or a capped topic
+  is partial: it is logged as a warning with its errors and tried again after 6 hours.
+  `GET /api/evidence/status` reports the last finished attempt, its status, the topics it could
+  not search (`failing_topics`) and those it could not read to the end (`capped_topics`), next to
+  `last_refreshed_at`, which only moves when everything worked.
+- A stored paper leaves the library as "gone" only when PubMed says it has no such record, three
+  runs in a row. A lookup that fails, or answers for fewer papers than were asked for, is an error
+  in the run and counts towards nothing.
 - "Screened" means checked by rule for type and status (a guideline, meta-analysis or systematic
   review, in a journal, about people, not retracted). The app does not read or judge findings, and
   a refresh never changes a number the app gives people. A number can only change through

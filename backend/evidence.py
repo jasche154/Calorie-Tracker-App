@@ -52,7 +52,10 @@ PUBMED_URL = "https://pubmed.ncbi.nlm.nih.gov/{pmid}/"
 TIMEOUT_SECONDS = 20  # per connect and per read
 # For the whole request, body included: a server that keeps sending a few bytes inside every read
 # timeout would otherwise hold the refresh for good.
+# It starts before the connection is made and is checked as each piece of the body arrives, so no
+# request lasts longer than this plus one read timeout.
 REQUEST_DEADLINE_SECONDS = 45
+MAX_RESPONSE_BYTES = 20 * 1024 * 1024  # a full summary batch is well under 1 MB
 MAX_PMID_DIGITS = 16  # real PMIDs have 8; the papers.pmid column holds 16
 DEFAULT_TOOL = "calorie-tracker-evidence"
 DEFAULT_EMAIL = "noreply@example.com"
@@ -65,6 +68,9 @@ MAX_RESULTS = 100  # ids per esearch page
 # is too broad to be useful, and paging without a limit would hammer NCBI.
 MAX_TOTAL_RESULTS = 1000
 UNKNOWN_ID_MESSAGE = "Invalid uid"
+# What esummary puts in a document's "error" when PubMed has no such record. Any other error
+# there is a failure to answer, not an answer.
+UNKNOWN_DOCUMENT_MESSAGE = "cannot get document summary"
 SUMMARY_BATCH_SIZE = 200  # ids per esummary GET, keeps the URL well under server limits
 
 # Topic key -> PubMed query. The main concept must be in the title (a word anywhere in the abstract
@@ -170,6 +176,8 @@ def _request(endpoint: str, params: dict) -> dict:
                 if time.monotonic() > deadline:
                     raise httpx.ReadTimeout("the response took longer than the overall deadline")
                 body += chunk
+                if len(body) > MAX_RESPONSE_BYTES:
+                    raise EvidenceSourceError(f"NCBI {endpoint} sent more than {MAX_RESPONSE_BYTES} bytes")
         payload = json.loads(body)
     except (httpx.HTTPError, ValueError) as exc:
         status = getattr(getattr(exc, "response", None), "status_code", None)
@@ -237,13 +245,16 @@ def _clean_pmids(pmids: Iterable[str | int]) -> list[str]:
 def fetch_papers(pmids: Iterable[str | int]) -> list[dict]:
     """Current metadata for known PMIDs, e.g. to spot a stored paper that was later retracted.
 
-    PMIDs NCBI no longer has a record for are left out, so compare the result with what you asked for.
+    A PMID is left out of the result only when NCBI says it has no such record, so a PMID you
+    asked for and did not get back is known to be gone. An answer that skips an id, or reports any
+    other error for one, raises instead: a glitch must not pass for "this paper no longer exists".
     Raises EvidenceSourceError on network or malformed-response failures, ValueError on a non-numeric id.
     """
     ids = _clean_pmids(pmids)
     papers = []
     for start in range(0, len(ids), SUMMARY_BATCH_SIZE):
-        payload = _request("esummary.fcgi", {"id": ",".join(ids[start : start + SUMMARY_BATCH_SIZE])})
+        batch = ids[start : start + SUMMARY_BATCH_SIZE]
+        payload = _request("esummary.fcgi", {"id": ",".join(batch)})
         if "result" not in payload and "esummaryresult" in payload:
             # NCBI's general error envelope. Only "Invalid uid ..." means the ids do not exist;
             # anything else is a real failure and must not pass for "no papers".
@@ -251,17 +262,24 @@ def fetch_papers(pmids: Iterable[str | int]) -> list[dict]:
             messages = [str(m) for m in (reply if isinstance(reply, list) else [reply] if reply else [])]
             if not messages or not all(m.startswith(UNKNOWN_ID_MESSAGE) for m in messages):
                 raise EvidenceSourceError(f"NCBI esummary answered with an error: {messages[:3]}")
-            logger.warning("NCBI has no summary for PMIDs %s", ids[start : start + SUMMARY_BATCH_SIZE])
+            logger.warning("NCBI has no summary for PMIDs %s", batch)
             continue
         try:
             result = payload["result"]
             docs = [result[uid] for uid in result["uids"]]
-            missing = [doc["uid"] for doc in docs if "error" in doc]
-            papers.extend(_parse_summary(doc) for doc in docs if "error" not in doc)
+            errors = {str(doc["uid"]): str(doc["error"]) for doc in docs if "error" in doc}
+            found = [_parse_summary(doc) for doc in docs if "error" not in doc]
         except (KeyError, TypeError, AttributeError) as exc:
             raise EvidenceSourceError(f"NCBI esummary response had an unexpected shape: {exc!r}") from exc
-        if missing:
-            logger.warning("NCBI has no summary for PMIDs %s", missing)
+        failed = [error for error in errors.values() if not error.startswith(UNKNOWN_DOCUMENT_MESSAGE)]
+        if failed:
+            raise EvidenceSourceError(f"NCBI esummary could not answer for {len(failed)} ids: {failed[0][:100]!r}")
+        unanswered = set(batch) - {paper["pmid"] for paper in found} - set(errors)
+        if unanswered:
+            raise EvidenceSourceError(f"NCBI esummary left out {len(unanswered)} of the {len(batch)} ids asked for")
+        if errors:
+            logger.warning("NCBI has no summary for PMIDs %s", sorted(errors))
+        papers.extend(found)
     return papers
 
 

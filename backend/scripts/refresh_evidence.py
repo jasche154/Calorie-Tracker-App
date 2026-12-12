@@ -14,6 +14,8 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
+from sqlalchemy.exc import OperationalError
+
 import database
 import evidence_scheduler
 import evidence_store
@@ -36,6 +38,10 @@ def main(argv: list[str] | None = None) -> int:
         except evidence_store.RefreshSkipped as skipped:
             print(SKIPPED[skipped.reason])
             return 0
+        except OperationalError as exc:
+            # Typically "database is locked": the app was writing at that moment.
+            print(f"The database could not be written to, so nothing was refreshed ({exc.orig}). Try again in a moment.")
+            return 1
         for topic, counts in run.topics.items():
             capped = " (stopped at the result cap)" if topic in run.capped else ""
             print(f"{topic}: {counts['found']} found, {counts['accepted']} accepted, {counts['rejected']} turned away{capped}")

@@ -1,12 +1,12 @@
 """Keeps the evidence library fresh without anyone having to do anything.
 
 One daemon thread starts with the app. At startup and then once an hour it asks for a refresh,
-which runs (with its own database session) only when one is due and no other is live: the run is
-claimed in the database, so a second worker or the script cannot start one alongside it. Requests
-never wait for it, and nothing it does can take the app down.
+which runs (with its own database session) only when one is due and no other is live: a run holds
+a lock that every process sees (evidence_store._only_one_refresh), so a second worker or the script
+cannot start one alongside it. Requests never wait for it, and nothing it does can take the app down.
 
 A refresh is due a week after the last run in which everything worked. After any other attempt
-(no network, one topic failing) it is tried again some hours later.
+(no network, one topic failing or cut short by the result cap) it is tried again some hours later.
 
 Set EVIDENCE_REFRESH=off to switch it off (the tests do); `python scripts/refresh_evidence.py`
 runs a refresh by hand or from a system scheduler.
