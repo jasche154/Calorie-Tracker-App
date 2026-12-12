@@ -37,6 +37,7 @@ MAX_SEARCH_RESULTS = 100
 MIN_SERVINGS, MAX_SERVINGS = 0.25, 10
 RECIPE_FOOD_BRAND = "Recipe"
 VERSION_CHARS = 8
+EARLIER_VERSION_SUFFIX = " (earlier version)"
 
 MealType = Literal[recipes.MEAL_TYPES]
 DietFlag = Literal[recipes.DIET_FLAGS]
@@ -273,6 +274,16 @@ def food_for(db: Session, user: User, recipe: dict) -> Food:
             brand=RECIPE_FOOD_BRAND, serving_g=serving_g, serving_label="1 serving", **per_100g,
         )
         db.add(food)
+        # Earlier versions stay (old log entries point at them) but get a name that says so,
+        # or recent foods and search would show two identical rows with different numbers.
+        unversioned = f"recipe:{user.id}:{recipe['id']}"
+        earlier = db.query(Food).filter(
+            Food.owner_id == user.id,
+            (Food.external_id == unversioned) | Food.external_id.like(f"{unversioned}:%"),
+            Food.external_id != external_id,
+        )
+        for old in earlier:
+            old.name = f"{recipe['name']}{EARLIER_VERSION_SUFFIX}"
     return food
 
 
@@ -283,7 +294,8 @@ def log_recipe(
     """"I ate this": adds the servings eaten to that day's food log."""
     recipe = known_recipe(recipe_id)
     grams = body.servings * serving_grams(recipe)
-    if body.servings > max_servings(recipe):
+    # The gram limit is the rule; max_servings is the same limit rounded down to the UI's step.
+    if grams > MAX_LOG_GRAMS:
         raise HTTPException(
             status_code=422,
             detail=f"One entry holds up to {max_servings(recipe):g} servings of this ({MAX_LOG_GRAMS} g). "

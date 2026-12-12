@@ -1,4 +1,5 @@
 import re
+import threading
 import time
 from collections import defaultdict, deque
 from datetime import timedelta
@@ -27,17 +28,21 @@ MAX_BARCODE_LOOKUPS_PER_MINUTE = 30
 EAN13_DIGITS = 13
 LOOKUP_WINDOW_SECONDS = 60
 _recent_lookups: dict[int, deque[float]] = defaultdict(deque)
+_lookups_lock = threading.Lock()
 
 
 def may_look_up(user_id: int) -> bool:
-    now = time.monotonic()
-    recent = _recent_lookups[user_id]
-    while recent and now - recent[0] > LOOKUP_WINDOW_SECONDS:
-        recent.popleft()
-    if len(recent) >= MAX_BARCODE_LOOKUPS_PER_MINUTE:
-        return False
-    recent.append(now)
-    return True
+    # Routes run in a thread pool: without the lock two requests from one person could both
+    # try to drop the same old entry.
+    with _lookups_lock:
+        now = time.monotonic()
+        recent = _recent_lookups[user_id]
+        while recent and now - recent[0] > LOOKUP_WINDOW_SECONDS:
+            recent.popleft()
+        if len(recent) >= MAX_BARCODE_LOOKUPS_PER_MINUTE:
+            return False
+        recent.append(now)
+        return True
 
 
 def normalize_query(query: str) -> str:
@@ -159,6 +164,8 @@ def food_by_barcode(
     if stored and stored.serving_g is not None:
         return stored  # already complete: no need to ask again
     if not may_look_up(user.id):
+        if stored:
+            return stored  # over the limit, but this one needs no lookup to answer
         raise HTTPException(status_code=429, detail="Too many barcode lookups. Try again in a minute.")
     try:
         found = lookup(code)

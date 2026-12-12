@@ -297,6 +297,9 @@ def test_a_corrected_recipe_does_not_rewrite_what_was_logged_before(ready, sessi
 
     assert relogged["calories"] == pytest.approx(logged["calories"] + 100, abs=0.1)
     assert relogged["food"]["id"] != logged["food"]["id"]
+    # The two foods can be told apart wherever foods are listed.
+    names = [f["name"] for f in ready.get("/api/foods/recent").json()]
+    assert names == ["Greek Yogurt Berry Parfait", "Greek Yogurt Berry Parfait (earlier version)"]
     # Yesterday still shows what was eaten as it was counted then.
     assert ready.get("/api/log", params={"date": yesterday}).json()["totals"]["calories"] == logged["calories"]
 
@@ -333,6 +336,10 @@ def test_each_recipe_says_how_many_servings_one_entry_can_hold(ready):
     assert ready.post(f"/api/recipes/{HEAVIEST}/log", json={"date": TODAY, "servings": most}).status_code == 201
     over = ready.post(f"/api/recipes/{HEAVIEST}/log", json={"date": TODAY, "servings": most + 0.25})
     assert over.status_code == 422 and f"up to {most:g} servings" in over.json()["detail"]
+    # The rule is grams, not the rounded step: an amount between steps that still fits is accepted.
+    just_fits = 5000 / serving_grams(LIBRARY[HEAVIEST])
+    if most < just_fits:
+        assert ready.post(f"/api/recipes/{HEAVIEST}/log", json={"date": TODAY, "servings": just_fits}).status_code == 201
 
 
 def test_saved_choices_the_library_no_longer_has_are_dropped_not_fatal(ready, session_factory):
