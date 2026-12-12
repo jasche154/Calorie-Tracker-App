@@ -1,12 +1,17 @@
 // What the user calls each API field. The limits in the messages are metric, so say so.
 const FIELD_LABELS = {
+  email: 'Email', code: 'Code', birth_date: 'Date of birth',
   weight_kg: 'Weight (kg)', height_cm: 'Height (cm)', age: 'Age', grams: 'Amount (g)', date: 'Date',
   name: 'Name', calories: 'Calories', protein: 'Protein', carbs: 'Carbs', fat: 'Fat', q: 'Search',
 }
 
 function describeValidationError({ loc, msg }) {
   const field = loc?.at(-1)
-  const text = String(msg ?? '').replace(/^Value error, /, '').replace(/^Input should be/, 'should be')
+  const text = String(msg ?? '')
+    .replace(/^Value error, /, '')
+    .replace(/^Input should be/, 'should be')
+    // Pydantic quotes the whole regular expression; nobody needs to read that.
+    .replace(/^String should match pattern.*$/, field === 'email' ? 'enter a full address, like name@example.com' : 'is not in the expected format')
   return `${FIELD_LABELS[field] ?? field ?? 'Request'}: ${text}`
 }
 

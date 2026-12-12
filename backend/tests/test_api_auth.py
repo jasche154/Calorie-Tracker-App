@@ -123,6 +123,16 @@ def test_a_stranger_cannot_use_up_someone_elses_codes(anon_client, mailer):
     assert sign_in(anon_client, mailer).status_code == 200
 
 
+def test_addresses_in_one_ipv6_site_count_as_one_caller(anon_client, mailer):
+    for i in range(auth.MAX_CODES_PER_EMAIL_FROM_ONE_IP):
+        with browser_at(f"2001:db8:1:2::{i + 1}") as browser:
+            assert browser.post("/api/auth/request-code", json={"email": USER_EMAIL}).status_code == 202
+    with browser_at("2001:db8:1:2:ffff::9") as same_site:
+        assert same_site.post("/api/auth/request-code", json={"email": USER_EMAIL}).status_code == 429
+    with browser_at("2001:db8:1:3::1") as another_site:
+        assert another_site.post("/api/auth/request-code", json={"email": USER_EMAIL}).status_code == 202
+
+
 def test_one_email_has_an_overall_cap_whatever_the_address(anon_client, mailer, monkeypatch):
     monkeypatch.setattr(auth, "MAX_CODES_PER_EMAIL", 3)
     for i in range(3):
@@ -168,6 +178,11 @@ def test_same_answer_whether_or_not_the_account_exists(anon_client, mailer):
     assert (known.status_code, known.json()) == (unknown.status_code, unknown.json())
 
 
+def test_ordinary_addresses_are_accepted(anon_client, mailer):
+    for email in ("first.last+tag@sub.example.co", "a_b-c@example-site.org"):
+        assert anon_client.post("/api/auth/request-code", json={"email": email}).status_code == 202
+
+
 def test_mail_outage_is_reported(anon_client, mailer):
     mailer.fail = True
     assert anon_client.post("/api/auth/request-code", json={"email": USER_EMAIL}).status_code == 502
@@ -177,6 +192,9 @@ def test_mail_outage_is_reported(anon_client, mailer):
     "", "no-at-sign", "a@b", "two words@example.com",
     # Characters that would add recipients or break out of the To header:
     "x,victim@example.com", "x;victim@example.com", "a<b@example.com", 'a"b@example.com', "a@exa(mple).com",
+    # Characters an old mail relay could read as routing:
+    "a%victim.example@relay.example", "a!b@example.com", "a|b@example.com", "a/b@example.com",
+    "me@localhost",
 ])
 def test_bad_email_is_rejected(anon_client, email):
     assert anon_client.post("/api/auth/request-code", json={"email": email}).status_code == 422
@@ -198,6 +216,29 @@ def test_under_13_is_refused_and_nothing_is_kept(anon_client, mailer, session_fa
     assert "set-cookie" not in r.headers
     assert count(session_factory, User) == 0
     assert count(session_factory, LoginCode) == 0
+
+
+def test_under_13_refusal_does_not_reset_the_rate_limit(anon_client, mailer):
+    for _ in range(auth.MAX_CODES_PER_EMAIL_FROM_ONE_IP - 1):
+        request_code(anon_client, mailer)
+    assert sign_in(anon_client, mailer, birth_date=birth_date_for_age(12)).status_code == 403
+    # Four earlier requests still count; only the used code is gone.
+    assert anon_client.post("/api/auth/request-code", json={"email": USER_EMAIL}).status_code == 202
+    assert anon_client.post("/api/auth/request-code", json={"email": USER_EMAIL}).status_code == 429
+
+
+@pytest.mark.parametrize("birth_date", ["1899-12-31", (date.today() + timedelta(days=1)).isoformat()])
+def test_impossible_birth_dates_are_rejected(anon_client, mailer, session_factory, birth_date):
+    assert sign_in(anon_client, mailer, birth_date=birth_date).status_code == 422
+    assert count(session_factory, User) == 0
+
+
+def test_a_very_old_person_can_still_use_the_calculator(anon_client, mailer):
+    assert sign_in(anon_client, mailer, birth_date="1901-01-01").json()["age"] == auth.MAX_CALCULATOR_AGE
+    saved = anon_client.put("/api/profile", json=PROFILE)
+    assert saved.status_code == 200
+    assert saved.json()["profile"]["age"] == auth.MAX_CALCULATOR_AGE
+    assert anon_client.get("/api/account/export").status_code == 200
 
 
 def test_thirteen_is_old_enough(anon_client, mailer):
@@ -335,7 +376,7 @@ def add_data_from_before_accounts(session_factory):
         db.commit()
 
 
-def test_on_a_server_the_first_visitor_does_not_get_the_existing_data(anon_client, mailer, session_factory, monkeypatch):
+def test_on_a_server_the_first_visitor_does_not_get_the_existing_data(anon_client, mailer, provider, session_factory, monkeypatch):
     add_data_from_before_accounts(session_factory)
     monkeypatch.setattr(settings, "DEV_MODE", False)
     monkeypatch.setattr(settings, "ADOPT_EXISTING_DATA_FOR", OTHER_EMAIL)
@@ -343,12 +384,30 @@ def test_on_a_server_the_first_visitor_does_not_get_the_existing_data(anon_clien
     sign_in(anon_client, mailer)
     assert anon_client.get("/api/profile").status_code == 404
     assert anon_client.get("/api/weights").json() == []
+    # The old custom food has no owner, but that does not make it a shared food.
+    assert anon_client.post("/api/log", json={"date": "2026-10-01", "food_id": 1, "grams": 100}).status_code == 404
+    provider.fail = True
+    assert anon_client.get("/api/foods/search", params={"q": "old custom"}).status_code == 502
+    provider.fail = False
 
     # The address the operator named gets it, even though it is not the first account.
     with TestClient(app) as owner:
         sign_in(owner, mailer, email=OTHER_EMAIL)
         assert owner.get("/api/profile").json()["profile"]["weight_kg"] == 80
         assert len(owner.get("/api/weights").json()) == 1
+
+
+def test_owner_named_after_their_account_exists_gets_the_data_at_the_next_sign_in(anon_client, mailer, session_factory, monkeypatch):
+    add_data_from_before_accounts(session_factory)
+    monkeypatch.setattr(settings, "DEV_MODE", False)
+    sign_in(anon_client, mailer)
+    assert anon_client.get("/api/profile").status_code == 404
+
+    monkeypatch.setattr(settings, "ADOPT_EXISTING_DATA_FOR", USER_EMAIL)
+    anon_client.post("/api/auth/logout")
+    code = request_code(anon_client, mailer)
+    anon_client.post("/api/auth/verify", json={"email": USER_EMAIL, "code": code})
+    assert anon_client.get("/api/profile").json()["profile"]["weight_kg"] == 80
 
 
 def test_first_account_adopts_data_from_before_accounts_and_the_second_does_not(anon_client, mailer, session_factory):

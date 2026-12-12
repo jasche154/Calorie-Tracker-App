@@ -3,7 +3,7 @@ from datetime import date as Date
 from typing import Annotated
 
 from fastapi import APIRouter, Cookie, Depends, HTTPException, Request, Response
-from pydantic import BaseModel, Field, StringConstraints
+from pydantic import AfterValidator, BaseModel, Field, StringConstraints
 from sqlalchemy.orm import Session
 
 import auth
@@ -16,11 +16,20 @@ from schemas import FoodOut, WeightOut
 
 router = APIRouter(prefix="/api", tags=["auth"])
 
-# Deliberately strict about characters that mean something in a mail header (, ; < > ( ) " \\).
-EMAIL_PART = r'[^@\s,;<>()"\\]+'
-EMAIL_PATTERN = rf"^{EMAIL_PART}@{EMAIL_PART}\.{EMAIL_PART}$"
+# An allow-list, not a full RFC parser: nothing that means something in a mail header or to an
+# old relay (, ; < > ( ) " % ! | /) can appear, at the cost of refusing a few exotic addresses.
+EMAIL_PATTERN = r"^[A-Za-z0-9._+-]+@[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)+$"
 # Trimmed and lower-cased on the way in, so "  Me@Example.com " is the same account as "me@example.com".
 Email = Annotated[str, StringConstraints(strip_whitespace=True, to_lower=True, max_length=254, pattern=EMAIL_PATTERN)]
+
+
+def _check_birth_date(value: Date) -> Date:
+    if not auth.EARLIEST_BIRTH_DATE <= value <= Date.today():
+        raise ValueError("Enter your real date of birth")
+    return value
+
+
+BirthDate = Annotated[Date, AfterValidator(_check_birth_date)]
 
 
 class EmailIn(BaseModel):
@@ -30,7 +39,7 @@ class EmailIn(BaseModel):
 class VerifyIn(EmailIn):
     code: str = Field(pattern=rf"^\d{{{auth.CODE_DIGITS}}}$")
     # Only when creating an account:
-    birth_date: Date | None = None
+    birth_date: BirthDate | None = None
     consent: bool = False
 
 
@@ -59,7 +68,7 @@ def request_code(
     db: Session = Depends(get_db), mailer=Depends(get_mailer),
 ) -> dict:
     email = body.email
-    ip = request.client.host if request.client else None
+    ip = auth.rate_limit_key(request.client.host if request.client else None)
     now = utcnow()
     db.query(LoginCode).filter(LoginCode.created_at < now - auth.RATE_WINDOW).delete()
     if too_many_codes(db, email, ip, now - auth.RATE_WINDOW):
@@ -82,13 +91,14 @@ def request_code(
     return {"detail": "If that address can receive email, a code is on its way."}
 
 
-def create_user(db: Session, email: str, body: VerifyIn) -> User:
+def create_user(db: Session, email: str, body: VerifyIn, login: LoginCode) -> User:
     if body.birth_date is None:
         # The code stays valid, so they can go back, choose "Create account" and reuse it.
         raise HTTPException(status_code=409, detail="There is no account for this email yet. Choose Create account.")
     if auth.age_on(body.birth_date, Date.today()) < auth.MIN_AGE:
-        # Keep nothing about someone under the minimum age, not even the pending code.
-        db.query(LoginCode).filter_by(email=email).delete()
+        # Keep nothing about someone under the minimum age, not even the code they used. Other
+        # rows for the address stay: they are what the rate limits count.
+        db.delete(login)
         db.commit()
         raise HTTPException(status_code=403, detail="Sorry, you can't use this app.")
     if not body.consent:
@@ -96,7 +106,6 @@ def create_user(db: Session, email: str, body: VerifyIn) -> User:
     user = User(email=email, birth_date=body.birth_date, consented_at=utcnow())
     db.add(user)
     db.flush()
-    auth.adopt_rows_from_before_accounts(db, user)
     return user
 
 
@@ -137,7 +146,9 @@ def verify(
     if not auth.codes_match(login, email, body.code):
         raise HTTPException(status_code=400, detail="That code is not right. Check the newest email and try again.")
 
-    user = db.query(User).filter_by(email=email).first() or create_user(db, email, body)
+    user = db.query(User).filter_by(email=email).first() or create_user(db, email, body, login)
+    # On every sign-in, not only the first: the operator may name the owner after the account exists.
+    auth.adopt_rows_from_before_accounts(db, user)
     db.delete(login)  # one use only
     db.query(UserSession).filter(UserSession.expires_at <= now).delete()
     token = auth.start_session(db, user)

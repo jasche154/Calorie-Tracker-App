@@ -71,7 +71,13 @@ export default function App() {
       })
   }
   const showSignIn = () => {
+    // Everything belonging to the person who was signed in goes, so the next one never sees it.
     setMe(null)
+    setProfile(null)
+    setTargets(null)
+    setLog(null)
+    setError('')
+    setTargetsWarning('')
     setTab('today')
     setStatus('signed-out')
   }

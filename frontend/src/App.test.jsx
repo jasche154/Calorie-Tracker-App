@@ -39,6 +39,30 @@ it('shows the sign-in screen when there is no session, then the app once signed 
   expect(await screen.findByRole('heading', { name: "Today's log" })).toBeInTheDocument()
 })
 
+it('shows nothing of the previous person after someone else signs in', async () => {
+  const user = userEvent.setup()
+  const entry = { id: 3, grams: 200, calories: 330, protein: 62, food: { id: 1, name: 'Chicken breast' } }
+  api.getLog.mockResolvedValueOnce({ ...EMPTY_LOG, entries: [entry] }).mockReturnValue(new Promise(() => {}))
+  vi.spyOn(api, 'getProfile').mockResolvedValue(READY)
+  vi.spyOn(api, 'signOut').mockResolvedValue(null)
+  vi.spyOn(api, 'requestCode').mockResolvedValue({})
+  vi.spyOn(api, 'verifyCode').mockResolvedValue({ ...ME, id: 2, email: 'other@example.com' })
+  render(<App />)
+  expect(await screen.findByText('Chicken breast')).toBeInTheDocument()
+
+  await user.click(screen.getByRole('button', { name: 'Account' }))
+  await user.click(screen.getByRole('button', { name: 'Sign out' }))
+  await user.click(await screen.findByRole('button', { name: 'Sign in' }))
+  await user.type(screen.getByLabelText('Email'), 'other@example.com')
+  await user.click(screen.getByRole('button', { name: 'Email me a code' }))
+  await user.type(await screen.findByLabelText('6-digit code'), '123456')
+  await user.click(screen.getByRole('button', { name: 'Sign in' }))
+
+  // The second person's log has not arrived yet; the first person's must not fill the gap.
+  expect(await screen.findByRole('heading', { name: 'Weigh-in' })).toBeInTheDocument()
+  expect(screen.queryByText('Chicken breast')).not.toBeInTheDocument()
+})
+
 it('signs out from the account page', async () => {
   const user = userEvent.setup()
   vi.spyOn(api, 'getProfile').mockResolvedValue(READY)

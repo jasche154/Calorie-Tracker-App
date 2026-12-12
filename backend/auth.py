@@ -25,9 +25,12 @@ import settings
 from database import get_db
 from models import Food, FoodLog, LoginCode, Profile, User, UserSession, WeightEntry, utcnow
 
-SESSION_COOKIE = "session"
-LOGIN_COOKIE = "login_request"
 COOKIE_SECURE = not settings.DEV_MODE
+# The __Host- prefix makes browsers refuse a cookie of this name set by a sibling subdomain.
+# It requires Secure, so plain-http development uses the bare names.
+COOKIE_PREFIX = "__Host-" if COOKIE_SECURE else ""
+SESSION_COOKIE = f"{COOKIE_PREFIX}session"
+LOGIN_COOKIE = f"{COOKIE_PREFIX}login_request"
 SESSION_TTL = timedelta(days=30)
 CODE_TTL = timedelta(minutes=10)
 CODE_DIGITS = 6
@@ -38,9 +41,14 @@ RATE_WINDOW = timedelta(hours=1)
 MAX_CODES_PER_EMAIL_FROM_ONE_IP = 5
 MAX_CODES_PER_EMAIL = 20
 MAX_CODES_PER_IP = 30
+CUSTOM_SOURCE = "custom"
 # Below this age the app may not collect anything (US COPPA). Under ADULT_AGE the calculator
 # applies its stricter rules.
 MIN_AGE = 13
+EARLIEST_BIRTH_DATE = Date(1900, 1, 1)
+# The calculator's formulas are not meant for ages beyond this; older people get this age's numbers.
+MAX_CALCULATOR_AGE = 100
+IPV6_SITE_PREFIX = 64
 
 
 def hash_code(email: str, code: str) -> str:
@@ -63,7 +71,25 @@ def age_on(birth_date: Date, today: Date) -> int:
 
 
 def age_of(user: User) -> int:
-    return age_on(user.birth_date, Date.today())
+    return min(age_on(user.birth_date, Date.today()), MAX_CALCULATOR_AGE)
+
+
+def rate_limit_key(ip: str | None) -> str | None:
+    """The address as counted by the rate limits: one IPv6 site (/64) is one caller,
+    since a single connection can use any address inside it."""
+    try:
+        parsed = ipaddress.ip_address(ip or "")
+    except ValueError:
+        return ip
+    if parsed.version == 6:
+        return str(ipaddress.ip_network((parsed, IPV6_SITE_PREFIX), strict=False).network_address)
+    return ip
+
+
+def food_is_usable_by(food: Food, user: User) -> bool:
+    """Shared foods (from Open Food Facts) and the person's own. A custom food with no
+    owner is left over from before accounts and belongs to nobody until it is adopted."""
+    return food.owner_id == user.id or (food.owner_id is None and food.source != CUSTOM_SOURCE)
 
 
 def codes_match(login: LoginCode, email: str, code: str) -> bool:

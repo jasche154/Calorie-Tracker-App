@@ -32,6 +32,11 @@ describe('request errors', () => {
     )
   })
 
+  it('does not show a regular expression to someone who mistyped their email', async () => {
+    respond(422, { detail: [{ loc: ['body', 'email'], msg: "String should match pattern '^[A-Za-z0-9._+-]+@'" }] })
+    await expect(api.requestCode('me@localhost')).rejects.toThrow('Email: enter a full address, like name@example.com')
+  })
+
   it('survives a validation item without a message or field', async () => {
     respond(422, { detail: [{}] })
     await expect(api.addWeight({})).rejects.toThrow('Request: ')

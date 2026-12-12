@@ -2,6 +2,7 @@
 import logging
 import os
 import smtplib
+import ssl
 from email.message import EmailMessage
 
 import settings
@@ -35,7 +36,8 @@ def send_login_code(email: str, code: str) -> None:
     )
     try:
         with smtplib.SMTP(host, int(os.getenv("SMTP_PORT", "587")), timeout=SMTP_TIMEOUT_SECONDS) as smtp:
-            smtp.starttls()
+            # With a context the server's certificate is checked; without one it is not.
+            smtp.starttls(context=ssl.create_default_context())
             if os.getenv("SMTP_USER"):
                 smtp.login(os.environ["SMTP_USER"], os.getenv("SMTP_PASSWORD", ""))
             # Explicit recipient: never let the To header decide who receives a code.

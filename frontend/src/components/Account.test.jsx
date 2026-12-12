@@ -33,7 +33,10 @@ it('downloads the export as a file', async () => {
   await userEvent.click(screen.getByRole('button', { name: 'Download my data' }))
 
   expect(click).toHaveBeenCalledOnce()
-  expect(URL.revokeObjectURL).toHaveBeenCalledWith('blob:export')
+  expect(click.mock.contexts[0].download).toBe('my-data.json')
+  // The URL is released later, not straight away: some browsers cancel the download otherwise.
+  expect(URL.revokeObjectURL).not.toHaveBeenCalled()
+  expect(document.querySelector('a[download]')).toBeNull()
 })
 
 it('says so when signing out fails and stays signed in', async () => {

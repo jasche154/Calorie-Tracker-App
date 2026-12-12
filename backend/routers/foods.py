@@ -71,7 +71,8 @@ def search_foods(
         # API down — fall back to whatever matching foods we already have locally.
         local = (
             db.query(Food)
-            .filter(Food.owner_id.is_(None) | (Food.owner_id == user.id))
+            # Shared foods and the person's own; never an unowned custom food (see auth.food_is_usable_by).
+            .filter((Food.owner_id == user.id) | (Food.owner_id.is_(None) & (Food.source != auth.CUSTOM_SOURCE)))
             .filter(Food.name.ilike(name_pattern(query), escape="\\"))
             .limit(LOCAL_FALLBACK_LIMIT)
             .all()
