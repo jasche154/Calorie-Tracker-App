@@ -285,6 +285,14 @@ def test_barcode_lookups_are_limited_per_person(client, provider, monkeypatch):
     assert client.get("/api/foods/barcode/10000003").status_code == 404
 
 
+def test_over_the_lookup_limit_a_stored_product_is_still_answered(client, provider, monkeypatch):
+    provider.foods = [{**COLA, "serving_g": None, "serving_label": None}]  # stored, but incomplete
+    client.get("/api/foods/search", params={"q": "cola"})
+    monkeypatch.setattr(foods, "MAX_BARCODE_LOOKUPS_PER_MINUTE", 0)
+    assert client.get("/api/foods/barcode/5449000000996").json()["name"] == "Cola"
+    assert client.get("/api/foods/barcode/10000001").status_code == 429
+
+
 def test_barcode_digits_must_be_ascii(client, provider):
     arabic_indic = "١٢٣٤٥٦٧٨"  # eight digits, as str.isdigit() sees them
     assert client.get(f"/api/foods/barcode/{arabic_indic}").status_code == 422

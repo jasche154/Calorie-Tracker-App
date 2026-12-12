@@ -14,6 +14,8 @@ const READY = {
 }
 const EMPTY_LOG = { entries: [], totals: { calories: 0, protein: 0, carbs: 0, fat: 0 } }
 const ME = { id: 1, email: 'user@example.com', age: 30, is_minor: false }
+const TRAINING = { focus: 'everything', experience: 'beginner', days_per_week: 3, equipment: ['bodyweight'], is_set: true }
+const NO_PROFILE = () => Object.assign(new Error('No profile yet'), { status: 404 })
 const offline = () => new Error('Failed to fetch')
 const signedOut = () => Object.assign(new Error('Sign in to continue'), { status: 401 })
 
@@ -23,6 +25,8 @@ beforeEach(() => {
   vi.spyOn(api, 'getLog').mockImplementation(async (date) => ({ ...EMPTY_LOG, date }))
   vi.spyOn(api, 'getWeights').mockResolvedValue([])
   vi.spyOn(api, 'recentFoods').mockResolvedValue([])
+  vi.spyOn(api, 'getTrainingPrefs').mockResolvedValue(TRAINING)
+  vi.spyOn(api, 'getRatings').mockResolvedValue([])
 })
 afterEach(() => vi.useRealTimers())
 
@@ -294,6 +298,77 @@ it("does not leave one day's log on screen when another day fails to load", asyn
   expect(await screen.findByRole('alert')).toHaveTextContent('Failed to fetch')
   // Today's entries must not pass for yesterday's.
   expect(screen.queryByText('Chicken breast')).not.toBeInTheDocument()
+})
+
+it('asks a new person what they want the app for, and lets them skip it', async () => {
+  const user = userEvent.setup()
+  api.getTrainingPrefs.mockResolvedValue({ ...TRAINING, is_set: false })
+  vi.spyOn(api, 'getProfile').mockRejectedValue(NO_PROFILE())
+  vi.spyOn(api, 'saveTrainingPrefs')
+  render(<App />)
+  expect(await screen.findByRole('group', { name: 'What do you want to use this for?' })).toBeInTheDocument()
+
+  await user.click(screen.getByRole('button', { name: 'Skip for now' }))
+
+  expect(await screen.findByRole('heading', { name: "Let's estimate your targets" })).toBeInTheDocument()
+  expect(api.saveTrainingPrefs).not.toHaveBeenCalled()
+})
+
+it('takes someone who is here for nutrition straight on, and never shows them the Train tab', async () => {
+  const user = userEvent.setup()
+  api.getTrainingPrefs.mockResolvedValue({ ...TRAINING, is_set: false })
+  vi.spyOn(api, 'getProfile').mockRejectedValue(NO_PROFILE())
+  vi.spyOn(api, 'saveTrainingPrefs').mockImplementation(async (prefs) => ({ ...prefs, is_set: true }))
+  vi.spyOn(api, 'calculate').mockResolvedValue(TARGETS)
+  vi.spyOn(api, 'saveProfile').mockResolvedValue(READY)
+  render(<App />)
+  await user.click(await screen.findByRole('button', { name: 'Nutrition' }))
+  await user.click(screen.getByRole('button', { name: 'Continue' }))
+
+  await user.type(await screen.findByLabelText('Height (ft)'), '5')
+  await user.type(screen.getByLabelText('Weight (lb)'), '176')
+  await user.click(screen.getByRole('button', { name: 'Calculate' }))
+  await user.click(await screen.findByRole('button', { name: 'Save & start tracking' }))
+
+  expect(await screen.findByRole('heading', { name: "Today's log" })).toBeInTheDocument()
+  expect(screen.queryByRole('button', { name: 'Train' })).not.toBeInTheDocument()
+})
+
+it('opens the Train tab, and hides it once the app is set to nutrition only', async () => {
+  const user = userEvent.setup()
+  vi.spyOn(api, 'getProfile').mockResolvedValue(READY)
+  vi.spyOn(api, 'getPlan').mockReturnValue(new Promise(() => {}))
+  vi.spyOn(api, 'getConsistency').mockReturnValue(new Promise(() => {}))
+  vi.spyOn(api, 'getWorkouts').mockReturnValue(new Promise(() => {}))
+  vi.spyOn(api, 'saveTrainingPrefs').mockImplementation(async (prefs) => ({ ...prefs, is_set: true }))
+  render(<App />)
+  await user.click(await screen.findByRole('button', { name: 'Train' }))
+  expect(screen.getByText('Loading your plan…')).toBeInTheDocument()
+
+  await user.click(screen.getByRole('button', { name: 'Account' }))
+  await user.click(screen.getByRole('button', { name: 'Nutrition' }))
+  await user.click(screen.getByRole('button', { name: 'Save' }))
+
+  await vi.waitFor(() => expect(screen.queryByRole('button', { name: 'Train' })).not.toBeInTheDocument())
+  expect(api.saveTrainingPrefs).toHaveBeenCalledWith(expect.objectContaining({ focus: 'nutrition' }))
+})
+
+it('opens as usual, asking nothing, when the training choices cannot be loaded', async () => {
+  api.getTrainingPrefs.mockRejectedValue(offline())
+  vi.spyOn(api, 'getProfile').mockRejectedValue(NO_PROFILE())
+  render(<App />)
+  expect(await screen.findByRole('heading', { name: "Let's estimate your targets" })).toBeInTheDocument()
+})
+
+it('does not offer a training form filled with defaults when the saved choices could not be loaded', async () => {
+  const user = userEvent.setup()
+  api.getTrainingPrefs.mockRejectedValue(offline())
+  vi.spyOn(api, 'getProfile').mockResolvedValue(READY)
+  render(<App />)
+  await user.click(await screen.findByRole('button', { name: 'Account' }))
+  // Saving such a form would overwrite what the person really chose.
+  expect(screen.getByText(/training settings could not be loaded/)).toBeInTheDocument()
+  expect(screen.queryByRole('group', { name: 'What do you want to use this for?' })).not.toBeInTheDocument()
 })
 
 it('opens recipe ideas from their own tab, and logging one there reloads the day', async () => {

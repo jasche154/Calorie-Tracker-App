@@ -216,6 +216,33 @@ button.danger { background: var(--danger); border-color: var(--danger); }
 .fineprint p { margin: 0 0 6px; }
 .fineprint a { color: inherit; }
 
+/* Training */
+.training-form { display: grid; gap: 16px; }
+.training-form__row { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 16px; }
+.equipment { border: 0; padding: 0; margin: 0; display: grid; gap: 8px; }
+.equipment legend { font-size: 0.8rem; font-weight: 600; color: var(--muted); text-transform: uppercase; letter-spacing: 0.06em; }
+.equipment p { margin: 0; }
+.plan-notes { margin: 0 0 12px; padding-left: 20px; color: var(--muted); }
+/* Under 18: technique and supervision come before anything else on the page. */
+.plan-notes--first { padding: 12px 12px 12px 32px; border-left: 4px solid var(--protein); background: var(--paper); border-radius: var(--radius-sm); color: var(--ink); font-weight: 600; }
+.consistency { margin: 0 0 8px; font-family: var(--font-display); font-size: 1.1rem; color: var(--protein); }
+.train__subhead { font-family: var(--font-display); font-size: 1.1rem; margin: 0 0 12px; }
+.train summary { cursor: pointer; font-family: var(--font-display); font-weight: 600; }
+.train summary:focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
+.train details[open] summary { margin-bottom: 12px; }
+.exercises { list-style: none; padding: 0; margin: 0; }
+.exercise { display: grid; gap: 8px; padding: 16px 0; border-bottom: 1px solid var(--line); }
+.exercise:first-child { padding-top: 0; }
+.exercise p, .exercise h3 { margin: 0; }
+.exercise__head { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: baseline; gap: 4px 12px; }
+.cues { margin: 0; padding-left: 20px; font-size: 0.9rem; }
+.exercise__log { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 8px; }
+.exercise__log input { width: 76px; }
+.exercise__planned { background: transparent; color: var(--ink); border-color: var(--line-strong); }
+.exercise__actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; }
+.exercise__actions a { color: var(--ink); font-weight: 600; }
+.workout__save { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
+
 /* Charts */
 .charts .range { margin-bottom: 16px; }
 .chart-pair { display: grid; grid-template-columns: 1fr 1fr; gap: 20px; }

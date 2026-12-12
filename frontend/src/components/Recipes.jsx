@@ -75,11 +75,18 @@ export default function Recipes({ today, onLogged }) {
   const ideasHeading = useRef(null)
   const latestSearch = useRef(0)
   const latestSave = useRef(0)
+  // What the server is known to hold: put back at once when a save fails.
+  const confirmedSettings = useRef(null)
 
   useEffect(() => {
     let isCurrent = true
     Promise.all([api.recipeOptions(), api.recipePreferences()])
-      .then(([loaded, preferences]) => { if (isCurrent) { setOptions(loaded); setSettings(preferences.settings) } })
+      .then(([loaded, preferences]) => {
+        if (!isCurrent) return
+        setOptions(loaded)
+        setSettings(preferences.settings)
+        confirmedSettings.current = preferences.settings
+      })
       // Ideas still work without the filters.
       .catch((err) => { if (isCurrent) setSetupError(`The filters could not be loaded: ${err.message}`) })
     return () => { isCurrent = false }
@@ -115,14 +122,24 @@ export default function Recipes({ today, onLogged }) {
     try {
       const saved = (await api.saveRecipeSettings(next)).settings
       // Two quick changes: the answer to the first must not undo the second on screen.
+      confirmedSettings.current = saved
       if (request !== latestSave.current) return
       setSettings(saved)
       reloadIdeas()
       if (search.results) runSearch(search.query)
     } catch (err) {
       if (request !== latestSave.current) return
-      // Show what the server actually holds, rather than guess from an older copy.
-      api.recipePreferences().then((current) => setSettings(current.settings)).catch(() => {})
+      if (confirmedSettings.current) setSettings(confirmedSettings.current)
+      // An earlier save may have gone through unseen: ask what the server holds, if it answers.
+      api.recipePreferences()
+        .then((current) => {
+          confirmedSettings.current = current.settings
+          if (request !== latestSave.current) return
+          setSettings(current.settings)
+          reloadIdeas()
+          if (search.results) runSearch(search.query)
+        })
+        .catch(() => {})
       setSetupError(`Your choice could not be saved: ${err.message}`)
     }
   }

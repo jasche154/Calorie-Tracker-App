@@ -1,6 +1,5 @@
 import pytest
-from conftest import PROFILE
-from sqlalchemy.orm import Query
+from conftest import PROFILE, lose_next_lookup
 
 from models import SearchCache, WeightEntry
 
@@ -48,20 +47,6 @@ def test_racing_second_profile_insert_is_a_conflict_not_a_second_row(client, mon
     assert r.status_code == 409
     monkeypatch.undo()
     assert client.get("/api/profile").json()["profile"] == {**PROFILE, "id": 1}
-
-
-def lose_next_lookup(monkeypatch, model):
-    """Make the next lookup of `model` miss, as it does for the request that loses a race."""
-    real_first = Query.first
-    state = {"missed": False}
-
-    def first(self):
-        if not state["missed"] and self.column_descriptions[0]["entity"] is model:
-            state["missed"] = True
-            return None
-        return real_first(self)
-
-    monkeypatch.setattr(Query, "first", first)
 
 
 def test_racing_weigh_in_for_the_same_date_is_a_conflict(client, monkeypatch):

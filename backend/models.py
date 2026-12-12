@@ -141,6 +141,58 @@ class WeightEntry(Base):
     weight_kg: Mapped[float] = mapped_column(Float)
 
 
+class TrainingPrefs(Base):
+    """What the person said they want from the app. No row means they were never asked or skipped."""
+
+    __tablename__ = "training_prefs"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id"), unique=True)
+    focus: Mapped[str] = mapped_column(String(12))
+    experience: Mapped[str] = mapped_column(String(12))
+    days_per_week: Mapped[int] = mapped_column(Integer)
+    equipment: Mapped[list] = mapped_column(JSON)
+
+
+class ExercisePref(Base):
+    """A thumbs up or down on one exercise of the library (ids from data/exercises.json)."""
+
+    __tablename__ = "exercise_prefs"
+    __table_args__ = (UniqueConstraint("user_id", "exercise_id"),)
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id"), index=True)
+    exercise_id: Mapped[str] = mapped_column(String(100))
+    liked: Mapped[bool] = mapped_column(Boolean)
+
+
+class WorkoutPlan(Base):
+    """The person's current plan, kept so it is the same on every visit."""
+
+    __tablename__ = "workout_plans"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id"), unique=True)
+    # What the plan was built from; when these no longer match, the plan is rebuilt.
+    inputs: Mapped[dict] = mapped_column(JSON)
+    plan: Mapped[dict] = mapped_column(JSON)
+    # Per slot id, every exercise already shown there, so a swap never offers one twice.
+    offered: Mapped[dict] = mapped_column(JSON)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
+
+
+class WorkoutSession(Base):
+    __tablename__ = "workout_sessions"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id"), index=True)
+    date: Mapped[date] = mapped_column(Date, index=True)
+    # The plan day it was logged against; plans change, so this is a label, not a reference.
+    day_name: Mapped[str | None] = mapped_column(String(60))
+    # [{"exercise_id": str, "sets": [{"weight_kg": float | None, "reps": int}]}], weights in kg.
+    exercises: Mapped[list] = mapped_column(JSON)
+
+
 class RecipePreference(Base):
     """A thumbs up or down on one recipe of the built-in library. No row means no opinion."""
 

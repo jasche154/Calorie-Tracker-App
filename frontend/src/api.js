@@ -4,6 +4,7 @@ const FIELD_LABELS = {
   weight_kg: 'Weight (kg)', height_cm: 'Height (cm)', age: 'Age', grams: 'Amount (g)', date: 'Date',
   name: 'Name', calories: 'Calories', protein: 'Protein', carbs: 'Carbs', fat: 'Fat', q: 'Search',
   serving_g: 'Serving size (g)', serving_label: 'Serving name', servings: 'Servings',
+  reps: 'Reps', days_per_week: 'Days per week', equipment: 'Equipment', experience: 'Experience',
   diet: 'Diet', styles: 'Styles', exclude_ingredients: 'Ingredients to leave out', meal_type: 'Meal',
 }
 
@@ -66,6 +67,21 @@ export const api = {
   addWeight: (entry) => request('/weights', { method: 'POST', body: entry }),
   deleteWeight: (id) => request(`/weights/${id}`, { method: 'DELETE' }),
   getProgress: (days) => request(`/progress?days=${days}&end=${today()}`),
+  getTrainingPrefs: () => request('/training/preferences'),
+  saveTrainingPrefs: (prefs) => request('/training/preferences', { method: 'PUT', body: prefs }),
+  getPlan: () => request('/training/plan'),
+  rebuildPlan: () => request('/training/plan/rebuild', { method: 'POST' }),
+  // The exercise being replaced goes along, so a page that is out of date cannot swap the wrong one.
+  swapExercise: (slotId, exerciseId) =>
+    request(`/training/plan/slots/${encodeURIComponent(slotId)}/swap`, { method: 'POST', body: { exercise_id: exerciseId } }),
+  getRatings: () => request('/training/ratings'),
+  // rating: 'up', 'down', or null to clear it.
+  rateExercise: (exerciseId, rating) =>
+    request(`/training/exercises/${encodeURIComponent(exerciseId)}/rating`, { method: 'PUT', body: { rating } }),
+  logWorkout: (session) => request('/training/sessions', { method: 'POST', body: session }),
+  getWorkouts: (limit) => request(`/training/sessions?limit=${limit}`),
+  deleteWorkout: (id) => request(`/training/sessions/${id}`, { method: 'DELETE' }),
+  getConsistency: () => request(`/training/consistency?today=${today()}`),
   recipeOptions: () => request('/recipes/options'),
   recipePreferences: () => request('/recipes/preferences'),
   saveRecipeSettings: (settings) => request('/recipes/preferences', { method: 'PUT', body: settings }),
@@ -134,4 +150,36 @@ export const weightLimits = (units) => ({
 export function toStoredKg(value, units) {
   const kg = Math.round(toKg(value, units) * 100) / 100
   return Math.min(Math.max(kg, WEIGHT_LIMITS_KG.min), WEIGHT_LIMITS_KG.max)
+}
+
+// Weights lifted: same limit as backend/routers/workout_log.py. The body-weight limits above do not apply.
+const MAX_LIFT_KG = 500
+
+export const liftWeightLimits = (units) => ({ min: 0, max: toDisplayWeight(MAX_LIFT_KG, units) })
+
+/** A typed lifting weight as the kg value to store (0.01 kg), held inside the API's range. */
+export function toStoredLiftKg(value, units) {
+  return Math.min(Math.max(Math.round(toKg(value, units) * 100) / 100, 0), MAX_LIFT_KG)
+}
+
+// The smallest change most gyms can load in pounds.
+const LB_PLATE_STEP = 2.5
+
+/**
+ * What to lift next and why, in the user's units: { weight, message }. In kg that is the planner's
+ * own answer. In lb a change of weight is one a gym can load (2.5 kg becomes 5 lb, not 5.5), counted
+ * from exactly what was lifted last time, and the advice is worded to match.
+ */
+export function targetInUnits(slot, units) {
+  const { weight_kg, step_kg, reason, message } = slot.targets
+  if (units !== 'imperial' || !step_kg) return { weight: toDisplayWeight(weight_kg, units), message }
+  const last = toDisplayWeight(weight_kg - step_kg, units)
+  // A step too small for a plate (a light dumbbell coming down) is shown as it is.
+  const step = Math.round(step_kg * LB_PER_KG / LB_PLATE_STEP) * LB_PLATE_STEP || toDisplayWeight(step_kg, units)
+  const weight = Math.round((last + step) * 10) / 10
+  // Same advice as backend/workout_progress.py, with the weights in pounds.
+  const advice = reason === 'add_weight'
+    ? `Every set reached ${slot.rep_max} reps, so add ${step} lb and aim for ${slot.rep_min}. Small jumps you can repeat beat big ones.`
+    : `Reps have dipped lately, which usually means fatigue, not failure. Drop to about ${weight} lb and build back up, or hold at ${last} lb. Showing up matters most.`
+  return { weight, message: advice }
 }

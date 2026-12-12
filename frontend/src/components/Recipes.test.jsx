@@ -291,3 +291,13 @@ it('keeps the second of two quick setting changes when the first answer comes ba
   expect(screen.getByLabelText('Vegetarian')).toBeChecked()
   expect(screen.getByLabelText('Gluten Free')).toBeChecked()
 })
+
+it('puts a failed choice back at once, even when the server cannot be asked what it holds', async () => {
+  await renderRecipes()
+  api.saveRecipeSettings.mockRejectedValue(new Error('Failed to fetch'))
+  api.recipePreferences.mockRejectedValue(new Error('Failed to fetch'))
+  await user.click(screen.getByLabelText('Vegetarian'))
+  expect(await screen.findByRole('alert')).toHaveTextContent('Your choice could not be saved')
+  expect(screen.getByLabelText('Vegetarian')).not.toBeChecked()
+  expect(screen.getByLabelText('Vegan')).toBeChecked()
+})

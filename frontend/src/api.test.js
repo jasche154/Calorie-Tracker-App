@@ -1,5 +1,8 @@
 import { describe, expect, it, vi } from 'vitest'
-import { api, formatDay, labelOf, setSignedOutHandler, shiftDate, toDisplayWeight, toStoredKg, weightLimits } from './api'
+import {
+  api, formatDay, labelOf, liftWeightLimits, setSignedOutHandler, shiftDate, targetInUnits, toDisplayWeight,
+  toStoredKg, toStoredLiftKg, weightLimits,
+} from './api'
 
 describe('weight limits', () => {
   it.each(['imperial', 'metric'])('every value the %s form accepts is stored inside the API range', (units) => {
@@ -15,6 +18,65 @@ describe('weight limits', () => {
 
   it('keeps a typed weight at 0.01 kg so it reads back unchanged', () => {
     expect(toDisplayWeight(toStoredKg(180, 'imperial'), 'imperial')).toBe(180)
+  })
+})
+
+describe('lifting weights', () => {
+  it.each(['imperial', 'metric'])('every value the %s form accepts is stored inside the API range', (units) => {
+    const { min, max } = liftWeightLimits(units)
+    expect(toStoredLiftKg(min, units)).toBe(0)
+    expect(toStoredLiftKg(max, units)).toBeLessThanOrEqual(500)
+    expect(toStoredLiftKg(max * 2, units)).toBe(500)
+  })
+
+  it('allows light weights that would be out of range for a body weight', () => {
+    expect(toStoredLiftKg(5, 'metric')).toBe(5)
+    expect(toDisplayWeight(toStoredLiftKg(25, 'imperial'), 'imperial')).toBe(25)
+  })
+
+  it('reads back every weight the pounds form can show exactly as it was saved', () => {
+    // Prefill -> save -> prefill must not drift, or the same weight looks like a new one each session.
+    for (let tenths = 0; tenths <= liftWeightLimits('imperial').max * 10; tenths += 1) {
+      const shown = tenths / 10
+      const stored = toStoredLiftKg(shown, 'imperial')
+      if (toDisplayWeight(stored, 'imperial') !== shown) throw new Error(`${shown} lb reads back as ${toDisplayWeight(stored, 'imperial')}`)
+      expect(toStoredLiftKg(toDisplayWeight(stored, 'imperial'), 'imperial')).toBe(stored)
+    }
+  })
+})
+
+describe("next targets in the user's units", () => {
+  const slot = (targets) => ({ rep_min: 8, rep_max: 12, targets: { message: 'In kg.', ...targets } })
+  // 135 lb is stored as 61.24 kg.
+  const after135 = (step_kg, reason = 'add_weight') => slot({ weight_kg: 61.24 + step_kg, step_kg, reason })
+
+  it('leaves kg as the planner worded it', () => {
+    expect(targetInUnits(after135(2.5), 'metric')).toEqual({ weight: 63.7, message: 'In kg.' })
+  })
+
+  it.each([[2.5, 5, 140], [5, 10, 145], [1, 2.5, 137.5]])('turns a %s kg step into %s lb on the bar', (stepKg, stepLb, weight) => {
+    const target = targetInUnits(after135(stepKg), 'imperial')
+    expect(target.weight).toBe(weight)
+    expect(target.message).toBe(`Every set reached 12 reps, so add ${stepLb} lb and aim for 8. Small jumps you can repeat beat big ones.`)
+    // What is suggested is saved and read back unchanged.
+    expect(toDisplayWeight(toStoredLiftKg(weight, 'imperial'), 'imperial')).toBe(weight)
+  })
+
+  it('words a step back down in pounds too', () => {
+    const target = targetInUnits(after135(-6.24, 'deload'), 'imperial')
+    expect(target.weight).toBe(120)
+    expect(target.message).toContain('Drop to about 120 lb and build back up, or hold at 135 lb.')
+  })
+
+  it('keeps a step too small for a plate instead of rounding it away', () => {
+    // 8.8 lb (4 kg) coming down half a kilo.
+    expect(targetInUnits(slot({ weight_kg: 3.5, step_kg: -0.5, reason: 'deload' }), 'imperial').weight).toBe(7.7)
+  })
+
+  it('shows a weight that did not change exactly as it was logged', () => {
+    const hold = slot({ weight_kg: toStoredLiftKg(136, 'imperial'), step_kg: 0, reason: 'add_rep' })
+    expect(targetInUnits(hold, 'imperial')).toEqual({ weight: 136, message: 'In kg.' })
+    expect(targetInUnits(slot({ weight_kg: null, step_kg: 0, reason: 'start' }), 'imperial').weight).toBeNull()
   })
 })
 
