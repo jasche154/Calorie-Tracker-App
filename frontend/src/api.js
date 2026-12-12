@@ -10,6 +10,10 @@ function describeValidationError({ loc, msg }) {
   return `${FIELD_LABELS[field] ?? field ?? 'Request'}: ${text}`
 }
 
+// Called when the server says the session is gone, so the app can show the sign-in screen.
+let handleSignedOut = () => {}
+export const setSignedOutHandler = (handler) => { handleSignedOut = handler }
+
 async function request(path, options = {}) {
   const res = await fetch(`/api${path}`, {
     headers: { 'Content-Type': 'application/json' },
@@ -18,6 +22,7 @@ async function request(path, options = {}) {
   })
   if (res.status === 204) return null
   const data = await res.json().catch(() => ({}))
+  if (res.status === 401 && !path.startsWith('/auth/')) handleSignedOut()
   if (!res.ok) {
     const detail = Array.isArray(data.detail)
       ? data.detail.map(describeValidationError).join(', ')
@@ -30,6 +35,12 @@ async function request(path, options = {}) {
 }
 
 export const api = {
+  me: () => request('/auth/me'),
+  requestCode: (email) => request('/auth/request-code', { method: 'POST', body: { email } }),
+  verifyCode: (details) => request('/auth/verify', { method: 'POST', body: details }),
+  signOut: () => request('/auth/logout', { method: 'POST' }),
+  exportAccount: () => request('/account/export'),
+  deleteAccount: () => request('/account', { method: 'DELETE' }),
   calculate: (profile) => request('/targets/calculate', { method: 'POST', body: profile }),
   getProfile: () => request('/profile'),
   saveProfile: (profile) => request('/profile', { method: 'PUT', body: profile }),
