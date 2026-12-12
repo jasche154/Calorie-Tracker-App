@@ -10,6 +10,19 @@ const ACTIVITY = [
   ['very_active', 'Very active (physical job + training)'],
 ]
 
+const PACES = [['slow', 'Slow'], ['moderate', 'Moderate'], ['aggressive', 'Aggressive']]
+// Percent of body weight per week. Mirrors GOAL_PACE_PCT_PER_WEEK in backend/calculator.py;
+// used only to say what each pace means, the API still computes the targets.
+const PACE_PCT_PER_WEEK = {
+  cut: { slow: 0.25, moderate: 0.5, aggressive: 1 },
+  bulk: { slow: 0.1, moderate: 0.25, aggressive: 0.5 },
+}
+
+function paceLabel(name, pct, weight, units) {
+  if (weight === '') return `${name} (${pct}% of body weight a week)`
+  return `${name} (about ${(Number(weight) * pct / 100).toFixed(1)} ${units === 'imperial' ? 'lb' : 'kg'} a week)`
+}
+
 const EMPTY_PROFILE = { sex: 'male', age: '', height_cm: '', weight_kg: '', activity: 'moderate', goal: 'cut', pace: 'moderate' }
 const round = (n, digits) => Math.round(n * 10 ** digits) / 10 ** digits
 
@@ -111,7 +124,7 @@ export default function ProfileForm({ profile, units, setUnits, onSaved }) {
           ))}
         </fieldset>
 
-        <label>Sex
+        <label>Sex (used to estimate calories)
           <select value={form.sex} onChange={set('sex')}>
             <option value="male">Male</option>
             <option value="female">Female</option>
@@ -156,9 +169,9 @@ export default function ProfileForm({ profile, units, setUnits, onSaved }) {
         {form.goal !== 'maintain' && (
           <label>Pace
             <select value={form.pace} onChange={set('pace')}>
-              <option value="slow">Slow</option>
-              <option value="moderate">Moderate</option>
-              <option value="aggressive">Aggressive</option>
+              {PACES.map(([value, name]) => (
+                <option key={value} value={value}>{paceLabel(name, PACE_PCT_PER_WEEK[form.goal][value], form.weight, units)}</option>
+              ))}
             </select>
           </label>
         )}
