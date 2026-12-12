@@ -49,3 +49,17 @@ venv/Scripts/python -m alembic -c alembic.ini revision --autogenerate -m "what c
 ```
 
 Review the generated file in `migrations/versions/` and commit it with the model change.
+
+## Training
+
+`workouts.py` is the pure planner; `training_plans.py` keeps each person's state around it and
+`routers/training.py` / `routers/workout_log.py` expose it under `/api/training`:
+
+- `GET/PUT /preferences`: what the app is used for, lifting experience, days a week, equipment. Never
+  set means the defaults (everything, beginner, 3 days, bodyweight only), so onboarding can be skipped.
+- `GET /plan`: the stored plan with each exercise's display data, the person's thumb, and the next
+  targets from their own log. It is rebuilt when what it was built from changes (preferences, profile
+  goal, turning 18) or on `POST /plan/rebuild`, which also undoes swaps.
+- `POST /plan/slots/{slot_id}/swap`: the next exercise that slot has not shown yet; 409 when none is left.
+- `PUT /exercises/{id}/rating`: `up`, `down` or `null`. A thumbs-down swaps the exercise out of the plan.
+- `POST/GET /sessions`, `DELETE /sessions/{id}`, `GET /consistency`: the workout log. Weights are kg.
