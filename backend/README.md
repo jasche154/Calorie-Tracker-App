@@ -101,3 +101,93 @@ Review the generated file in `migrations/versions/` and commit it with the model
   `GET /ratings` lists every thumb, so one can be cleared without the exercise being in the plan.
 - `POST/GET /sessions`, `DELETE /sessions/{id}`, `GET /consistency`: the workout log. Weights are kg.
   At most 10 workouts a day and 5,000 in all per person (409 beyond that).
+
+## Weekly check-in
+
+`GET /api/checkin` (optional `today`, the browser's date) sums up the last 7 days from the person's own
+logs and gives at most one suggestion. It is plain code (`checkin.py`, pure functions): no AI, nothing
+stored, nothing sent anywhere. The suggestion is the first that applies, in this order:
+
+1. ease off, for an adult whose weight trend fell by more than 1% of body weight in a week (with a
+   line about talking to a doctor if that was not intended),
+2. log a few more days, when fewer than 3 of the 7 days have food logged,
+3. protein, when the average is under 80% of the target,
+4. calories, for an adult whose logged days were mostly more than 15% off target in the direction that
+   works against their goal,
+5. training, when more than one planned session was missed,
+6. otherwise "keep going".
+
+Every threshold is a named constant at the top of `checkin.py` with its reason. A suggestion that rests
+on a number from `data/guidelines.json` carries the guideline keys, which is what the "Sources" link in
+the app opens. With food logged on at least 10 of the last 14 days and 3 weigh-ins in each week, the
+answer also has `estimate`: a rough range for maintenance calories from the person's own data. It is
+information only and never changes a target.
+
+Under 18 the check-in has no weight trend, no calorie or ease-off suggestion and no estimate. Someone who
+uses the app only for nutrition is not held to a training plan, and someone here only to train is not
+asked to log food.
+
+## AI section (off by default)
+
+The app works fully without AI, and that is how it ships. The AI section exists only when the operator
+sets both settings below; otherwise every AI route answers `404 Not available` and the app shows nothing
+about AI.
+
+| Setting | Purpose |
+|---|---|
+| `AI_FEATURES` | `on` switches the AI section on. Anything else, or unset, is off. |
+| `ANTHROPIC_API_KEY` | The key for Anthropic's API. Without it the section stays off even with `AI_FEATURES=on` (a warning is logged at startup). Set it in the environment, never in a file that is committed. |
+| `AI_MODEL` | Model id, default `claude-fable-5-2`. Use a current model that accepts `output_config.effort`. |
+
+**Before switching it on, know what it does:**
+
+- It sends data to a third party. For each question, Anthropic receives: the question as typed; the
+  person's goal and pace, daily targets (calories, protein, fat, carbs, fiber, water, maintenance, planned
+  weekly change) and calorie floor; their check-in summary for the last 7 days (days logged, average
+  calories and protein, change in the weight trend, workouts done and planned, the app's suggestion, and
+  the maintenance estimate when there is one); their training choices (what they use the app for,
+  experience, days a week, equipment); and the app's own guideline summaries with source titles. It never
+  sends the email address, date of birth, age, body weight, food entries or anything from an earlier
+  question. Sex is not sent as such, but the calorie floor differs between men and women. Check this list against your privacy notice and Anthropic's terms, including their data
+  retention: `claude-fable-5-2` is not available to organizations with zero data retention.
+- It costs money, and the bill is the operator's. Each question is one API call capped at 2,000 output
+  tokens; each person can ask 20 questions a day (`ai_access.MAX_QUESTIONS_PER_DAY`), counted whether or
+  not the call succeeds.
+- It is general information, not medical advice. The fixed rules sent with every question
+  (`ai_coach.RULES`) say so, and tell the model to stop coaching and point to a doctor, or to emergency
+  services or a crisis line, when a message calls for that. A model can still get things wrong.
+
+Who can use it, even when it is on (`ai_access.py`):
+
+- Nobody under 18. For them the section does not exist: the status says unavailable and the routes
+  answer 404, checked on every request from the account's date of birth.
+- Adults only after opting in to the exact disclosure text (`ai_access.DISCLOSURE`), with
+  `PUT /api/ai/consent {"accept": true}`. The time of consent is stored, is part of the account export, and
+  is deleted with the account. `DELETE /api/ai/consent` opts out again at any time.
+
+Routes: `GET /api/ai/status` (always answers: `available`, `opted_in`, and the `disclosure` to show),
+`PUT`/`DELETE /api/ai/consent`, and `POST /api/ai/coach {"question": "...", "today": "YYYY-MM-DD"}` which
+returns `{"answer", "notice"}`. One question, one answer: no conversation is kept, on the server or sent
+back to the model. The question is 3 to 500 characters and travels only as the user message, so it cannot
+replace the rules; an answer that is empty, cut off, refused or longer than 1,500 characters is dropped
+and the person gets a calm 502. The same 502 covers every provider failure, with no provider text in it.
+
+`ai_provider.ask_claude(system, content)` is the only code that calls Anthropic (the Messages API over
+`httpx`, 60 second timeout). Routes get it through the `get_ai_provider` dependency, which the tests
+replace, so no test touches the network. It never logs the key, what was sent or what came back.
+
+### Food photos and labels: not built
+
+`POST /api/foods/recognize` is still a stub. It sits behind the same switch and consent as the coach, so
+it answers 404 where AI is not available and 501 where it is, and the app does not offer it.
+
+How it would plug in later, without a second provider: the route takes an image upload (type and size
+checked at the boundary, held in memory, never stored), and calls the same
+`ask_claude(system, content)` with `content` as a list of content blocks, an `image` block followed by a
+short fixed text block, which the Messages API accepts as a user message in place of a string. A fixed
+system prompt asks for JSON only: a food name and per-100 g calories, protein, carbs, fat and fiber, or
+"cannot tell". The reply is validated with the existing `FoodIn` schema, exactly as Open Food Facts
+products are, and is shown to the person as a draft custom food to correct and save. Nothing is logged
+without their confirmation. The disclosure text has to name photos before this ships, people who opted
+in earlier have to be asked again, and the daily limit should count images separately because they
+cost more.
