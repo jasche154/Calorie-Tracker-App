@@ -38,14 +38,16 @@ def search_foods(
     call the external API once and store the products + query for next time."""
     query = normalize_query(q)
     cached = db.query(SearchCache).filter_by(query=query).first()
-    if cached and datetime.utcnow() - cached.created_at < CACHE_TTL:
-        return {"query": query, "source": "cache", "results": cached.foods}
+    # Rows without foods predate the "never cache an empty answer" rule; treat them as a miss.
+    known = cached.foods if cached else []
+    if known and datetime.utcnow() - cached.created_at < CACHE_TTL:
+        return {"query": query, "source": "cache", "results": known}
 
     try:
         found = provider(query)
     except FoodProviderError:
-        if cached:  # expired results beat none
-            return {"query": query, "source": "cache", "results": cached.foods}
+        if known:  # expired results beat none
+            return {"query": query, "source": "cache", "results": known}
         # API down — fall back to whatever matching foods we already have locally.
         local = (
             db.query(Food)
@@ -58,11 +60,13 @@ def search_foods(
         raise HTTPException(status_code=502, detail="Food database is unavailable, try again shortly")
 
     foods = [upsert_food(db, item) for item in found]
+    if not foods:
+        # An empty answer is never cached and never replaces results we already have:
+        # one bad response would otherwise hide the term for good.
+        return {"query": query, "source": "cache" if known else "api", "results": known}
     if cached:
-        db.delete(cached)
-        db.flush()
-    # An empty answer is not cached: one bad response would hide the term for good.
-    if foods:
+        cached.foods, cached.created_at = foods, datetime.utcnow()
+    else:
         db.add(SearchCache(query=query, foods=foods))
     db.commit()
     return {"query": query, "source": "api", "results": foods}
