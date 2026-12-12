@@ -71,7 +71,10 @@ export const api = {
   saveTrainingPrefs: (prefs) => request('/training/preferences', { method: 'PUT', body: prefs }),
   getPlan: () => request('/training/plan'),
   rebuildPlan: () => request('/training/plan/rebuild', { method: 'POST' }),
-  swapExercise: (slotId) => request(`/training/plan/slots/${encodeURIComponent(slotId)}/swap`, { method: 'POST' }),
+  // The exercise being replaced goes along, so a page that is out of date cannot swap the wrong one.
+  swapExercise: (slotId, exerciseId) =>
+    request(`/training/plan/slots/${encodeURIComponent(slotId)}/swap`, { method: 'POST', body: { exercise_id: exerciseId } }),
+  getRatings: () => request('/training/ratings'),
   // rating: 'up', 'down', or null to clear it.
   rateExercise: (exerciseId, rating) =>
     request(`/training/exercises/${encodeURIComponent(exerciseId)}/rating`, { method: 'PUT', body: { rating } }),
@@ -163,7 +166,24 @@ export function toStoredLiftKg(value, units) {
   return Math.min(Math.max(Math.round(toKg(value, units) * 100) / 100, 0), MAX_LIFT_KG)
 }
 
-/** The planner writes its advice in kg ("add 2.5 kg"); show the same weights in the user's units. */
-export const inUserUnits = (text, units) => (units === 'imperial'
-  ? text.replace(/(\d+(?:\.\d+)?) kg/g, (_, kg) => `${toDisplayWeight(Number(kg), units)} lb`)
-  : text)
+// The smallest change most gyms can load in pounds.
+const LB_PLATE_STEP = 2.5
+
+/**
+ * What to lift next and why, in the user's units: { weight, message }. In kg that is the planner's
+ * own answer. In lb a change of weight is one a gym can load (2.5 kg becomes 5 lb, not 5.5), counted
+ * from exactly what was lifted last time, and the advice is worded to match.
+ */
+export function targetInUnits(slot, units) {
+  const { weight_kg, step_kg, reason, message } = slot.targets
+  if (units !== 'imperial' || !step_kg) return { weight: toDisplayWeight(weight_kg, units), message }
+  const last = toDisplayWeight(weight_kg - step_kg, units)
+  // A step too small for a plate (a light dumbbell coming down) is shown as it is.
+  const step = Math.round(step_kg * LB_PER_KG / LB_PLATE_STEP) * LB_PLATE_STEP || toDisplayWeight(step_kg, units)
+  const weight = Math.round((last + step) * 10) / 10
+  // Same advice as backend/workout_progress.py, with the weights in pounds.
+  const advice = reason === 'add_weight'
+    ? `Every set reached ${slot.rep_max} reps, so add ${step} lb and aim for ${slot.rep_min}. Small jumps you can repeat beat big ones.`
+    : `Reps have dipped lately, which usually means fatigue, not failure. Drop to about ${weight} lb and build back up, or hold at ${last} lb. Showing up matters most.`
+  return { weight, message: advice }
+}

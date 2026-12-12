@@ -41,8 +41,8 @@ describe('adding a food from search', () => {
     finish({})
     expect(await screen.findByText("✓ Added 100 g to today's log")).toHaveAttribute('role', 'status')
     expect(onLogged).toHaveBeenCalledOnce()
-    // The food just logged belongs in the recent list.
-    expect(api.recentFoods).toHaveBeenCalledTimes(2)
+    // The food just logged belongs in the recent list. The reload starts after the confirmation shows.
+    await vi.waitFor(() => expect(api.recentFoods).toHaveBeenCalledTimes(2))
   })
 
   it('shows a failed add next to the row and does not report success', async () => {

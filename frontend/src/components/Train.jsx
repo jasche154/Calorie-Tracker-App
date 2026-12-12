@@ -3,8 +3,21 @@ import { api, formatDay } from '../api'
 import WorkoutDay from './WorkoutDay'
 
 const RECENT_WORKOUTS = 5
-// The server answers 409 when there is nothing else to offer: that is information, not a failure.
-const NOTHING_ELSE = 409
+// The server answers 409 when there is nothing to do (no other exercise, a plan that has moved
+// on, a full day): that is information, not a failure, and what is on screen may be out of date.
+const NOTHING_DONE = 409
+const SEEN_BUILD_KEY = 'calorie-tracker-plan-build-seen'
+
+/** True the first time this build of the plan is seen in this browser, so its reason is said once. */
+function isNewBuild(plan) {
+  try {
+    if (localStorage.getItem(SEEN_BUILD_KEY) === plan.built_at) return false
+    localStorage.setItem(SEEN_BUILD_KEY, plan.built_at)
+    return true
+  } catch {
+    return true // storage unavailable: saying it again beats never saying it
+  }
+}
 
 function ratingNotice(name, rating) {
   if (rating === 'up') return `Noted: more of ${name}.`
@@ -30,6 +43,7 @@ export default function Train({ units }) {
         setPlan(loadedPlan)
         setConsistency(loadedConsistency)
         setWorkouts(loadedWorkouts)
+        if (loadedPlan.rebuilt_because && isNewBuild(loadedPlan)) setNotice(loadedPlan.rebuilt_because)
       })
       // A 401 is not an error to show: the sign-in screen is already up.
       .catch((err) => { if (isCurrent && err.status !== 401) setError(err.message) })
@@ -45,18 +59,22 @@ export default function Train({ units }) {
       setNotice(await action())
       return true
     } catch (err) {
-      if (err.status === NOTHING_ELSE) setNotice(err.message)
-      else if (err.status !== 401) setError(err.message)
+      if (err.status === NOTHING_DONE) {
+        setNotice(err.message)
+        reload()
+      } else if (err.status !== 401) setError(err.message)
       return false
     } finally {
       setBusy(false)
     }
   }
+  // Only a load writes what is on screen, and only the newest load counts (the effect above), so a
+  // slow answer to an earlier request can never cover a newer change.
   const reload = () => setVersion((v) => v + 1)
 
   const handleSwap = (slot) => run(async () => {
-    const swapped = await api.swapExercise(slot.slot_id)
-    setPlan(swapped)
+    const swapped = await api.swapExercise(slot.slot_id, slot.exercise.id)
+    reload()
     const now = swapped.days.flatMap((day) => day.slots).find((s) => s.slot_id === slot.slot_id)
     return `Swapped ${slot.exercise.name} for ${now.exercise.name}.`
   })
@@ -81,7 +99,8 @@ export default function Train({ units }) {
   })
 
   const handleRebuild = () => run(async () => {
-    setPlan(await api.rebuildPlan())
+    await api.rebuildPlan()
+    reload()
     return 'Plan rebuilt from your preferences and ratings.'
   })
 

@@ -5,6 +5,7 @@ import Charts from './components/Charts'
 import DailyLog from './components/DailyLog'
 import DayNav from './components/DayNav'
 import Evidence from './components/Evidence'
+import ExerciseRatings from './components/ExerciseRatings'
 import FoodSearch from './components/FoodSearch'
 import ProfileForm from './components/ProfileForm'
 import Recipes from './components/Recipes'
@@ -215,6 +216,7 @@ export default function App() {
         <>
           <Account me={me} onSignedOut={showSignIn} />
           <TrainingSetup prefs={training} onSaved={setTraining} />
+          <ExerciseRatings />
         </>
       )}
       {/* Not a main tab: most people never open it. The link is in the footer. */}

@@ -1,13 +1,14 @@
 from datetime import date, timedelta
 
 import pytest
-from conftest import PROFILE, sign_in
+from conftest import PROFILE, lose_next_lookup, sign_in
 
 import workouts
 from exercise_library import load_exercises
 from models import ExercisePref, TrainingPrefs, WorkoutPlan, WorkoutSession
-from routers.training import DISLIKED_BUT_KEPT, NOTHING_ELSE_FITS
-from training_plans import NO_PLAN_FITS
+from routers import workout_log
+from routers.training import DISLIKED_BUT_KEPT, NOTHING_ELSE_FITS, PLAN_CHANGED
+from training_plans import THUMBS_SET_ASIDE
 
 TODAY = date.today().isoformat()
 DEFAULTS = {"focus": "everything", "experience": "beginner", "days_per_week": 3, "equipment": ["bodyweight"]}
@@ -27,8 +28,18 @@ def rate(client, exercise_id: str, rating: str | None):
     return client.put(f"/api/training/exercises/{exercise_id}/rating", json={"rating": rating})
 
 
-def swap(client, slot_id: str):
-    return client.post(f"/api/training/plan/slots/{slot_id}/swap")
+def in_slot(plan: dict, slot_id: str) -> str | None:
+    return next((slot["exercise_id"] for slot in slots_of(plan) if slot["slot_id"] == slot_id), None)
+
+
+def swap(client, slot_id: str, exercise_id: str | None = None):
+    """Swap a slot, naming the exercise that is in it now unless the test names another."""
+    exercise_id = exercise_id or in_slot(client.get(PLAN).json(), slot_id)
+    return client.post(f"/api/training/plan/slots/{slot_id}/swap", json={"exercise_id": exercise_id})
+
+
+def bodyweight_main_lifts() -> list[str]:
+    return [e["id"] for e in load_exercises().values() if e["equipment"] == "bodyweight" and e["is_compound"]]
 
 
 def log(client, exercise_id: str, sets: list[tuple], day_name: str | None = None, day: str = TODAY):
@@ -40,9 +51,9 @@ def log(client, exercise_id: str, sets: list[tuple], day_name: str | None = None
 
 def swap_until_nothing_is_left(client, slot_id: str) -> list[str]:
     """Every exercise the slot showed, in order, ending when the API says there is no other."""
-    shown = [next(s["exercise_id"] for s in slots_of(client.get(PLAN).json()) if s["slot_id"] == slot_id)]
-    while (response := swap(client, slot_id)).status_code == 200:
-        shown.append(next(s["exercise_id"] for s in slots_of(response.json()) if s["slot_id"] == slot_id))
+    shown = [in_slot(client.get(PLAN).json(), slot_id)]
+    while (response := swap(client, slot_id, shown[-1])).status_code == 200:
+        shown.append(in_slot(response.json(), slot_id))
     assert response.status_code == 409
     assert response.json()["detail"] == NOTHING_ELSE_FITS
     return shown
@@ -50,7 +61,8 @@ def swap_until_nothing_is_left(client, slot_id: str) -> list[str]:
 
 @pytest.mark.parametrize("path, method", [
     (PREFS, "get"), (PREFS, "put"), (PLAN, "get"), (f"{PLAN}/rebuild", "post"), (f"{PLAN}/slots/d1s1/swap", "post"),
-    ("/api/training/exercises/Pushups/rating", "put"), (SESSIONS, "get"), (SESSIONS, "post"),
+    ("/api/training/exercises/Pushups/rating", "put"), ("/api/training/ratings", "get"), (SESSIONS, "get"),
+    (SESSIONS, "post"),
     (f"{SESSIONS}/1", "delete"), ("/api/training/consistency", "get"),
 ])
 def test_training_needs_a_session(anon_client, path, method):
@@ -142,13 +154,111 @@ def test_a_plan_using_an_exercise_the_library_dropped_is_rebuilt(client, session
     assert exercise_ids(client.get(PLAN).json()) == exercise_ids(plan)
 
 
-def test_no_plan_fits_is_said_plainly(client):
-    for exercise in load_exercises().values():
-        if exercise["equipment"] == "bodyweight" and exercise["is_compound"]:
-            assert rate(client, exercise["id"], "down").status_code == 200
+def test_thumbing_down_everything_that_fits_still_leaves_a_plan_and_says_why(client):
+    client.get(PLAN)
+    for exercise_id in bodyweight_main_lifts():
+        assert rate(client, exercise_id, "down").status_code == 200
+    # Any change that rebuilds the plan used to end in a 409 with no way back.
+    client.put(PREFS, json={**DEFAULTS, "days_per_week": 2})
     response = client.get(PLAN)
-    assert response.status_code == 409
-    assert response.json()["detail"] == NO_PLAN_FITS
+    assert response.status_code == 200
+    plan = response.json()
+    assert plan["notes"][-1] == THUMBS_SET_ASIDE
+    assert set(exercise_ids(plan)) & set(bodyweight_main_lifts())
+    # The thumbs are still there to be changed, and once one is cleared a rebuild honours the rest.
+    assert {slot["rating"] for slot in slots_of(plan)} >= {"down"}
+    rate(client, "Bodyweight_Squat", None)
+    rate(client, "Pushups", None)
+    rebuilt = client.post(f"{PLAN}/rebuild").json()
+    assert THUMBS_SET_ASIDE not in rebuilt["notes"]
+    assert set(exercise_ids(rebuilt)) & set(bodyweight_main_lifts()) == {"Bodyweight_Squat", "Pushups"}
+
+
+def test_the_first_plan_ever_survives_every_main_lift_being_thumbed_down(client):
+    for exercise_id in bodyweight_main_lifts():
+        rate(client, exercise_id, "down")
+    assert client.get(PLAN).json()["notes"][-1] == THUMBS_SET_ASIDE
+
+
+def test_two_first_visits_at_once_both_get_the_plan(client, monkeypatch, session_factory):
+    plan = client.get(PLAN).json()
+    # This request does not see the row the other one just wrote, and tries to write its own.
+    lose_next_lookup(monkeypatch, WorkoutPlan)
+    response = client.get(PLAN)
+    assert response.status_code == 200
+    assert response.json() == plan
+    with session_factory() as db:
+        assert db.query(WorkoutPlan).count() == 1
+
+
+# --- rebuilds keep what the person chose ---
+
+def test_a_goal_change_keeps_every_swap_and_says_nothing(client):
+    client.put("/api/profile", json=PROFILE)
+    slot_id = slots_of(client.get(PLAN).json())[0]["slot_id"]
+    before = swap(client, slot_id).json()
+    assert before["settings"]["goal"] == "cut"
+
+    client.put("/api/profile", json={**PROFILE, "goal": "bulk"})
+    after = client.get(PLAN).json()
+    assert after["settings"]["goal"] == "bulk"
+    assert after["built_at"] != before["built_at"]
+    assert exercise_ids(after) == exercise_ids(before)
+    assert after["rebuilt_because"] is None
+    # The slot still knows what it has shown: the next swap moves on, never back.
+    shown = swap_until_nothing_is_left(client, slot_id)
+    assert "Bodyweight_Squat" not in shown and len(set(shown)) == len(shown)
+
+
+def test_an_equipment_change_keeps_a_swap_that_still_fits(client):
+    slot_id = slots_of(client.get(PLAN).json())[0]["slot_id"]
+    chosen = in_slot(swap(client, slot_id).json(), slot_id)
+    client.put(PREFS, json={**DEFAULTS, "equipment": ["dumbbell"]})
+    after = client.get(PLAN).json()
+    assert "dumbbell" in {slot["exercise"]["equipment"] for slot in slots_of(after)}  # it was rebuilt
+    assert in_slot(after, slot_id) == chosen
+    assert after["rebuilt_because"] is None
+    # Neither the exercise first put there nor the one the rebuild would have put there comes back.
+    assert not {"Bodyweight_Squat", chosen} & set(swap_until_nothing_is_left(client, slot_id)[1:])
+
+
+def test_a_rebuild_that_drops_a_choice_or_changes_the_days_says_why_once_per_build(client):
+    client.put(PREFS, json={**DEFAULTS, "equipment": ["dumbbell"]})
+    plan = client.get(PLAN).json()
+    assert plan["rebuilt_because"] is None  # a first plan was not rebuilt
+    slot = next(s for s in slots_of(plan) if s["exercise"]["equipment"] == "dumbbell")
+    # Swap until the slot holds another dumbbell exercise: a choice that needs the dumbbells.
+    while load_exercises()[in_slot(swap(client, slot["slot_id"]).json(), slot["slot_id"])]["equipment"] != "dumbbell":
+        pass
+
+    client.put(PREFS, json=DEFAULTS)
+    without = client.get(PLAN).json()
+    assert without["rebuilt_because"] == "Your plan was rebuilt because your equipment changed."
+    assert {s["exercise"]["equipment"] for s in slots_of(without)} == {"bodyweight"}
+    # The same build says the same thing, so the screen can show it once.
+    again = client.get(PLAN).json()
+    assert (again["rebuilt_because"], again["built_at"]) == (without["rebuilt_because"], without["built_at"])
+
+    client.put(PREFS, json={**DEFAULTS, "experience": "intermediate", "days_per_week": 4})
+    assert client.get(PLAN).json()["rebuilt_because"] == (
+        "Your plan was rebuilt because your experience level changed and your training days changed."
+    )
+    # Asking for a rebuild needs no explanation.
+    assert client.post(f"{PLAN}/rebuild").json()["rebuilt_because"] is None
+
+
+def test_a_swap_onto_an_exercise_the_library_dropped_is_explained(client, session_factory):
+    slot_id = slots_of(client.get(PLAN).json())[0]["slot_id"]
+    swap(client, slot_id)
+    with session_factory() as db:
+        row = db.query(WorkoutPlan).one()
+        gone = {**row.plan["days"][0]["slots"][0], "exercise_id": "Removed_Exercise"}
+        slots = [gone, *row.plan["days"][0]["slots"][1:]]
+        row.plan = {**row.plan, "days": [{**row.plan["days"][0], "slots": slots}, *row.plan["days"][1:]]}
+        db.commit()
+    plan = client.get(PLAN).json()
+    assert in_slot(plan, slot_id) == "Bodyweight_Squat"
+    assert plan["rebuilt_because"] == "Your plan was rebuilt because an exercise in it is no longer available."
 
 
 def test_under_18s_get_the_cautious_plan_with_its_notes_first(anon_client, mailer):
@@ -175,8 +285,14 @@ def test_swapping_moves_on_through_the_options_and_then_says_there_are_no_more(c
     assert (after[0]["sets"], after[0]["rep_min"], after[0]["rep_max"]) == (slot["sets"], slot["rep_min"], slot["rep_max"])
 
 
-def test_swapping_a_slot_that_is_not_in_the_plan_is_a_404(client):
-    assert swap(client, "d9s9").status_code == 404
+def test_a_swap_from_a_page_that_is_out_of_date_changes_nothing(client):
+    plan = client.get(PLAN).json()
+    for slot_id, exercise_id in (("d1s1", "Pushups"), ("d9s9", "Bodyweight_Squat")):
+        response = swap(client, slot_id, exercise_id)
+        assert response.status_code == 409
+        assert response.json()["detail"] == PLAN_CHANGED
+    assert client.post(f"{PLAN}/slots/d1s1/swap", json={}).status_code == 422
+    assert client.get(PLAN).json() == plan
 
 
 def test_thumbs_are_saved_shown_and_cleared(client, session_factory):
@@ -215,6 +331,40 @@ def test_thumbs_down_with_nothing_else_to_offer_keeps_the_exercise_and_says_so(c
     last = swap_until_nothing_is_left(client, slot_id)[-1]
     assert rate(client, last, "down").json()["message"] == DISLIKED_BUT_KEPT
     assert slots_of(client.get(PLAN).json())[0]["exercise_id"] == last
+
+
+def test_thumbs_down_acts_on_the_plan_as_it_is_now_not_a_stale_one(client, session_factory):
+    client.get(PLAN)
+    client.put(PREFS, json=GYM)  # the stored plan is now out of date
+    assert rate(client, "Pushups", "down").json()["message"] is None
+    with session_factory() as db:
+        assert db.query(WorkoutPlan).one().inputs["days_per_week"] == GYM["days_per_week"]
+    assert "Pushups" not in exercise_ids(client.get(PLAN).json())
+
+
+def test_every_thumb_is_listed_by_name_wherever_the_exercise_is(client, other_client, session_factory):
+    assert client.get("/api/training/ratings").json() == []
+    rate(client, "Pushups", "down")
+    rate(client, "Barbell_Squat", "up")  # not in a bodyweight plan, and still listed
+    assert client.get("/api/training/ratings").json() == [
+        {"exercise_id": "Barbell_Squat", "name": "Barbell Squat", "rating": "up"},
+        {"exercise_id": "Pushups", "name": "Push-Up", "rating": "down"},
+    ]
+    assert other_client.get("/api/training/ratings").json() == []
+    rate(client, "Pushups", None)
+    assert [r["exercise_id"] for r in client.get("/api/training/ratings").json()] == ["Barbell_Squat"]
+
+
+def test_a_thumb_on_an_exercise_the_library_dropped_can_be_cleared(client, session_factory):
+    with session_factory() as db:
+        db.add(ExercisePref(user_id=1, exercise_id="Removed_Exercise", liked=False))
+        db.commit()
+    assert client.get("/api/training/ratings").json() == [
+        {"exercise_id": "Removed_Exercise", "name": "Removed_Exercise", "rating": "down"},
+    ]
+    assert rate(client, "Removed_Exercise", "up").status_code == 404  # it cannot be given a new thumb
+    assert rate(client, "Removed_Exercise", None).status_code == 200
+    assert client.get("/api/training/ratings").json() == []
 
 
 def test_thumbs_down_before_there_is_a_plan_just_saves_it(client):
@@ -322,6 +472,38 @@ def test_consistency_counts_this_weeks_sessions_against_the_plan(client):
     assert client.get("/api/training/consistency", params={"today": "1999-01-01"}).status_code == 422
 
 
+def test_a_day_and_a_whole_log_can_only_hold_so_many_workouts(client, other_client, monkeypatch):
+    yesterday = (date.today() - timedelta(days=1)).isoformat()
+    for _ in range(workout_log.MAX_SESSIONS_PER_DAY):
+        assert log(client, "Pushups", [(None, 8)]).status_code == 201
+    full_day = log(client, "Pushups", [(None, 8)])
+    assert full_day.status_code == 409
+    assert full_day.json()["detail"] == "That day already has 10 workouts. Remove one to log another."
+    # Another day, and another person, are not affected.
+    assert log(client, "Pushups", [(None, 8)], day=yesterday).status_code == 201
+    assert log(other_client, "Pushups", [(None, 8)]).status_code == 201
+
+    monkeypatch.setattr(workout_log, "MAX_SESSIONS", 11)
+    full_log = log(client, "Pushups", [(None, 8)], day=yesterday)
+    assert full_log.status_code == 409
+    assert full_log.json()["detail"] == "Your workout log is full. Remove old workouts to log new ones."
+    assert len(client.get(SESSIONS, params={"limit": 100}).json()) == 11
+    client.delete(f"{SESSIONS}/{client.get(SESSIONS).json()[0]['id']}")
+    assert log(client, "Pushups", [(None, 8)], day=yesterday).status_code == 201
+
+
+def test_consistency_reads_only_the_window_it_counts(client, session_factory):
+    long_ago = date.today() - workout_log.STREAK_WINDOW - timedelta(days=1)
+    with session_factory() as db:
+        db.add(WorkoutSession(user_id=1, date=long_ago, exercises=[]))
+        db.commit()
+    assert "first session" in client.get("/api/training/consistency").json()["message"]
+    with session_factory() as db:
+        db.add(WorkoutSession(user_id=1, date=date.today() - workout_log.STREAK_WINDOW, exercises=[]))
+        db.commit()
+    assert "fresh start" in client.get("/api/training/consistency").json()["message"]
+
+
 # --- privacy, export, delete ---
 
 def test_training_data_is_private_to_its_owner(client, other_client):
@@ -364,7 +546,7 @@ def test_export_has_the_training_data_and_delete_removes_it(client, other_client
 
     export = client.get("/api/account/export").json()["training"]
     assert export["preferences"]["experience"] == "intermediate"
-    assert export["exercise_ratings"] == [{"exercise_id": "Pushups", "rating": "down"}]
+    assert export["exercise_ratings"] == [{"exercise_id": "Pushups", "name": "Push-Up", "rating": "down"}]
     assert exercise_ids(export["plan"]) == exercise_ids(plan)
     assert export["workouts"][0]["exercises"][0]["sets"] == [{"weight_kg": 40, "reps": 8}]
     assert client.get("/api/account/export").status_code == 200

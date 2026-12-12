@@ -137,6 +137,21 @@ def test_a_stall_with_a_short_last_session_still_targets_every_planned_set():
     assert reset["weight_kg"] == 54 and len(reset["target_reps"]) == 3
 
 
+@pytest.mark.parametrize(("history", "reason", "step_kg"), [
+    ([], "start", 0),
+    ([session(60, 12, 12, 12)], "add_weight", 5),
+    ([session(60, 12, 11, 10)], "add_rep", 0),
+    ([session(60, 10, 10, 10), session(60, 9, 9, 9), session(60, 8, 8, 8)], "deload", -6),
+    ([session(None, 10, 10, 10), session(None, 9, 9, 9), session(None, 8, 8, 8)], "hold", 0),
+])
+def test_every_answer_names_its_case_and_how_far_the_weight_moved(history, reason, step_kg):
+    result = next_targets(slot_for("Barbell_Squat"), history)
+
+    assert (result["reason"], result["step_kg"]) == (reason, step_kg)
+    if history and history[-1]["weight_kg"]:
+        assert result["weight_kg"] == history[-1]["weight_kg"] + step_kg
+
+
 def test_next_targets_rejects_an_unknown_exercise():
     with pytest.raises(ValueError, match="unknown exercise id"):
         next_targets({**slot_for("Barbell_Squat"), "exercise_id": "Not_A_Real_Exercise"}, [])

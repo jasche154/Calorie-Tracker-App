@@ -26,6 +26,7 @@ beforeEach(() => {
   vi.spyOn(api, 'getWeights').mockResolvedValue([])
   vi.spyOn(api, 'recentFoods').mockResolvedValue([])
   vi.spyOn(api, 'getTrainingPrefs').mockResolvedValue(TRAINING)
+  vi.spyOn(api, 'getRatings').mockResolvedValue([])
 })
 afterEach(() => vi.useRealTimers())
 

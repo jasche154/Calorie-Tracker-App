@@ -1,4 +1,5 @@
 from datetime import date as Date
+from datetime import timedelta
 
 from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel, Field
@@ -20,6 +21,12 @@ MAX_SETS_PER_EXERCISE = 20
 MAX_EXERCISES_PER_SESSION = 30
 MAX_SESSIONS_LIMIT = 100
 DAY_NAME_LENGTH = 60
+# A session can be tens of kilobytes, so one person's log is bounded: nobody trains ten times a
+# day, and the overall cap is over a decade of daily workouts.
+MAX_SESSIONS_PER_DAY = 10
+MAX_SESSIONS = 5000
+# shortcut: a streak is counted over the last two years of dates at most, raise it if anyone gets there.
+STREAK_WINDOW = timedelta(weeks=104)
 
 
 class SetIn(BaseModel):
@@ -44,6 +51,12 @@ def log_session(body: SessionIn, user: User = Depends(auth.current_user), db: Se
     library = load_exercises()
     if any(entry.exercise_id not in library for entry in body.exercises):
         raise HTTPException(status_code=422, detail="One of those exercises is not in the library")
+    logged = db.query(WorkoutSession).filter_by(user_id=user.id)
+    if logged.filter_by(date=body.date).count() >= MAX_SESSIONS_PER_DAY:
+        detail = f"That day already has {MAX_SESSIONS_PER_DAY} workouts. Remove one to log another."
+        raise HTTPException(status_code=409, detail=detail)
+    if logged.count() >= MAX_SESSIONS:
+        raise HTTPException(status_code=409, detail="Your workout log is full. Remove old workouts to log new ones.")
     exercises = [
         {
             "exercise_id": entry.exercise_id,
@@ -86,5 +99,9 @@ def read_consistency(
     today: LogDate | None = None, user: User = Depends(auth.current_user), db: Session = Depends(get_db)
 ) -> dict:
     """`today` is the browser's date, which can differ from the server's around midnight."""
-    dates = [day for (day,) in db.query(WorkoutSession.date).filter_by(user_id=user.id).distinct()]
-    return workouts.consistency(dates, training_plans.planned_days_per_week(db, user), today or Date.today())
+    today = today or Date.today()
+    dates = [
+        day for (day,) in db.query(WorkoutSession.date).distinct()
+        .filter(WorkoutSession.user_id == user.id, WorkoutSession.date.between(today - STREAK_WINDOW, today))
+    ]
+    return workouts.consistency(dates, training_plans.planned_days_per_week(db, user), today)
