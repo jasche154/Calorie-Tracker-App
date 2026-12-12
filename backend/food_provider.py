@@ -15,6 +15,7 @@ OFF_FIELDS = "code,product_name,brands,nutriments,serving_quantity,serving_size"
 PAGE_SIZE = 20
 TIMEOUT_SECONDS = 15
 USER_AGENT = "CalorieTrackerApp/0.1 (student project)"
+MAX_BARCODE_DIGITS = 32
 MAX_PER_100G = 100  # same limit as FoodIn.fiber in schemas.py
 REQUIRED_NUTRIMENTS = {
     "calories": "energy-kcal_100g",
@@ -45,6 +46,11 @@ def _serving(product: dict) -> dict:
     return {"serving_g": grams, "serving_label": label or None}
 
 
+def _is_barcode(code: str) -> bool:
+    """What we are willing to store as a product id: plain digits of a sane length."""
+    return code.isascii() and code.isdigit() and len(code) <= MAX_BARCODE_DIGITS
+
+
 def _parse_product(product: dict) -> dict | None:
     name = (product.get("product_name") or "").strip()
     # Without a barcode every product would share the id "off:None" and overwrite each other.
@@ -52,7 +58,7 @@ def _parse_product(product: dict) -> dict | None:
     nutriments = product.get("nutriments") or {}
     values = {key: _num(nutriments.get(off_key)) for key, off_key in REQUIRED_NUTRIMENTS.items()}
     # Skip rather than guess: a missing macro stored as 0 would silently understate the day's totals.
-    if not name or not code or None in values.values():
+    if not name or not _is_barcode(code) or None in values.values():
         logger.debug("Skipping OFF product %r (code %r): no name, barcode or macro", name, code)
         return None
     # Fiber is optional, so a missing or nonsense value becomes 0 instead of costing the whole product.

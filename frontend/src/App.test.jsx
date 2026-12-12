@@ -278,3 +278,20 @@ it('refreshes the targets after a weigh-in is removed', async () => {
   expect(await screen.findByRole('alert')).toHaveTextContent('Weigh-in removed, but your targets could not be refreshed')
   expect(api.getProfile).toHaveBeenCalledTimes(2)
 })
+
+it("does not leave one day's log on screen when another day fails to load", async () => {
+  const user = userEvent.setup()
+  const entry = { id: 3, grams: 200, calories: 330, protein: 62, food: { id: 1, name: 'Chicken breast' } }
+  api.getLog
+    .mockImplementationOnce(async (date) => ({ ...EMPTY_LOG, date, entries: [entry] }))
+    .mockRejectedValue(offline())
+  vi.spyOn(api, 'getProfile').mockResolvedValue(READY)
+  render(<App />)
+  expect(await screen.findByText('Chicken breast')).toBeInTheDocument()
+
+  await user.click(screen.getByRole('button', { name: 'Previous day' }))
+
+  expect(await screen.findByRole('alert')).toHaveTextContent('Failed to fetch')
+  // Today's entries must not pass for yesterday's.
+  expect(screen.queryByText('Chicken breast')).not.toBeInTheDocument()
+})

@@ -24,7 +24,8 @@ export default function FoodRow({ food, dayName, onAdd, initialGrams = DEFAULT_G
 
   function handleUnit(next) {
     // One serving is the natural start; going back to grams keeps the amount that was chosen.
-    setAmount(next === 'serving' ? 1 : grams)
+    // An empty or half-typed amount has no gram value to carry over.
+    setAmount(next === 'serving' ? 1 : Number.isFinite(grams) && grams > 0 ? grams : DEFAULT_GRAMS)
     setUnit(next)
     clearNote()
   }

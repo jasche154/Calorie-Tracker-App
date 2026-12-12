@@ -35,6 +35,8 @@ export default function BarcodeScanner({ onDetected, onError }) {
         const video = videoRef.current
         video.srcObject = stream
         await video.play()
+        // Closed while the video was starting: stop() has already run, so do not start the timer.
+        if (isStopped) return
         timer = setInterval(async () => {
           const found = await detector.detect(video).catch(() => [])
           if (isStopped || found.length === 0) return

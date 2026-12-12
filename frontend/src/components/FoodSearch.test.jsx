@@ -144,6 +144,15 @@ describe('servings', () => {
     expect(screen.getByLabelText('Grams of Yogurt pot')).toHaveValue(150)
   })
 
+  it('falls back to a sensible amount when switching units with the field empty', async () => {
+    const { user } = renderSearch({ recent: [{ ...POT, last_grams: 100 }] })
+    const unit = await screen.findByLabelText('Unit for Yogurt pot')
+    await user.selectOptions(unit, 'servings')
+    await user.clear(screen.getByLabelText('Servings of Yogurt pot'))
+    await user.selectOptions(unit, 'g')
+    expect(screen.getByLabelText('Grams of Yogurt pot')).toHaveValue(100)
+  })
+
   it('offers grams only for a food without serving data', async () => {
     renderSearch({ recent: [{ ...YOGURT, last_grams: 100, serving_g: null, serving_label: null }] })
     expect(await screen.findByLabelText('Grams of Greek Yogurt')).toBeInTheDocument()

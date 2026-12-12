@@ -175,3 +175,9 @@ def test_barcode_lookup_network_errors_raise_provider_error(monkeypatch, kwargs)
 def test_dependencies_hand_out_the_real_clients():
     assert food_provider.get_food_provider() is search_open_food_facts
     assert food_provider.get_barcode_lookup() is lookup_barcode
+
+
+@pytest.mark.parametrize("code", ["12ab34", "١٢٣٤٥٦٧٨", "1" * 40])
+def test_products_with_an_implausible_code_are_skipped(monkeypatch, code):
+    monkeypatch.setattr(food_provider.httpx, "get", fake_get({"products": [{"code": code, "product_name": "Oats", "nutriments": OATS}]}))
+    assert search_open_food_facts("oats") == []

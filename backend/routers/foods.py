@@ -1,4 +1,6 @@
 import re
+import time
+from collections import defaultdict, deque
 from datetime import timedelta
 
 from fastapi import APIRouter, Depends, HTTPException, Path, Query
@@ -16,7 +18,25 @@ router = APIRouter(prefix="/api/foods", tags=["foods"])
 LOCAL_FALLBACK_LIMIT = 20
 CACHE_TTL = timedelta(days=30)
 MAX_RECENT_FOODS = 50
-BARCODE_PATTERN = r"^\d{8,14}$"
+# [0-9], not \d: \d also matches digits of other scripts, which are different strings for the same code.
+BARCODE_PATTERN = r"^[0-9]{8,14}$"
+# Each lookup that reaches Open Food Facts holds a request thread and spends their goodwill,
+# so one person only gets this many a minute. Kept in memory: it resets on restart and is
+# per process, which is enough to stop a loop.
+MAX_BARCODE_LOOKUPS_PER_MINUTE = 30
+LOOKUP_WINDOW_SECONDS = 60
+_recent_lookups: dict[int, deque[float]] = defaultdict(deque)
+
+
+def may_look_up(user_id: int) -> bool:
+    now = time.monotonic()
+    recent = _recent_lookups[user_id]
+    while recent and now - recent[0] > LOOKUP_WINDOW_SECONDS:
+        recent.popleft()
+    if len(recent) >= MAX_BARCODE_LOOKUPS_PER_MINUTE:
+        return False
+    recent.append(now)
+    return True
 
 
 def normalize_query(query: str) -> str:
@@ -127,11 +147,15 @@ def food_by_barcode(
     db: Session = Depends(get_db),
     lookup=Depends(get_barcode_lookup),
 ):
+    stored = db.query(Food).filter_by(external_id=f"off:{code}").first()
+    if stored and stored.serving_g is not None:
+        return stored  # already complete: no need to ask again
+    if not may_look_up(user.id):
+        raise HTTPException(status_code=429, detail="Too many barcode lookups. Try again in a minute.")
     try:
         found = lookup(code)
     except FoodProviderError:
         # A product scanned or searched before still works while the food database is down.
-        stored = db.query(Food).filter_by(external_id=f"off:{code}").first()
         if stored:
             return stored
         raise HTTPException(status_code=502, detail="Food database is unavailable, try again shortly") from None

@@ -85,6 +85,7 @@ export default function App() {
     setProfile(null)
     setTargets(null)
     setLog(null)
+    setPickedDate(null)
     setError('')
     setTargetsWarning('')
     setTab('today')
@@ -161,7 +162,9 @@ export default function App() {
         <div className="today">
           <div className="today__main">
             <DayNav date={date} today={todayDate} onChange={(d) => setPickedDate(d === todayDate ? null : d)} />
-            {log && <DailyLog log={log} today={todayDate} targets={targets} onChanged={refreshLog} />}
+            {/* Only the log of the day on screen: while another day loads, or fails to, the old
+                one must not sit there looking like it. */}
+            {log && log.date === date && <DailyLog log={log} today={todayDate} targets={targets} onChanged={refreshLog} />}
             <FoodSearch date={date} today={todayDate} onLogged={refreshLog} />
           </div>
           <aside className="today__side">

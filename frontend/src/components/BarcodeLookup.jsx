@@ -3,7 +3,7 @@ import { api } from '../api'
 import BarcodeScanner from './BarcodeScanner'
 
 // Same rule as the API: EAN-8 up to GTIN-14.
-const BARCODE = /^\d{8,14}$/
+const BARCODE = /^[0-9]{8,14}$/
 
 /** Find one product by its barcode: typed digits always, the camera where the browser can read barcodes. */
 export default function BarcodeLookup({ onFound }) {

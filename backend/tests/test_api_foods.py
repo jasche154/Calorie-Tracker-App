@@ -242,6 +242,38 @@ def test_barcode_lookup_stores_the_product_once(client, provider):
     assert log(client, first.json()["id"], 330).status_code == 201
 
 
+@pytest.fixture(autouse=True)
+def fresh_lookup_allowance():
+    foods._recent_lookups.clear()
+
+
+def test_a_complete_stored_product_is_not_looked_up_again(client, provider):
+    provider.foods = [COLA]
+    client.get("/api/foods/barcode/5449000000996")
+    assert client.get("/api/foods/barcode/5449000000996").json()["name"] == "Cola"
+    assert provider.calls == ["5449000000996"]  # the second answer came from the database
+
+
+def test_barcode_lookups_are_limited_per_person(client, provider, monkeypatch):
+    monkeypatch.setattr(foods, "MAX_BARCODE_LOOKUPS_PER_MINUTE", 2)
+    assert client.get("/api/foods/barcode/10000001").status_code == 404
+    assert client.get("/api/foods/barcode/10000002").status_code == 404
+    limited = client.get("/api/foods/barcode/10000003")
+    assert limited.status_code == 429
+    assert len(provider.calls) == 2  # the third never reached the food database
+
+    # A minute later the allowance is back.
+    later = foods.time.monotonic() + foods.LOOKUP_WINDOW_SECONDS + 1
+    monkeypatch.setattr(foods.time, "monotonic", lambda: later)
+    assert client.get("/api/foods/barcode/10000003").status_code == 404
+
+
+def test_barcode_digits_must_be_ascii(client, provider):
+    arabic_indic = "١٢٣٤٥٦٧٨"  # eight digits, as str.isdigit() sees them
+    assert client.get(f"/api/foods/barcode/{arabic_indic}").status_code == 422
+    assert provider.calls == []
+
+
 def test_unknown_barcode_is_404(client, provider):
     r = client.get("/api/foods/barcode/12345678")
     assert r.status_code == 404
