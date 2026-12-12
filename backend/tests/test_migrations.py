@@ -1,3 +1,5 @@
+import sqlite3
+
 import pytest
 from alembic import command
 from alembic.autogenerate import compare_metadata
@@ -185,5 +187,84 @@ def test_failed_restore_keeps_the_good_copy_for_the_next_start(tmp_path, monkeyp
     with caplog.at_level("CRITICAL", logger="migrate"), pytest.raises(RuntimeError, match="migration broke"):
         migrate.upgrade(engine)
 
-    assert "restore failed too" in caplog.text
+    assert "so did the clean-up" in caplog.text and "file in use" in caplog.text
     assert "test.migrating.db" in files_in(tmp_path)
+
+
+def test_interrupted_backup_is_never_mistaken_for_a_good_copy(tmp_path, monkeypatch):
+    engine = make_engine(tmp_path)
+    make_legacy_database(engine)
+
+    class Interrupted(sqlite3.Connection):
+        def backup(self, target, **kwargs):
+            raise OSError("disk full")
+
+    real_connect = sqlite3.connect
+    monkeypatch.setattr(migrate.sqlite3, "connect", lambda path: real_connect(path, factory=Interrupted))
+    with pytest.raises(OSError, match="disk full"):
+        migrate.upgrade(engine)
+    monkeypatch.undo()
+
+    # Only a ".partial" file may exist; the next start must not restore from it.
+    assert "test.migrating.db" not in files_in(tmp_path)
+    migrate.upgrade(engine)
+    with engine.connect() as connection:
+        assert connection.execute(text("SELECT weight_kg FROM profile")).scalar() == 80
+    assert files_in(tmp_path) == ["test.db", "test.pre-migration.db"]
+
+
+def test_ctrl_c_during_a_migration_restores_the_database(tmp_path, monkeypatch):
+    engine = make_engine(tmp_path)
+    make_legacy_database(engine)
+
+    def interrupted(config, revision):
+        config.attributes["connection"].exec_driver_sql("CREATE TABLE half_done (id INTEGER)")
+        raise KeyboardInterrupt
+
+    monkeypatch.setattr(command, "upgrade", interrupted)
+    with pytest.raises(KeyboardInterrupt):
+        migrate.upgrade(engine)
+    assert "half_done" not in tables_in(engine)
+    assert files_in(tmp_path) == ["test.db"]
+
+
+def test_failed_first_setup_reports_the_migration_error_even_if_the_file_cannot_be_deleted(tmp_path, monkeypatch):
+    engine = make_engine(tmp_path)
+
+    def half_done(config, revision):
+        config.attributes["connection"].exec_driver_sql("CREATE TABLE profile (id INTEGER)")
+        raise RuntimeError("baseline broke halfway")
+
+    def locked(self, missing_ok=False):
+        raise PermissionError("file in use")
+
+    monkeypatch.setattr(command, "upgrade", half_done)
+    monkeypatch.setattr(migrate.Path, "unlink", locked)
+    with pytest.raises(RuntimeError, match="baseline broke halfway"):
+        migrate.upgrade(engine)
+    monkeypatch.undo()
+
+    # The file is still there but empty, so the next start is a clean first setup.
+    assert tables_in(engine) == set()
+    migrate.upgrade(engine)
+    assert "alembic_version" in tables_in(engine)
+
+
+def test_locked_old_safety_copy_does_not_stop_the_app_and_is_retried(tmp_path, monkeypatch):
+    engine = make_engine(tmp_path)
+    make_legacy_database(engine)
+    real_replace = migrate.Path.replace
+
+    def locked(self, target):
+        if self.name == "test.migrating.db":
+            raise PermissionError("file in use")
+        return real_replace(self, target)
+
+    monkeypatch.setattr(migrate.Path, "replace", locked)
+    migrate.upgrade(engine)  # must not raise: the upgrade itself succeeded
+    assert "test.migrating.db" in files_in(tmp_path)
+    monkeypatch.undo()
+
+    migrate.upgrade(engine)  # already current: finishes the move instead of restoring the old copy
+    assert files_in(tmp_path) == ["test.db", "test.pre-migration.db"]
+    assert "alembic_version" in tables_in(engine)

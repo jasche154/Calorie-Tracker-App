@@ -34,9 +34,14 @@ def _database_file(engine: Engine) -> Path | None:
 
 def _copy_database(source: Path, target: Path) -> None:
     """Copy through SQLite's own backup, which takes its locks: the copy is consistent
-    even if another process has the file open, unlike a plain file copy."""
-    with closing(sqlite3.connect(source)) as src, closing(sqlite3.connect(target)) as dst:
+    even if another process has the file open, unlike a plain file copy. The target only
+    appears under its real name once it is complete, so an interrupted copy can never be
+    mistaken for a good one."""
+    partial = target.with_name(target.name + ".partial")
+    partial.unlink(missing_ok=True)
+    with closing(sqlite3.connect(source)) as src, closing(sqlite3.connect(partial)) as dst:
         src.backup(dst)
+    partial.replace(target)
 
 
 def _is_behind(connection: Connection, config: Config) -> bool:
@@ -58,22 +63,46 @@ def _apply(connection: Connection, config: Config) -> None:
             raise RuntimeError(f"Migration left {len(broken)} rows pointing at missing rows: {broken[:5]}")
 
 
+def _remove_failed_first_setup(db_file: Path) -> None:
+    """A brand-new database whose first setup failed: remove it so the next start begins clean."""
+    try:
+        db_file.unlink(missing_ok=True)
+    except OSError:
+        # Something else has the file open (common on Windows). Empty it instead, or the
+        # next start would trip over the leftover tables.
+        logger.warning("Could not delete %s; clearing its tables instead.", db_file, exc_info=True)
+        with closing(sqlite3.connect(db_file)) as raw:
+            for (name,) in raw.execute("SELECT name FROM sqlite_master WHERE type='table'").fetchall():
+                raw.execute(f'DROP TABLE IF EXISTS "{name}"')
+            raw.commit()
+
+
 def _undo(engine: Engine, db_file: Path | None, in_progress: Path | None) -> None:
-    """Put the database back as it was before a failed upgrade."""
+    """Put the database back as it was before a failed upgrade. Never raises: the caller
+    is about to re-raise the migration error, which is the one worth seeing."""
     if db_file is None:
         return
     engine.dispose()
-    if in_progress is None or not in_progress.exists():
-        # It was a brand-new database: remove the half-built file so the next start begins clean.
-        db_file.unlink(missing_ok=True)
-        return
     try:
+        if in_progress is None:
+            _remove_failed_first_setup(db_file)
+            return
         _copy_database(in_progress, db_file)
         in_progress.unlink()
         logger.error("Migration failed; the database was restored to its state before the upgrade.")
     except Exception:
-        # The good copy stays where it is and is restored at the next start (see upgrade()).
-        logger.critical("Migration failed and the restore failed too. The last good copy is %s.", in_progress)
+        # The good copy (if any) stays where it is and is restored at the next start.
+        logger.critical("Migration failed and so did the clean-up. Last good copy: %s", in_progress, exc_info=True)
+
+
+def _keep_as_pre_upgrade_copy(in_progress: Path, db_file: Path) -> None:
+    kept = db_file.with_name(f"{db_file.stem}.pre-migration{db_file.suffix}")
+    try:
+        in_progress.replace(kept)
+    except OSError:
+        # The upgrade itself is done and committed; a locked old copy must not stop the app.
+        # upgrade() tries again at the next start.
+        logger.warning("Could not move %s to %s.", in_progress.name, kept.name, exc_info=True)
 
 
 def upgrade(engine: Engine) -> None:
@@ -84,23 +113,30 @@ def upgrade(engine: Engine) -> None:
     is_sqlite = engine.dialect.name == "sqlite"
     db_file = _database_file(engine)
     in_progress = db_file.with_name(f"{db_file.stem}.migrating{db_file.suffix}") if db_file else None
+    left_over = bool(in_progress and in_progress.exists())
 
-    if in_progress and in_progress.exists():
-        # A previous upgrade never finished (crash, or its restore failed). That copy is the last good state.
+    with engine.connect() as connection:
+        behind = _is_behind(connection, config)
+        had_data = bool(inspect(connection).get_table_names())
+        connection.rollback()
+    if left_over and not behind:
+        # The last upgrade finished; only moving its safety copy aside failed.
+        _keep_as_pre_upgrade_copy(in_progress, db_file)
+    if not behind:
+        return
+    if left_over:
+        # The last upgrade never finished (crash, or its restore failed). A copy under this
+        # name is always complete, and it is the last good state.
         logger.warning("Found an unfinished upgrade; restoring %s before trying again.", in_progress.name)
         engine.dispose()
         _copy_database(in_progress, db_file)
-        in_progress.unlink()
+        had_data = True
+    elif in_progress and had_data:
+        # SQLite applies schema changes immediately, outside any transaction, so a migration
+        # that fails halfway cannot be rolled back. Keep a copy to put back instead.
+        _copy_database(db_file, in_progress)
 
     with engine.connect() as connection:
-        if not _is_behind(connection, config):
-            return
-        had_data = bool(inspect(connection).get_table_names())
-        connection.rollback()
-        if in_progress and had_data:
-            # SQLite applies schema changes immediately, outside any transaction, so a migration
-            # that fails halfway cannot be rolled back. Keep a copy to put back instead.
-            _copy_database(db_file, in_progress)
         if is_sqlite:
             # Altering a table in SQLite means rebuilding it (drop + recreate). With foreign keys
             # on, dropping a table that others point at fails. The pragma is ignored inside a
@@ -108,17 +144,16 @@ def upgrade(engine: Engine) -> None:
             connection.exec_driver_sql("PRAGMA foreign_keys=OFF")
         try:
             _apply(connection, config)
+            if is_sqlite:
+                connection.rollback()
+                connection.exec_driver_sql("PRAGMA foreign_keys=ON")
         except BaseException:  # including Ctrl+C: never leave a half-migrated database behind
-            connection.invalidate()  # this connection has foreign keys off; do not return it to the pool
+            connection.invalidate()  # foreign keys may still be off on it; keep it out of the pool
             _undo(engine, db_file, in_progress if had_data else None)
             raise
-        if is_sqlite:
-            connection.rollback()
-            connection.exec_driver_sql("PRAGMA foreign_keys=ON")
 
     if in_progress and in_progress.exists():
-        # Keep the pre-upgrade copy as a safety net until the next upgrade replaces it.
-        in_progress.replace(db_file.with_name(f"{db_file.stem}.pre-migration{db_file.suffix}"))
+        _keep_as_pre_upgrade_copy(in_progress, db_file)
 
 
 if __name__ == "__main__":
