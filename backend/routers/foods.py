@@ -24,6 +24,7 @@ BARCODE_PATTERN = r"^[0-9]{8,14}$"
 # so one person only gets this many a minute. Kept in memory: it resets on restart and is
 # per process, which is enough to stop a loop.
 MAX_BARCODE_LOOKUPS_PER_MINUTE = 30
+EAN13_DIGITS = 13
 LOOKUP_WINDOW_SECONDS = 60
 _recent_lookups: dict[int, deque[float]] = defaultdict(deque)
 
@@ -140,6 +141,13 @@ def recent_foods(
     return [{**FoodOut.model_validate(e.food).model_dump(), "last_grams": e.grams} for e in entries]
 
 
+def stored_product(db: Session, code: str) -> Food | None:
+    """A product already stored for this barcode. Open Food Facts files a 12-digit UPC under
+    its 13-digit form (a leading 0), so the code as scanned and as stored can differ."""
+    spellings = {code, code.zfill(EAN13_DIGITS), code.lstrip("0")}
+    return db.query(Food).filter(Food.external_id.in_([f"off:{c}" for c in spellings if c])).first()
+
+
 @router.get("/barcode/{code}", response_model=FoodOut)
 def food_by_barcode(
     code: str = Path(pattern=BARCODE_PATTERN),
@@ -147,7 +155,7 @@ def food_by_barcode(
     db: Session = Depends(get_db),
     lookup=Depends(get_barcode_lookup),
 ):
-    stored = db.query(Food).filter_by(external_id=f"off:{code}").first()
+    stored = stored_product(db, code)
     if stored and stored.serving_g is not None:
         return stored  # already complete: no need to ask again
     if not may_look_up(user.id):
@@ -160,6 +168,9 @@ def food_by_barcode(
             return stored
         raise HTTPException(status_code=502, detail="Food database is unavailable, try again shortly") from None
     if found is None:
+        # Open Food Facts no longer has it (deleted, merged, data removed): what was stored still stands.
+        if stored:
+            return stored
         raise HTTPException(status_code=404, detail="No product with usable nutrition data has that barcode")
     food = upsert_food(db, found)
     db.commit()

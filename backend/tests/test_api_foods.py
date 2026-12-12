@@ -254,6 +254,23 @@ def test_a_complete_stored_product_is_not_looked_up_again(client, provider):
     assert provider.calls == ["5449000000996"]  # the second answer came from the database
 
 
+def test_a_stored_product_is_found_by_either_spelling_of_its_barcode_during_an_outage(client, provider):
+    # Open Food Facts files this 12-digit UPC under its 13-digit form.
+    provider.foods = [{**COLA, "external_id": "off:0049000006346", "serving_g": None, "serving_label": None}]
+    client.get("/api/foods/search", params={"q": "cola"})
+    provider.fail = True
+    assert client.get("/api/foods/barcode/049000006346").json()["name"] == "Cola"
+    assert client.get("/api/foods/barcode/0049000006346").json()["name"] == "Cola"
+
+
+def test_a_stored_product_survives_being_removed_from_the_food_database(client, provider):
+    provider.foods = [{**COLA, "serving_g": None, "serving_label": None}]
+    stored = client.get("/api/foods/barcode/5449000000996").json()
+    provider.foods = []  # deleted or merged upstream
+    again = client.get("/api/foods/barcode/5449000000996")
+    assert again.status_code == 200 and again.json()["id"] == stored["id"]
+
+
 def test_barcode_lookups_are_limited_per_person(client, provider, monkeypatch):
     monkeypatch.setattr(foods, "MAX_BARCODE_LOOKUPS_PER_MINUTE", 2)
     assert client.get("/api/foods/barcode/10000001").status_code == 404

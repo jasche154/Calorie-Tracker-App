@@ -144,9 +144,16 @@ def test_editing_the_date_moves_the_entry_and_keeps_the_amount(client, entry):
     assert len(client.get("/api/log", params={"date": "2026-10-02"}).json()["entries"]) == 1
 
 
-def test_an_edit_with_nothing_in_it_changes_nothing(client, entry):
+def test_an_edit_with_nothing_in_it_is_refused_and_changes_nothing(client, entry):
     for body in ({}, {"grams": None, "date": None}):
-        assert client.patch(f"/api/log/{entry['id']}", json=body).json() == entry
+        assert client.patch(f"/api/log/{entry['id']}", json=body).status_code == 422
+    assert client.get("/api/log", params={"date": "2026-10-01"}).json()["entries"] == [entry]
+
+
+def test_one_edit_can_change_the_amount_and_the_date_together(client, entry):
+    r = client.patch(f"/api/log/{entry['id']}", json={"grams": 250, "date": "2026-10-02"})
+    assert (r.json()["grams"], r.json()["date"], r.json()["calories"]) == (250, "2026-10-02", 325)
+    assert client.get("/api/log", params={"date": "2026-10-01"}).json()["entries"] == []
 
 
 @pytest.mark.parametrize("body", [

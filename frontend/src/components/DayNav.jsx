@@ -2,6 +2,8 @@ import { useState } from 'react'
 import { EARLIEST_DATE, shiftDate } from '../api'
 
 /** Previous / next / Today and a date field, limited to the days the API accepts. */
+const ISO_DATE = /^[0-9]{4}-[0-9]{2}-[0-9]{2}$/
+
 export default function DayNav({ date, today, onChange }) {
   // Raw field value while it is not a usable date (a segment being retyped), else null.
   const [draft, setDraft] = useState(null)
@@ -9,7 +11,8 @@ export default function DayNav({ date, today, onChange }) {
   const isToday = date >= today
 
   function handlePicked(value) {
-    const isUsable = value >= EARLIEST_DATE && value <= today
+    // The shape is checked too: as text, a five-digit year like "20000-01-01" sorts inside the range.
+    const isUsable = ISO_DATE.test(value) && value >= EARLIEST_DATE && value <= today
     setDraft(isUsable ? null : value)
     if (isUsable) onChange(value)
   }

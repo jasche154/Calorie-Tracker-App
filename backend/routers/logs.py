@@ -65,7 +65,10 @@ def edit_log_entry(
     entry_id: int, body: LogEdit, user: User = Depends(auth.current_user), db: Session = Depends(get_db)
 ) -> dict:
     entry = own_log_entry(db, user, entry_id)
-    for field, value in body.model_dump(exclude_none=True).items():
+    changes = body.model_dump(exclude_none=True)
+    if not changes:
+        raise HTTPException(status_code=422, detail="Give a new amount or date to change")
+    for field, value in changes.items():
         setattr(entry, field, value)
     db.commit()
     db.refresh(entry)

@@ -45,6 +45,7 @@ it('takes a typed date inside the range and ignores one outside it', () => {
 
   fireEvent.change(field, { target: { value: '2026-11-02' } })
   fireEvent.change(field, { target: { value: '2026-12-25' } })
+  fireEvent.change(field, { target: { value: '20000-01-01' } }) // as text this sorts inside the range
   fireEvent.change(field, { target: { value: '' } })
   expect(onChange.mock.calls).toEqual([['2026-11-02']])
 

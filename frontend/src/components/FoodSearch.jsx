@@ -98,7 +98,7 @@ export default function FoodSearch({ date, today, onLogged }) {
           <h3 id="recent-foods-heading">Recent</h3>
           <ul className="food-list food-list--recent" aria-labelledby="recent-foods-heading">
             {recent.foods.map((f) => (
-              <FoodRow key={f.id} food={f} dayName={dayName} onAdd={handleAddAgain} initialGrams={f.last_grams} addLabel="Add again" />
+              <FoodRow key={`${f.id}:${f.last_grams}`} food={f} dayName={dayName} onAdd={handleAddAgain} initialGrams={f.last_grams} addLabel="Add again" />
             ))}
           </ul>
         </>
