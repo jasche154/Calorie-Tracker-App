@@ -86,7 +86,8 @@ export default function App() {
     // optional, so failing to load them never keeps anyone out of the app.
     const [prefs, loaded, aiStatus] = await Promise.allSettled([api.getTrainingPrefs(), api.getProfile(), api.getAiStatus()])
     setTraining(prefs.status === 'fulfilled' ? prefs.value : null)
-    setAi(aiStatus.status === 'fulfilled' ? aiStatus.value : null)
+    // A failed reload keeps what was known: losing it would also hide the way to turn the coach off.
+    setAi((known) => (aiStatus.status === 'fulfilled' ? aiStatus.value : known))
     if (loaded.status === 'fulfilled') {
       applyProfile(loaded.value)
       return

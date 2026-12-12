@@ -98,7 +98,8 @@ export const api = {
   getCheckin: () => request(`/checkin?today=${today()}`),
   // The AI section. Where the server has it switched off, the status says so and nothing is shown.
   getAiStatus: () => request('/ai/status'),
-  aiOptIn: () => request('/ai/consent', { method: 'PUT', body: { accept: true } }),
+  // The text that was shown goes back with the yes; the server refuses one it no longer uses.
+  aiOptIn: (disclosure) => request('/ai/consent', { method: 'PUT', body: { accept: true, disclosure } }),
   aiOptOut: () => request('/ai/consent', { method: 'DELETE' }),
   askCoach: (question) => request('/ai/coach', { method: 'POST', body: { question, today: today() } }),
 }
