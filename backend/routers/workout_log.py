@@ -51,6 +51,8 @@ def log_session(body: SessionIn, user: User = Depends(auth.current_user), db: Se
     library = load_exercises()
     if any(entry.exercise_id not in library for entry in body.exercises):
         raise HTTPException(status_code=422, detail="One of those exercises is not in the library")
+    # Soft caps: counted, then inserted, so requests arriving together can pass them by a few.
+    # They are there to stop a runaway loop, not to be exact.
     logged = db.query(WorkoutSession).filter_by(user_id=user.id)
     if logged.filter_by(date=body.date).count() >= MAX_SESSIONS_PER_DAY:
         detail = f"That day already has {MAX_SESSIONS_PER_DAY} workouts. Remove one to log another."

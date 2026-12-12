@@ -303,6 +303,14 @@ def test_a_corrected_recipe_does_not_rewrite_what_was_logged_before(ready, sessi
     # Yesterday still shows what was eaten as it was counted then.
     assert ready.get("/api/log", params={"date": yesterday}).json()["totals"]["calories"] == logged["calories"]
 
+    # And if the recipe goes back to its first numbers, the plain name goes back with them.
+    monkeypatch.undo()
+    back = ready.post(f"/api/recipes/{recipe['id']}/log", json={"date": TODAY, "servings": 1}).json()
+    assert back["food"]["id"] == logged["food"]["id"]
+    by_id = {f["id"]: f["name"] for f in ready.get("/api/foods/recent").json()}
+    assert by_id[logged["food"]["id"]] == "Greek Yogurt Berry Parfait"
+    assert by_id[relogged["food"]["id"]] == "Greek Yogurt Berry Parfait (earlier version)"
+
 
 def test_a_new_recipe_food_does_not_rename_a_sibling_whose_id_differs_only_where_it_has_an_underscore(ready, monkeypatch):
     recipe = LIBRARY["greek-yogurt-berry-parfait"]

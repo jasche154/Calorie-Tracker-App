@@ -145,7 +145,7 @@ it('loads the current plan and says so when a swap comes from a page that is out
   expect(screen.queryByRole('alert')).not.toBeInTheDocument()
 })
 
-it('does not let a slow answer to an earlier reload cover a newer swap', async () => {
+it('does not take another change while the reload after the last one is still loading', async () => {
   vi.spyOn(api, 'rateExercise').mockResolvedValue({ message: null })
   vi.spyOn(api, 'swapExercise').mockResolvedValue(WITH_GOBLET)
   let answerSlowReload
@@ -155,12 +155,13 @@ it('does not let a slow answer to an earlier reload cover a newer swap', async (
   api.getPlan.mockReturnValueOnce(new Promise((resolve) => { answerSlowReload = resolve })).mockResolvedValue(WITH_GOBLET)
   await user.click(like) // its reload is the slow one
   await vi.waitFor(() => expect(status()).toHaveTextContent('Cleared your rating of Pushups.'))
+  // What is on screen is about to be replaced, so nothing on it can be acted on yet.
   await user.click(screen.getByRole('button', { name: 'Swap Barbell Squat for another exercise' }))
-  expect(await screen.findByRole('heading', { name: 'Goblet Squat' })).toBeInTheDocument()
+  expect(api.swapExercise).not.toHaveBeenCalled()
 
   await act(async () => answerSlowReload(PLAN))
-  expect(screen.getByRole('heading', { name: 'Goblet Squat' })).toBeInTheDocument()
-  expect(screen.queryByRole('heading', { name: 'Barbell Squat' })).not.toBeInTheDocument()
+  await user.click(screen.getByRole('button', { name: 'Swap Barbell Squat for another exercise' }))
+  expect(await screen.findByRole('heading', { name: 'Goblet Squat' })).toBeInTheDocument()
 })
 
 it('sends a thumbs-down, reloads the plan it changed, and clears a thumb pressed twice', async () => {
@@ -275,4 +276,56 @@ it('says why when the plan cannot be loaded', async () => {
   render(<Train units="metric" />)
   expect(await screen.findByRole('alert')).toHaveTextContent('Failed to fetch')
   expect(screen.queryByText('Loading your plan…')).not.toBeInTheDocument()
+})
+
+it('keeps the buttons off until the screen shows the result of a swap', async () => {
+  vi.spyOn(api, 'swapExercise').mockResolvedValue(WITH_GOBLET)
+  render(<Train units="metric" />)
+  const swap = await screen.findByRole('button', { name: 'Swap Barbell Squat for another exercise' })
+  let finishReload
+  api.getPlan.mockReturnValue(new Promise((resolve) => { finishReload = resolve }))
+
+  await user.click(swap)
+  await vi.waitFor(() => expect(api.swapExercise).toHaveBeenCalledOnce())
+  // The old card is still on screen while the new plan loads: a second tap must not act on it.
+  expect(swap).toBeDisabled()
+  await user.click(swap)
+  expect(api.swapExercise).toHaveBeenCalledOnce()
+
+  await act(async () => finishReload(WITH_GOBLET))
+  expect(await screen.findByRole('button', { name: 'Swap Goblet Squat for another exercise' })).toBeEnabled()
+})
+
+it('still shows the plan when the streak line and the recent log cannot be loaded', async () => {
+  api.getConsistency.mockRejectedValue(new Error('Failed to fetch'))
+  api.getWorkouts.mockRejectedValue(new Error('Failed to fetch'))
+  render(<Train units="metric" />)
+  expect(await screen.findByRole('heading', { name: 'Next workout: Full Body A' })).toBeInTheDocument()
+  expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+  expect(screen.getByText(/could not be refreshed just now/)).toBeInTheDocument()
+})
+
+it('keeps the recent workouts on screen when their refresh fails after a save', async () => {
+  vi.spyOn(api, 'rebuildPlan').mockResolvedValue(PLAN)
+  render(<Train units="metric" />)
+  expect(await screen.findByRole('heading', { name: 'Recent workouts' })).toBeInTheDocument()
+  api.getWorkouts.mockRejectedValue(new Error('Failed to fetch'))
+
+  await user.click(screen.getByRole('button', { name: 'Rebuild my plan' }))
+
+  expect(await screen.findByText(/could not be refreshed just now/)).toBeInTheDocument()
+  // Still listed: an empty list here would make the last workout look lost.
+  expect(screen.getByRole('heading', { name: 'Recent workouts' })).toBeInTheDocument()
+})
+
+it('says the page may be out of date when a reload fails, and clears that once one works', async () => {
+  vi.spyOn(api, 'rebuildPlan').mockResolvedValue(PLAN)
+  render(<Train units="metric" />)
+  const rebuild = await screen.findByRole('button', { name: 'Rebuild my plan' })
+  api.getPlan.mockRejectedValueOnce(new Error('Failed to fetch'))
+  await user.click(rebuild)
+  expect(await screen.findByRole('alert')).toHaveTextContent('may be out of date: Failed to fetch')
+
+  await user.click(screen.getByRole('button', { name: 'Rebuild my plan' }))
+  await vi.waitFor(() => expect(screen.queryByRole('alert')).not.toBeInTheDocument())
 })

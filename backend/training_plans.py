@@ -77,6 +77,8 @@ def _build(inputs: dict, thumbs: dict) -> dict:
     except ValueError:
         # Every main lift that fits was thumbed down. Some of them back, said plainly, beats a
         # dead end: thumbs are changed on the plan, so there has to be one.
+        # With no thumbs-down every combination of choices builds a plan
+        # (tests/test_api_training.py::test_a_plan_can_always_be_built_when_nothing_is_thumbed_down).
         plan = workouts.generate_plan(**inputs, liked=thumbs["liked"])
         return {**plan, "notes": [*plan["notes"], THUMBS_SET_ASIDE]}
 
@@ -260,7 +262,11 @@ def session_view(session: WorkoutSession) -> dict:
 def planned_days_per_week(db: Session, user: User) -> int:
     """Days in the plan as built, which can be fewer than asked for; the asked number before there is one."""
     row = stored_plan(db, user)
-    return row.plan["settings"]["days_per_week"] if row else prefs_of(db, user)["days_per_week"]
+    # A plan built from older choices says nothing about this week: until the Train tab has
+    # rebuilt it, count against what the person asks for now.
+    if row and _is_usable(row, plan_inputs(db, user)):
+        return row.plan["settings"]["days_per_week"]
+    return prefs_of(db, user)["days_per_week"]
 
 
 def export_of(db: Session, user: User) -> dict:

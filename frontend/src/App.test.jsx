@@ -408,6 +408,17 @@ it('opens as usual, asking nothing, when the training choices cannot be loaded',
   expect(await screen.findByRole('heading', { name: "Let's estimate your targets" })).toBeInTheDocument()
 })
 
+it('does not offer a training form filled with defaults when the saved choices could not be loaded', async () => {
+  const user = userEvent.setup()
+  api.getTrainingPrefs.mockRejectedValue(offline())
+  vi.spyOn(api, 'getProfile').mockResolvedValue(READY)
+  render(<App />)
+  await user.click(await screen.findByRole('button', { name: 'Account' }))
+  // Saving such a form would overwrite what the person really chose.
+  expect(screen.getByText(/training settings could not be loaded/)).toBeInTheDocument()
+  expect(screen.queryByRole('group', { name: 'What do you want to use this for?' })).not.toBeInTheDocument()
+})
+
 it('opens recipe ideas from their own tab, and logging one there reloads the day', async () => {
   const user = userEvent.setup()
   const tacos = {
