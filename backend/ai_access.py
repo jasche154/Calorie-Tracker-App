@@ -16,7 +16,8 @@ from models import AiSettings, User, utcnow
 # Shown word for word before anyone opts in. Change it only together with what ai_coach.py sends.
 DISCLOSURE = (
     "Some of what you enter will be sent to Anthropic's Claude to answer your question: your question, "
-    "your targets, your recent totals. Not your email or date of birth."
+    "your goal and pace, your targets and calorie minimum (which differs by sex), this week's totals "
+    "and weight trend, and your training choices. Not your email or date of birth."
 )
 NOT_AVAILABLE = "Not available"
 NOT_OPTED_IN = "Turn on the AI coach on the Account tab first."

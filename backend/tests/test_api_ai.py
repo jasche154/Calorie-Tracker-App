@@ -107,7 +107,8 @@ def test_the_operator_is_told_when_the_switch_is_on_without_a_key(monkeypatch, c
 def test_the_disclosure_is_the_agreed_wording():
     assert ai_access.DISCLOSURE == (
         "Some of what you enter will be sent to Anthropic's Claude to answer your question: your question, "
-        "your targets, your recent totals. Not your email or date of birth."
+        "your goal and pace, your targets and calorie minimum (which differs by sex), this week's totals "
+        "and weight trend, and your training choices. Not your email or date of birth."
     )
 
 
