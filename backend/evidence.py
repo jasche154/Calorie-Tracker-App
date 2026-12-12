@@ -156,6 +156,9 @@ def _wait_for_rate_limit(has_key: bool) -> None:
         _last_request_at = time.monotonic()
 
 
+MAX_ERROR_TEXT = 200
+
+
 def _request(endpoint: str, params: dict) -> dict:
     api_key = os.environ.get("NCBI_API_KEY")
     query = {
@@ -190,8 +193,10 @@ def _request(endpoint: str, params: dict) -> dict:
         raise EvidenceSourceError(f"NCBI {endpoint} returned an unexpected response")
     if "error" in payload:
         # NCBI's own message (e.g. "API rate limit exceeded"); it never contains the key.
-        logger.warning("NCBI %s answered with an error: %s", endpoint, payload["error"])
-        raise EvidenceSourceError(f"NCBI {endpoint} answered with an error: {payload['error']}")
+        # %r and a length limit: it is text from outside, and it ends up in the log and the run row.
+        message = str(payload["error"])[:MAX_ERROR_TEXT]
+        logger.warning("NCBI %s answered with an error: %r", endpoint, message)
+        raise EvidenceSourceError(f"NCBI {endpoint} answered with an error: {message!r}")
     return payload
 
 
@@ -242,16 +247,24 @@ def _clean_pmids(pmids: Iterable[str | int]) -> list[str]:
     return ids
 
 
-def fetch_papers(pmids: Iterable[str | int]) -> list[dict]:
+class LookedUp(list):
+    """Paper records from one lookup. `unanswered` holds the ids NCBI reported a passing error for:
+    those papers are neither found nor gone, and say nothing about the rest of the answer."""
+
+    unanswered: frozenset[str] = frozenset()
+
+
+def fetch_papers(pmids: Iterable[str | int]) -> LookedUp:
     """Current metadata for known PMIDs, e.g. to spot a stored paper that was later retracted.
 
-    A PMID is left out of the result only when NCBI says it has no such record, so a PMID you
-    asked for and did not get back is known to be gone. An answer that skips an id, or reports any
-    other error for one, raises instead: a glitch must not pass for "this paper no longer exists".
+    A PMID is left out of the result, and not listed as `unanswered`, only when NCBI says it has no
+    such record: that one is known to be gone. An id NCBI gives any other error for is `unanswered`.
+    An answer that silently skips an id raises: a glitch must not pass for "this paper no longer exists".
     Raises EvidenceSourceError on network or malformed-response failures, ValueError on a non-numeric id.
     """
     ids = _clean_pmids(pmids)
-    papers = []
+    papers = LookedUp()
+    unanswered: set[str] = set()
     for start in range(0, len(ids), SUMMARY_BATCH_SIZE):
         batch = ids[start : start + SUMMARY_BATCH_SIZE]
         payload = _request("esummary.fcgi", {"id": ",".join(batch)})
@@ -271,15 +284,19 @@ def fetch_papers(pmids: Iterable[str | int]) -> list[dict]:
             found = [_parse_summary(doc) for doc in docs if "error" not in doc]
         except (KeyError, TypeError, AttributeError) as exc:
             raise EvidenceSourceError(f"NCBI esummary response had an unexpected shape: {exc!r}") from exc
-        failed = [error for error in errors.values() if not error.startswith(UNKNOWN_DOCUMENT_MESSAGE)]
-        if failed:
-            raise EvidenceSourceError(f"NCBI esummary could not answer for {len(failed)} ids: {failed[0][:100]!r}")
-        unanswered = set(batch) - {paper["pmid"] for paper in found} - set(errors)
-        if unanswered:
-            raise EvidenceSourceError(f"NCBI esummary left out {len(unanswered)} of the {len(batch)} ids asked for")
-        if errors:
-            logger.warning("NCBI has no summary for PMIDs %s", sorted(errors))
+        left_out = set(batch) - {paper["pmid"] for paper in found} - set(errors)
+        if left_out:
+            raise EvidenceSourceError(f"NCBI esummary left out {len(left_out)} of the {len(batch)} ids asked for")
+        # One id NCBI cannot answer for just now must not sink the other papers in the batch.
+        passing = {uid for uid, error in errors.items() if not error.startswith(UNKNOWN_DOCUMENT_MESSAGE)}
+        # Only ids that were asked for are written to the log, never text from the answer.
+        if passing:
+            logger.warning("NCBI could not answer for PMIDs %s", sorted(passing & set(batch)))
+        if errors.keys() - passing:
+            logger.warning("NCBI has no summary for PMIDs %s", sorted((errors.keys() - passing) & set(batch)))
+        unanswered |= passing
         papers.extend(found)
+    papers.unanswered = frozenset(unanswered)
     return papers
 
 

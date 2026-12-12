@@ -9,6 +9,7 @@ Needs network access. Exits 1 when no topic could be searched.
 """
 
 import argparse
+import sqlite3
 import sys
 from pathlib import Path
 
@@ -38,9 +39,10 @@ def main(argv: list[str] | None = None) -> int:
         except evidence_store.RefreshSkipped as skipped:
             print(SKIPPED[skipped.reason])
             return 0
-        except OperationalError as exc:
-            # Typically "database is locked": the app was writing at that moment.
-            print(f"The database could not be written to, so nothing was refreshed ({exc.orig}). Try again in a moment.")
+        except (OperationalError, sqlite3.Error) as exc:
+            # Typically "database is locked": the app was writing at that moment. sqlite3.Error is
+            # what the refresh lock's own file raises (for example a folder that cannot be written to).
+            print(f"The database could not be written to, so nothing was refreshed ({getattr(exc, 'orig', exc)}). Try again in a moment.")
             return 1
         for topic, counts in run.topics.items():
             capped = " (stopped at the result cap)" if topic in run.capped else ""

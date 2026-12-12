@@ -296,7 +296,6 @@ def test_ids_ncbi_does_not_know_are_left_out_with_a_warning(monkeypatch, caplog)
 
 @pytest.mark.parametrize("summary, error", [
     # A paper is "gone" only when NCBI says it has no such record. Each of these is a glitch instead:
-    (esummary(MORTON, {"uid": "2", "error": "Backend failed to respond"}), "could not answer for 1 ids"),
     (esummary(MORTON), "left out 1 of the 2 ids"),  # a short answer
     ({"result": {"uids": []}}, "left out 2 of the 2 ids"),  # an empty one
 ])
@@ -304,6 +303,15 @@ def test_a_lookup_that_does_not_answer_for_every_id_is_a_failure_not_missing_pap
     use(monkeypatch, summary=summary)
     with pytest.raises(EvidenceSourceError, match=error):
         fetch_papers(["28698222", "2"])
+
+
+def test_an_id_ncbi_cannot_answer_for_is_unanswered_and_does_not_sink_the_rest(monkeypatch, caplog):
+    use(monkeypatch, summary=esummary(MORTON, {"uid": "2", "error": "Backend failed\nFORGED log line"}))
+    with caplog.at_level("WARNING", logger="evidence"):
+        papers = fetch_papers(["28698222", "2"])
+    assert [p["pmid"] for p in papers] == ["28698222"]
+    assert papers.unanswered == {"2"}
+    assert "FORGED" not in caplog.text  # only the ids asked for are logged, not text from the answer
 
 
 def test_fetch_dedupes_ids_and_splits_large_requests(monkeypatch):

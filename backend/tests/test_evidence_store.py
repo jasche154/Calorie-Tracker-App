@@ -295,6 +295,21 @@ def test_a_failed_lookup_is_not_a_missing_paper(db):
     assert (stored(db, 1).status, stored(db, 1).missing_runs) == (ACCEPTED, 0)
 
 
+def test_a_paper_pubmed_cannot_answer_for_is_neither_gone_nor_an_error_and_goes_to_the_back(db):
+    pubmed = FakePubMed({FIRST: [record(1), record(2)]})
+    refresh(db, pubmed)
+
+    def fetch(pmids):
+        found = evidence.LookedUp([record(2)])
+        found.unanswered = frozenset({"1"})
+        return found
+
+    run = refresh_library(db, search=lambda topic, *, days: [], fetch=fetch)
+    assert (run.status, run.errors, run.rechecked, run.not_found) == (evidence_store.RUN_OK, [], 1, 0)
+    assert (stored(db, 1).status, stored(db, 1).missing_runs) == (ACCEPTED, 0)
+    assert stored(db, 1).last_checked_at == stored(db, 2).last_checked_at == run.started_at
+
+
 def test_only_so_many_papers_are_rechecked_per_run_longest_unchecked_first(db, monkeypatch):
     monkeypatch.setattr(evidence_store, "RECHECK_LIMIT_PER_RUN", 2)
     pubmed = FakePubMed({FIRST: [record(n) for n in (1, 2, 3)]})
@@ -620,11 +635,20 @@ def test_a_paper_another_writer_stored_first_is_updated_not_a_crash(two_sessions
     ([(timedelta(days=45), "ok")], 45 + 23),  # a long gap: back to the last complete run, plus the margin
     ([(timedelta(days=45), "ok"), (timedelta(days=1), "partial"), (timedelta(hours=7), "failed")], 45 + 23),
     ([(timedelta(days=800), "ok")], 365),
+    # A run that was only cut short by the result cap searched up to its start: the window does not
+    # keep growing (and being capped again) because of it. One with a failed topic does not count.
+    ([(timedelta(days=200), "ok"), (timedelta(days=40), "capped")], 40 + 23),
     ([(-timedelta(days=3), "ok")], 30),  # the clock was set back
 ])
 def test_the_search_reaches_back_to_the_last_complete_run(db, runs, days):
     for started_ago, status in runs:
-        add_run(db, started_ago=started_ago, status=status)
+        if status == "capped":
+            add_run(db, started_ago=started_ago, status="partial").capped = [FIRST]
+        elif status == "partial":
+            add_run(db, started_ago=started_ago, status=status).errors = [f"{FIRST}: timeout"]
+        else:
+            add_run(db, started_ago=started_ago, status=status)
+    db.commit()
     pubmed = FakePubMed()
     refresh(db, pubmed)
     assert {searched for _, searched in pubmed.searches} == {days}
