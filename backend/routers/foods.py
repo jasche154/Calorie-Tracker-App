@@ -8,6 +8,7 @@ from fastapi import APIRouter, Depends, HTTPException, Path, Query
 from sqlalchemy import func
 from sqlalchemy.orm import Session, joinedload
 
+import ai_access
 import auth
 from database import get_db
 from food_provider import FoodProviderError, get_barcode_lookup, get_food_provider
@@ -199,6 +200,8 @@ def create_custom_food(body: FoodIn, user: User = Depends(auth.current_user), db
 
 
 @router.post("/recognize", status_code=501)
-def recognize_food_image(user: User = Depends(auth.current_user)):
-    """Experimental, not implemented yet — see NOTES.md for the design."""
+def recognize_food_image(user: User = Depends(ai_access.require_opted_in)):
+    """A stub: reading a food photo or label is an AI feature that is not built yet (design in
+    backend/README.md). It sits behind the same switch and consent as the rest of the AI section,
+    so where AI is not available this is a 404 like every other AI route."""
     raise HTTPException(status_code=501, detail="Image recognition is planned but not implemented yet")

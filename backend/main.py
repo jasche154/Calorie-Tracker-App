@@ -13,9 +13,9 @@ from sqlalchemy.exc import IntegrityError
 import evidence_scheduler
 import migrate
 from database import engine
+from routers import ai, checkin, foods, logs, profile, recipes, training, workout_log
 from routers import auth as auth_routes
 from routers import evidence as evidence_routes
-from routers import foods, logs, profile, recipes, training, workout_log
 
 logger = logging.getLogger(__name__)
 
@@ -47,6 +47,8 @@ app.include_router(evidence_routes.router)
 app.include_router(training.router)
 app.include_router(workout_log.router)
 app.include_router(recipes.router)
+app.include_router(checkin.router)
+app.include_router(ai.router)
 
 
 @app.get("/api/health")

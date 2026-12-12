@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useState } from 'react'
 import { api, setSignedOutHandler, today } from './api'
 import Account from './components/Account'
+import AiConsent from './components/AiConsent'
+import AskCoach from './components/AskCoach'
 import Charts from './components/Charts'
 import DailyLog from './components/DailyLog'
 import DayNav from './components/DayNav'
@@ -12,6 +14,7 @@ import Recipes from './components/Recipes'
 import SignIn from './components/SignIn'
 import Targets from './components/Targets'
 import Train from './components/Train'
+import ThisWeek from './components/ThisWeek'
 import TrainingSetup from './components/TrainingSetup'
 import WeightLog from './components/WeightLog'
 import './App.css'
@@ -35,6 +38,8 @@ export default function App() {
   // What the person uses the app for. null = could not be loaded: nothing is asked and nothing is hidden.
   const [training, setTraining] = useState(null)
   const [skippedTraining, setSkippedTraining] = useState(false)
+  // Whether the server offers AI to this person and whether they opted in. null = no: nothing about AI is shown.
+  const [ai, setAi] = useState(null)
   const [units, setUnitsState] = useState(loadUnits)
   const [tab, setTab] = useState('today')
   const [log, setLog] = useState(null)
@@ -79,8 +84,9 @@ export default function App() {
   const loadProfile = async () => {
     // Both are needed before deciding what sign-up still has to ask. The training choices are
     // optional, so failing to load them never keeps anyone out of the app.
-    const [prefs, loaded] = await Promise.allSettled([api.getTrainingPrefs(), api.getProfile()])
+    const [prefs, loaded, aiStatus] = await Promise.allSettled([api.getTrainingPrefs(), api.getProfile(), api.getAiStatus()])
     setTraining(prefs.status === 'fulfilled' ? prefs.value : null)
+    setAi(aiStatus.status === 'fulfilled' ? aiStatus.value : null)
     if (loaded.status === 'fulfilled') {
       applyProfile(loaded.value)
       return
@@ -99,6 +105,7 @@ export default function App() {
     setTargets(null)
     setTraining(null)
     setSkippedTraining(false)
+    setAi(null)
     setLog(null)
     setPickedDate(null)
     setError('')
@@ -203,7 +210,16 @@ export default function App() {
       {status === 'ready' && tab === 'train' && <Train units={units} />}
       {status === 'ready' && tab === 'recipes' && <Recipes today={todayDate} onLogged={refreshLog} />}
 
-      {status === 'ready' && tab === 'progress' && <Charts units={units} refreshKey={refreshKey} />}
+      {status === 'ready' && tab === 'progress' && (
+        <>
+          <ThisWeek units={units} refreshKey={refreshKey} />
+          {/* Mounted only on this tab, so a question and its answer are gone once the tab is left. */}
+          {ai?.available && ai.opted_in && (
+            <AskCoach onUnavailable={() => api.getAiStatus().then(setAi, () => setAi(null))} />
+          )}
+          <Charts units={units} refreshKey={refreshKey} />
+        </>
+      )}
 
       {status === 'ready' && tab === 'profile' && (
         <ProfileForm
@@ -215,6 +231,7 @@ export default function App() {
       {status === 'ready' && tab === 'account' && (
         <>
           <Account me={me} onSignedOut={showSignIn} />
+          {ai?.available && <AiConsent status={ai} onChanged={setAi} />}
           {/* Without the saved choices the form would show defaults, and saving it would overwrite them. */}
           {training
             ? <TrainingSetup prefs={training} onSaved={setTraining} />

@@ -24,6 +24,7 @@ from sqlalchemy.orm import Session
 import settings
 from database import get_db
 from models import (
+    AiSettings,
     ExercisePref,
     Food,
     FoodLog,
@@ -190,7 +191,7 @@ def adopt_rows_from_before_accounts(db: Session, user: User) -> None:
 
 
 def delete_everything_of(db: Session, user: User) -> None:
-    for model in (WorkoutSession, WorkoutPlan, ExercisePref, TrainingPrefs):
+    for model in (AiSettings, WorkoutSession, WorkoutPlan, ExercisePref, TrainingPrefs):
         db.query(model).filter_by(user_id=user.id).delete()
     db.query(FoodLog).filter_by(user_id=user.id).delete()
     db.query(WeightEntry).filter_by(user_id=user.id).delete()

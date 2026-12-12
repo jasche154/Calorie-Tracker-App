@@ -248,7 +248,8 @@ def test_a_refresh_that_could_not_check_every_topic_does_not_count_as_the_last_u
     fill_library(session_factory, {FIRST: [record(1)], SECOND: evidence.EvidenceSourceError("timeout")})
     status = client.get("/api/evidence/status").json()
     assert status["last_refreshed_at"] == complete.isoformat() + "Z"
-    assert status["last_attempt_at"] > status["last_refreshed_at"]
+    # ">=": on a coarse clock both runs can start in the same tick.
+    assert status["last_attempt_at"] >= status["last_refreshed_at"]
     assert (status["last_attempt_status"], status["failing_topics"]) == ("partial", [SECOND])
     assert "timeout" not in client.get("/api/evidence/status").text  # error text stays in the log and the run row
 

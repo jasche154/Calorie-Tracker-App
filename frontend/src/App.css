@@ -272,6 +272,17 @@ button.link:hover:not(:disabled) { transform: none; }
 .evidence label { max-width: 360px; margin-bottom: 12px; }
 .evidence select { width: 100%; }
 
+/* This week and the coach */
+.week__facts { list-style: none; padding: 0; margin: 12px 0; display: grid; gap: 4px; }
+.week__suggestion { border-left: 4px solid var(--protein); background: var(--paper); border-radius: var(--radius-sm); padding: 12px 16px; }
+.week__suggestion p { margin: 0 0 4px; }
+.week__label { font-size: 0.8rem; font-weight: 600; color: var(--muted); text-transform: uppercase; letter-spacing: 0.06em; }
+.week__text { font-family: var(--font-display); font-size: 1.15rem; font-weight: 600; letter-spacing: -0.01em; }
+.week__estimate { margin-top: 16px; padding-top: 12px; border-top: 1px solid var(--line); }
+.week__estimate p { margin: 0 0 4px; }
+.coach .search { margin-bottom: 8px; }
+.coach__answer { white-space: pre-line; margin: 8px 0; padding: 12px 16px; background: var(--paper); border-radius: var(--radius-sm); }
+
 /* Charts */
 .charts .range { margin-bottom: 16px; }
 .chart-pair { display: grid; grid-template-columns: 1fr 1fr; gap: 20px; }
