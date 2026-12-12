@@ -4,6 +4,7 @@ import logging
 
 import httpx
 from pydantic import ValidationError
+
 from schemas import FoodIn
 
 logger = logging.getLogger(__name__)
