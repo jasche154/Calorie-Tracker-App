@@ -214,7 +214,10 @@ export default function App() {
       {status === 'ready' && tab === 'account' && (
         <>
           <Account me={me} onSignedOut={showSignIn} />
-          <TrainingSetup prefs={training} onSaved={setTraining} />
+          {/* Without the saved choices the form would show defaults, and saving it would overwrite them. */}
+          {training
+            ? <TrainingSetup prefs={training} onSaved={setTraining} />
+            : <p className="muted">Your training settings could not be loaded. Reload the page to try again.</p>}
           <ExerciseRatings />
         </>
       )}

@@ -275,17 +275,19 @@ def food_for(db: Session, user: User, recipe: dict) -> Food:
             brand=RECIPE_FOOD_BRAND, serving_g=serving_g, serving_label="1 serving", **per_100g,
         )
         db.add(food)
-        # Earlier versions stay (old log entries point at them) but get a name that says so,
-        # or recent foods and search would show two identical rows with different numbers.
-        unversioned = f"recipe:{user.id}:{recipe['id']}"
-        earlier = db.query(Food).filter(
-            Food.owner_id == user.id,
-            # Escaped, or an id with "_" in it would also match a sibling recipe's foods.
-            (Food.external_id == unversioned) | Food.external_id.like(f"{escape_like(unversioned)}:%", escape="\\"),
-            Food.external_id != external_id,
-        )
-        for old in earlier:
-            old.name = f"{recipe['name']}{EARLIER_VERSION_SUFFIX}"
+    # Other versions stay (old log entries point at them) but carry a name that says so, or
+    # recent foods and search would show identical rows with different numbers. Done on every
+    # use, not only when a food is new: a recipe can also go back to earlier numbers.
+    food.name = recipe["name"]
+    unversioned = f"recipe:{user.id}:{recipe['id']}"
+    others = db.query(Food).filter(
+        Food.owner_id == user.id,
+        # Escaped, or an id with "_" in it would also match a sibling recipe's foods.
+        (Food.external_id == unversioned) | Food.external_id.like(f"{escape_like(unversioned)}:%", escape="\\"),
+        Food.external_id != external_id,
+    )
+    for other in others:
+        other.name = f"{recipe['name']}{EARLIER_VERSION_SUFFIX}"
     return food
 
 

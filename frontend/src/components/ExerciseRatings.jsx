@@ -27,7 +27,7 @@ export default function ExerciseRatings() {
       setConfirmation(`✓ Cleared your rating of ${rating.name}`)
       setVersion((v) => v + 1)
     } catch (err) {
-      setError(`Could not clear that rating: ${err.message}`)
+      if (err.status !== 401) setError(`Could not clear that rating: ${err.message}`)
     }
   }
 
