@@ -93,20 +93,23 @@ label input, label select { text-transform: none; letter-spacing: normal; font-w
   opacity: 0; transform: translateY(4px); pointer-events: none; transition: opacity 140ms ease, transform 140ms ease;
   text-transform: none; letter-spacing: normal;
 }
-.metric:hover .metric__tip, .metric:focus .metric__tip, .metric.is-open .metric__tip { opacity: 1; transform: translateY(0); }
+.metric:hover .metric__tip, .metric:focus .metric__tip { opacity: 1; transform: translateY(0); }
 /* Right-column cards open their tooltip leftward so it never overflows the page. */
 .targets__headline .metric:nth-child(2) .metric__tip,
 .today__side .targets__grid .metric:nth-child(even) .metric__tip { left: auto; right: 0; }
 .shell { overflow-x: clip; }
 /* Touch and narrow screens: there is no hover and a floating tooltip gets clipped,
-   so a tapped card widens to the full row and shows its explanation inside. */
+   so a tapped card widens to the full row and shows its explanation inside.
+   Wide screens with a mouse keep the floating tooltip on hover/focus only, so a
+   click never pins one open over its neighbours. */
 @media (hover: none), (max-width: 860px) {
   .metric__tip {
     position: static; display: none; width: auto; opacity: 1; transform: none;
     background: none; color: inherit; padding: 4px 0 0; box-shadow: none;
   }
   .metric.is-open { grid-column: 1 / -1; }
-  .metric.is-open .metric__tip { display: block; }
+  /* A tap toggles it; a mouse or Tab key on a narrow window still gets it on hover/focus. */
+  .metric.is-open .metric__tip, .metric:hover .metric__tip, .metric:focus-visible .metric__tip { display: block; }
 }
 
 /* Today layout */
