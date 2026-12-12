@@ -39,6 +39,20 @@ Each recipe: `id` (slug), `name`, `meal_types`, `styles`, `diet` flags, `serving
 Diet flags must agree with the `contains` tags of the ingredients; `tests/test_recipes.py` enforces
 this along with ingredient references, calorie/macro consistency and variety counts.
 
+### How the app uses it (`routers/recipes.py`)
+
+- `GET /api/recipes/suggestions` takes the day's targets minus what is logged and asks `recipes.suggest`
+  for servings that fit, using the person's saved diet flags, left-out ingredients, favourite styles
+  and thumbs. Recipes are never copied into the database; only those choices are
+  (`recipe_preferences`, `recipe_settings`).
+- "I ate this" (`POST /api/recipes/{id}/log`) logs a custom food owned by the person, one per recipe
+  and reused on every log (`external_id` `recipe:<user id>:<recipe id>`). Its per-100 g values are the
+  per-serving macros divided by the serving weight (ingredient grams / servings, to the gram), and
+  the entry stores servings x that weight, so day totals equal the macros on the card. The log,
+  recent foods, export and account deletion therefore need no recipe-specific code. Correcting a
+  recipe's ingredients also corrects earlier log entries of it, like any food.
+- The interface credits USDA FoodData Central under the recipes (`frontend/src/components/Recipes.jsx`).
+
 ## Evidence library (`guidelines.json`, `guideline_sources_verified.json`)
 
 ### What this is
