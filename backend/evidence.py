@@ -32,7 +32,13 @@ class _RedactApiKey(logging.Filter):
     A filter keeps working when the application reconfigures log levels; a level would not."""
 
     def filter(self, record: logging.LogRecord) -> bool:
-        record.msg = API_KEY_IN_URL.sub("api_key=REDACTED", record.getMessage())
+        try:
+            message = record.getMessage()
+        except Exception:
+            # A log call whose arguments do not fit its format must not break the request it
+            # reports on; drop the arguments rather than risk printing a URL unredacted.
+            message = str(record.msg)
+        record.msg = API_KEY_IN_URL.sub("api_key=REDACTED", message)
         record.args = None
         return True
 
@@ -222,7 +228,8 @@ def fetch_papers(pmids: Iterable[str | int]) -> list[dict]:
         if "result" not in payload and "esummaryresult" in payload:
             # NCBI's general error envelope. Only "Invalid uid ..." means the ids do not exist;
             # anything else is a real failure and must not pass for "no papers".
-            messages = [str(m) for m in payload["esummaryresult"] or []]
+            reply = payload["esummaryresult"]
+            messages = [str(m) for m in (reply if isinstance(reply, list) else [reply] if reply else [])]
             if not messages or not all(m.startswith(UNKNOWN_ID_MESSAGE) for m in messages):
                 raise EvidenceSourceError(f"NCBI esummary answered with an error: {messages[:3]}")
             logger.warning("NCBI has no summary for PMIDs %s", ids[start : start + SUMMARY_BATCH_SIZE])

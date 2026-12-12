@@ -312,6 +312,27 @@ def test_any_other_esummary_error_is_a_failure_not_an_empty_result(monkeypatch):
     use(monkeypatch, search=ESEARCH, summary={"esummaryresult": []})
     with pytest.raises(EvidenceSourceError):
         search_new_papers("protein_intake")
+    # One real error among "unknown id" messages is still an error: every message must be the benign one.
+    use(monkeypatch, summary={"esummaryresult": ["Invalid uid 1 at position=0", "Database is down"]})
+    with pytest.raises(EvidenceSourceError, match="Database is down"):
+        fetch_papers(["1", "2"])
+    use(monkeypatch, summary={"esummaryresult": 5})
+    with pytest.raises(EvidenceSourceError):
+        fetch_papers(["1"])
+
+
+def test_a_single_string_reply_about_an_unknown_id_is_read_as_one_message(monkeypatch, caplog):
+    use(monkeypatch, summary={"esummaryresult": "Invalid uid 1 at position=0"})
+    with caplog.at_level("WARNING", logger="evidence"):
+        assert fetch_papers(["1"]) == []
+
+
+def test_a_malformed_httpx_log_call_cannot_break_a_request(caplog):
+    import logging
+
+    with caplog.at_level("DEBUG", logger="httpx"):
+        logging.getLogger("httpx").info("HTTP Request: %s %s api_key=s3cret-key", "only-one-argument")
+    assert "s3cret-key" not in caplog.text
 
 
 def test_preview_script_keeps_going_past_a_failed_topic(monkeypatch, capsys):
