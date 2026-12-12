@@ -179,15 +179,20 @@ replace, so no test touches the network. It never logs the key, what was sent or
 ### Food photos and labels: not built
 
 `POST /api/foods/recognize` is still a stub. It sits behind the same switch and consent as the coach, so
-it answers 404 where AI is not available and 501 where it is, and the app does not offer it.
+it answers 404 where AI is not available, 403 until the person has opted in and 501 after that, and the
+app does not offer it.
 
-How it would plug in later, without a second provider: the route takes an image upload (type and size
-checked at the boundary, held in memory, never stored), and calls the same
-`ask_claude(system, content)` with `content` as a list of content blocks, an `image` block followed by a
-short fixed text block, which the Messages API accepts as a user message in place of a string. A fixed
-system prompt asks for JSON only: a food name and per-100 g calories, protein, carbs, fat and fiber, or
-"cannot tell". The reply is validated with the existing `FoodIn` schema, exactly as Open Food Facts
-products are, and is shown to the person as a draft custom food to correct and save. Nothing is logged
-without their confirmation. The disclosure text has to name photos before this ships, people who opted
-in earlier have to be asked again, and the daily limit should count images separately because they
-cost more.
+How it would plug in later, without a second provider (the product design is in `NOTES.md`): the route
+takes an image upload (type and size checked at the boundary, held in memory, never stored) and calls the
+same `ask_claude(system, content)`, with `content` as a list of content blocks, an `image` block followed
+by a short fixed text block, which the Messages API accepts as a user message in place of a string. A
+fixed system prompt asks for JSON only.
+
+- A photo of food: the model only names what it sees and estimates grams. Each name goes through the
+  existing cached food search, so the numbers come from the food database, never from the model.
+- A photo of a nutrition label: the model reads the per-100 g values, which are validated with the existing
+  `FoodIn` schema, exactly as Open Food Facts products are, and shown as a draft custom food.
+
+Either way the person confirms or corrects before anything is logged. The disclosure text has to name
+photos before this ships, people who opted in earlier have to be asked again, and the daily limit should
+count images separately because they cost more.

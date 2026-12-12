@@ -18,7 +18,9 @@ Context for whoever picks this up next. See `PLAN.md` for the original plan and 
 | Recent foods as one-tap "add again" rows (`GET /api/foods/recent`) | Done |
 | Servings (`Food.serving_g` / `serving_label`, from OFF or typed on custom foods); the API still takes grams | Done |
 | Barcode lookup (`GET /api/foods/barcode/{code}`): typed digits everywhere, camera where the browser has `BarcodeDetector` | Done; the camera path is not covered by tests (jsdom has no camera) |
-| Image recognition | Stub only: `POST /api/foods/recognize` → 501 |
+| Weekly check-in: "This week" card on the Progress tab, one rule-based suggestion, maintenance estimate from the person's own data | Done, plain code, no AI (`checkin.py`, `GET /api/checkin`) |
+| AI section: opt-in "Ask the coach" (one question, one answer) | Built, off by default: needs `AI_FEATURES=on` and `ANTHROPIC_API_KEY`, adults only, per-person consent (`backend/README.md`) |
+| Image recognition | Stub only: `POST /api/foods/recognize` → 404 while AI is off, 501 when it is on |
 
 **Tests:** 28 pytest tests (calculator, API, cache hit/miss, provider parsing). Run: `cd backend && venv/Scripts/python -m pytest tests -q`.
 **Manual browser test done:** onboarding → save → search (cache hit shown) → log 200 g → weigh-in → targets update → progress charts → phone width (375 px) has no horizontal scroll.
@@ -47,12 +49,12 @@ Context for whoever picks this up next. See `PLAN.md` for the original plan and 
 6. Optional: migrate `.jsx` to `.tsx` (the Vite template was JS; kept it for speed).
 
 ## Experimental: photo → food (future)
-Proposed design for `POST /api/foods/recognize`:
+Proposed design for `POST /api/foods/recognize` (how it plugs into the AI section's provider function is in `backend/README.md`):
 1. Accept a multipart image upload, with size/type validation (≤5 MB, jpeg/png/webp).
 2. Send it to a vision model (e.g. Claude with an image block) and ask for structured JSON: `[{name, estimated_grams, confidence}]`.
 3. For each item, run the existing cached `search_foods(name)` to get nutrients, so the vision model only identifies the food and the database supplies the numbers.
 4. Return the candidates for the user to **confirm/edit before logging**. Never auto-log, because portion estimates from photos are rough.
-5. The API key goes in `.env` (already gitignored), loaded at startup.
+5. The API key is the AI section's `ANTHROPIC_API_KEY`, set in the environment; the route sits behind the same switch and consent.
 
 ## How to run
 ```
