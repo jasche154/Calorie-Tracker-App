@@ -1,5 +1,8 @@
 import { describe, expect, it, vi } from 'vitest'
-import { api, formatDay, setSignedOutHandler, shiftDate, toDisplayWeight, toStoredKg, weightLimits } from './api'
+import {
+  api, formatDay, inUserUnits, liftWeightLimits, setSignedOutHandler, shiftDate, toDisplayWeight, toStoredKg,
+  toStoredLiftKg, weightLimits,
+} from './api'
 
 describe('weight limits', () => {
   it.each(['imperial', 'metric'])('every value the %s form accepts is stored inside the API range', (units) => {
@@ -15,6 +18,26 @@ describe('weight limits', () => {
 
   it('keeps a typed weight at 0.01 kg so it reads back unchanged', () => {
     expect(toDisplayWeight(toStoredKg(180, 'imperial'), 'imperial')).toBe(180)
+  })
+})
+
+describe('lifting weights', () => {
+  it.each(['imperial', 'metric'])('every value the %s form accepts is stored inside the API range', (units) => {
+    const { min, max } = liftWeightLimits(units)
+    expect(toStoredLiftKg(min, units)).toBe(0)
+    expect(toStoredLiftKg(max, units)).toBeLessThanOrEqual(500)
+    expect(toStoredLiftKg(max * 2, units)).toBe(500)
+  })
+
+  it('allows light weights that would be out of range for a body weight', () => {
+    expect(toStoredLiftKg(5, 'metric')).toBe(5)
+    expect(toDisplayWeight(toStoredLiftKg(25, 'imperial'), 'imperial')).toBe(25)
+  })
+
+  it("rewrites the planner's kg advice in the user's units", () => {
+    const advice = 'Drop to about 54 kg and build back up, or hold at 60 kg. Add 2.5 kg next time.'
+    expect(inUserUnits(advice, 'metric')).toBe(advice)
+    expect(inUserUnits(advice, 'imperial')).toBe('Drop to about 119 lb and build back up, or hold at 132.3 lb. Add 5.5 lb next time.')
   })
 })
 

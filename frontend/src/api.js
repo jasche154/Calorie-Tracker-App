@@ -4,6 +4,7 @@ const FIELD_LABELS = {
   weight_kg: 'Weight (kg)', height_cm: 'Height (cm)', age: 'Age', grams: 'Amount (g)', date: 'Date',
   name: 'Name', calories: 'Calories', protein: 'Protein', carbs: 'Carbs', fat: 'Fat', q: 'Search',
   serving_g: 'Serving size (g)', serving_label: 'Serving name',
+  reps: 'Reps', days_per_week: 'Days per week', equipment: 'Equipment', experience: 'Experience',
 }
 
 function describeValidationError({ loc, msg }) {
@@ -62,6 +63,18 @@ export const api = {
   addWeight: (entry) => request('/weights', { method: 'POST', body: entry }),
   deleteWeight: (id) => request(`/weights/${id}`, { method: 'DELETE' }),
   getProgress: (days) => request(`/progress?days=${days}&end=${today()}`),
+  getTrainingPrefs: () => request('/training/preferences'),
+  saveTrainingPrefs: (prefs) => request('/training/preferences', { method: 'PUT', body: prefs }),
+  getPlan: () => request('/training/plan'),
+  rebuildPlan: () => request('/training/plan/rebuild', { method: 'POST' }),
+  swapExercise: (slotId) => request(`/training/plan/slots/${encodeURIComponent(slotId)}/swap`, { method: 'POST' }),
+  // rating: 'up', 'down', or null to clear it.
+  rateExercise: (exerciseId, rating) =>
+    request(`/training/exercises/${encodeURIComponent(exerciseId)}/rating`, { method: 'PUT', body: { rating } }),
+  logWorkout: (session) => request('/training/sessions', { method: 'POST', body: session }),
+  getWorkouts: (limit) => request(`/training/sessions?limit=${limit}`),
+  deleteWorkout: (id) => request(`/training/sessions/${id}`, { method: 'DELETE' }),
+  getConsistency: () => request(`/training/consistency?today=${today()}`),
 }
 
 export const LB_PER_KG = 2.20462
@@ -117,3 +130,18 @@ export function toStoredKg(value, units) {
   const kg = Math.round(toKg(value, units) * 100) / 100
   return Math.min(Math.max(kg, WEIGHT_LIMITS_KG.min), WEIGHT_LIMITS_KG.max)
 }
+
+// Weights lifted: same limit as backend/routers/workout_log.py. The body-weight limits above do not apply.
+const MAX_LIFT_KG = 500
+
+export const liftWeightLimits = (units) => ({ min: 0, max: toDisplayWeight(MAX_LIFT_KG, units) })
+
+/** A typed lifting weight as the kg value to store (0.01 kg), held inside the API's range. */
+export function toStoredLiftKg(value, units) {
+  return Math.min(Math.max(Math.round(toKg(value, units) * 100) / 100, 0), MAX_LIFT_KG)
+}
+
+/** The planner writes its advice in kg ("add 2.5 kg"); show the same weights in the user's units. */
+export const inUserUnits = (text, units) => (units === 'imperial'
+  ? text.replace(/(\d+(?:\.\d+)?) kg/g, (_, kg) => `${toDisplayWeight(Number(kg), units)} lb`)
+  : text)
