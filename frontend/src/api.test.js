@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest'
-import { api, toDisplayWeight, toStoredKg, weightLimits } from './api'
+import { api, setSignedOutHandler, toDisplayWeight, toStoredKg, weightLimits } from './api'
 
 describe('weight limits', () => {
   it.each(['imperial', 'metric'])('every value the %s form accepts is stored inside the API range', (units) => {
@@ -40,5 +40,26 @@ describe('request errors', () => {
   it('carries the status so the app can tell "no profile yet" from a failure', async () => {
     respond(404, { detail: 'No profile yet' })
     await expect(api.getProfile()).rejects.toMatchObject({ status: 404, message: 'No profile yet' })
+  })
+})
+
+describe('a session that has ended', () => {
+  const respond401 = () =>
+    vi.spyOn(globalThis, 'fetch').mockResolvedValue(new Response(JSON.stringify({ detail: 'Sign in to continue' }), { status: 401 }))
+
+  it('tells the app, so it can show the sign-in screen', async () => {
+    const onSignedOut = vi.fn()
+    setSignedOutHandler(onSignedOut)
+    respond401()
+    await expect(api.getLog('2026-12-11')).rejects.toMatchObject({ status: 401 })
+    expect(onSignedOut).toHaveBeenCalledOnce()
+  })
+
+  it('does not fire for the sign-in calls themselves', async () => {
+    const onSignedOut = vi.fn()
+    setSignedOutHandler(onSignedOut)
+    respond401()
+    await expect(api.me()).rejects.toMatchObject({ status: 401 })
+    expect(onSignedOut).not.toHaveBeenCalled()
   })
 })

@@ -2,31 +2,42 @@
 
 Security notes:
 - Codes and session tokens are stored only as hashes.
-- The session travels in an HttpOnly, SameSite=Lax cookie; set COOKIE_SECURE=1 when served over HTTPS.
+- A code only works in the browser that asked for it (a second cookie ties them together), so
+  nobody else can guess at it or use up its attempts.
+- Cookies are HttpOnly, SameSite=Lax, and Secure unless DEV_MODE=1 (see settings.py).
 - Asking for a code answers the same whether or not the address has an account.
+- Rate limits use the client address. Behind a reverse proxy, start uvicorn with
+  --proxy-headers --forwarded-allow-ips=<proxy address> and have the proxy overwrite
+  X-Forwarded-For, or every visitor looks like the proxy (the per-address limit is skipped
+  for loopback addresses for that reason).
 """
 import hashlib
 import hmac
-import os
+import ipaddress
 import secrets
 from datetime import date as Date
 from datetime import timedelta
 
-from fastapi import Cookie, Depends, HTTPException
+from fastapi import Cookie, Depends, HTTPException, Response
 from sqlalchemy.orm import Session
 
+import settings
 from database import get_db
 from models import Food, FoodLog, LoginCode, Profile, User, UserSession, WeightEntry, utcnow
 
 SESSION_COOKIE = "session"
-COOKIE_SECURE = os.getenv("COOKIE_SECURE", "0") == "1"
+LOGIN_COOKIE = "login_request"
+COOKIE_SECURE = not settings.DEV_MODE
 SESSION_TTL = timedelta(days=30)
 CODE_TTL = timedelta(minutes=10)
 CODE_DIGITS = 6
 MAX_CODE_ATTEMPTS = 5
 RATE_WINDOW = timedelta(hours=1)
-MAX_CODES_PER_EMAIL = 5
-MAX_CODES_PER_IP = 20
+# Per hour. The tight limit is per address-and-email, so a stranger cannot use up someone
+# else's codes; the wider ones cap how much mail one address or one sender can cause.
+MAX_CODES_PER_EMAIL_FROM_ONE_IP = 5
+MAX_CODES_PER_EMAIL = 20
+MAX_CODES_PER_IP = 30
 # Below this age the app may not collect anything (US COPPA). Under ADULT_AGE the calculator
 # applies its stricter rules.
 MIN_AGE = 13
@@ -59,6 +70,26 @@ def codes_match(login: LoginCode, email: str, code: str) -> bool:
     return hmac.compare_digest(login.code_hash, hash_code(email, code))
 
 
+def is_shared_address(ip: str | None) -> bool:
+    """True when the address says nothing about who is calling (a local proxy, or unknown)."""
+    if ip is None:
+        return True
+    try:
+        return ipaddress.ip_address(ip).is_loopback
+    except ValueError:
+        return False
+
+
+def set_cookie(response: Response, name: str, value: str, max_age: timedelta) -> None:
+    response.set_cookie(
+        name, value, max_age=int(max_age.total_seconds()), httponly=True, samesite="lax", secure=COOKIE_SECURE,
+    )
+
+
+def clear_cookie(response: Response, name: str) -> None:
+    response.delete_cookie(name, httponly=True, samesite="lax", secure=COOKIE_SECURE)
+
+
 def start_session(db: Session, user: User) -> str:
     """Create a session row and return the token to put in the cookie."""
     token = secrets.token_urlsafe(32)
@@ -82,9 +113,17 @@ def current_user(
     return row.user
 
 
+def may_adopt_rows_from_before_accounts(db: Session, user: User) -> bool:
+    if settings.DEV_MODE:
+        # On your own machine the data is yours: the first account takes it.
+        return db.query(User).count() == 1
+    # On a server anyone can be first, so the operator names the owner.
+    return bool(settings.ADOPT_EXISTING_DATA_FOR) and user.email == settings.ADOPT_EXISTING_DATA_FOR
+
+
 def adopt_rows_from_before_accounts(db: Session, user: User) -> None:
-    """Data logged while the app was single-user belongs to whoever creates the first account."""
-    if db.query(User).count() != 1:
+    """Hand data logged while the app was single-user to its owner."""
+    if not may_adopt_rows_from_before_accounts(db, user):
         return
     for model in (Profile, FoodLog, WeightEntry):
         db.query(model).filter(model.user_id.is_(None)).update({"user_id": user.id})

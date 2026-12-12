@@ -13,14 +13,46 @@ const READY = {
   targets: TARGETS,
 }
 const EMPTY_LOG = { entries: [], totals: { calories: 0, protein: 0, carbs: 0, fat: 0 } }
+const ME = { id: 1, email: 'user@example.com', age: 30, is_minor: false }
 const offline = () => new Error('Failed to fetch')
+const signedOut = () => Object.assign(new Error('Sign in to continue'), { status: 401 })
 
 beforeEach(() => {
+  vi.spyOn(api, 'me').mockResolvedValue(ME)
   vi.spyOn(api, 'getLog').mockResolvedValue(EMPTY_LOG)
 })
 
+it('shows the sign-in screen when there is no session, then the app once signed in', async () => {
+  const user = userEvent.setup()
+  api.me.mockRejectedValue(signedOut())
+  vi.spyOn(api, 'getProfile').mockResolvedValue(READY)
+  vi.spyOn(api, 'requestCode').mockResolvedValue({})
+  vi.spyOn(api, 'verifyCode').mockResolvedValue(ME)
+  render(<App />)
+
+  await user.click(await screen.findByRole('button', { name: 'Sign in' }))
+  await user.type(screen.getByLabelText('Email'), 'user@example.com')
+  await user.click(screen.getByRole('button', { name: 'Email me a code' }))
+  await user.type(await screen.findByLabelText('6-digit code'), '123456')
+  await user.click(screen.getByRole('button', { name: 'Sign in' }))
+
+  expect(await screen.findByRole('heading', { name: "Today's log" })).toBeInTheDocument()
+})
+
+it('signs out from the account page', async () => {
+  const user = userEvent.setup()
+  vi.spyOn(api, 'getProfile').mockResolvedValue(READY)
+  vi.spyOn(api, 'signOut').mockResolvedValue(null)
+  render(<App />)
+  await user.click(await screen.findByRole('button', { name: 'Account' }))
+  expect(screen.getByText('user@example.com')).toBeInTheDocument()
+  await user.click(screen.getByRole('button', { name: 'Sign out' }))
+  expect(await screen.findByRole('heading', { name: 'Welcome' })).toBeInTheDocument()
+})
+
 it('recovers with Try again once the server is back', async () => {
-  vi.spyOn(api, 'getProfile').mockRejectedValueOnce(offline()).mockResolvedValue(READY)
+  api.me.mockRejectedValueOnce(offline())
+  vi.spyOn(api, 'getProfile').mockResolvedValue(READY)
   render(<App />)
   expect(await screen.findByRole('alert')).toHaveTextContent("Can't reach the app's server right now.")
 
@@ -32,7 +64,8 @@ it('recovers with Try again once the server is back', async () => {
 
 it('does not bring the old outage message back after signing up', async () => {
   const user = userEvent.setup()
-  vi.spyOn(api, 'getProfile').mockRejectedValueOnce(offline()).mockRejectedValue(Object.assign(new Error('No profile yet'), { status: 404 }))
+  api.me.mockRejectedValueOnce(offline())
+  vi.spyOn(api, 'getProfile').mockRejectedValue(Object.assign(new Error('No profile yet'), { status: 404 }))
   vi.spyOn(api, 'calculate').mockResolvedValue(TARGETS)
   vi.spyOn(api, 'saveProfile').mockResolvedValue(READY)
   render(<App />)
@@ -40,7 +73,6 @@ it('does not bring the old outage message back after signing up', async () => {
 
   // Sign-up never shows the banner, so finish it: the stale error would reappear on the ready screen.
   expect(await screen.findByRole('heading', { name: "Let's estimate your targets" })).toBeInTheDocument()
-  await user.type(screen.getByLabelText('Age'), '30')
   await user.type(screen.getByLabelText('Height (ft)'), '5')
   await user.type(screen.getByLabelText('(in)'), '10')
   await user.type(screen.getByLabelText('Weight (lb)'), '176')

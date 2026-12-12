@@ -7,9 +7,12 @@ import ProfileForm from './ProfileForm'
 
 const PROFILE = { id: 1, sex: 'male', age: 30, height_cm: 180, weight_kg: 81.7, activity: 'moderate', goal: 'cut', pace: 'moderate' }
 
-function Harness({ profile = PROFILE, initialUnits = 'imperial' }) {
+const ADULT = { age: 30, is_minor: false }
+const TEEN = { age: 16, is_minor: true }
+
+function Harness({ profile = PROFILE, initialUnits = 'imperial', me = ADULT }) {
   const [units, setUnits] = useState(initialUnits)
-  return <ProfileForm profile={profile} units={units} setUnits={setUnits} onSaved={() => {}} />
+  return <ProfileForm profile={profile} me={me} units={units} setUnits={setUnits} onSaved={() => {}} />
 }
 
 beforeEach(() => {
@@ -93,5 +96,26 @@ describe('ProfileForm pace labels', () => {
     render(<Harness profile={{ ...PROFILE, weight_kg: 40, goal: 'bulk' }} initialUnits="metric" />)
     expect(screen.getByRole('option', { name: 'Slow (0.1% of body weight a week)' })).toBeInTheDocument()
     expect(screen.getByRole('option', { name: 'Moderate (about 0.1 kg a week)' })).toBeInTheDocument()
+  })
+})
+
+describe('ProfileForm and age', () => {
+  it('does not ask for an age and sends the one from the account', async () => {
+    render(<Harness />)
+    expect(screen.queryByLabelText('Age')).not.toBeInTheDocument()
+    await userEvent.click(screen.getByRole('button', { name: 'Calculate' }))
+    expect(sentProfile().age).toBe(30)
+  })
+
+  it('offers no weight-loss goal or pace under 18 and says why', async () => {
+    render(<Harness me={TEEN} />)
+    expect(screen.queryByRole('button', { name: 'Lose fat' })).not.toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Maintain' })).toHaveAttribute('aria-pressed', 'true')
+    expect(screen.getByText(/does not set weight-loss targets/)).toBeInTheDocument()
+
+    await userEvent.click(screen.getByRole('button', { name: 'Build muscle' }))
+    expect(screen.queryByLabelText('Pace')).not.toBeInTheDocument()
+    await userEvent.click(screen.getByRole('button', { name: 'Calculate' }))
+    expect(sentProfile()).toMatchObject({ age: 16, goal: 'bulk' })
   })
 })

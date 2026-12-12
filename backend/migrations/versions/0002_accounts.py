@@ -1,7 +1,7 @@
 """Accounts: users, one-time sign-in codes, sessions, and an owner on every personal row.
 
 The new user_id / owner_id columns are nullable because rows that already exist have no
-owner yet; the first account created adopts them (auth.adopt_rows_from_before_accounts).
+owner yet; see auth.adopt_rows_from_before_accounts for who gets them.
 
 Revision ID: 0002
 Revises: 0001
@@ -20,6 +20,7 @@ def upgrade() -> None:
     sa.Column('id', sa.Integer(), nullable=False),
     sa.Column('email', sa.String(length=254), nullable=False),
     sa.Column('code_hash', sa.String(length=64), nullable=False),
+    sa.Column('request_hash', sa.String(length=64), nullable=False),
     sa.Column('ip', sa.String(length=45), nullable=True),
     sa.Column('attempts', sa.Integer(), nullable=False),
     sa.Column('created_at', sa.DateTime(), nullable=False),
@@ -29,6 +30,7 @@ def upgrade() -> None:
     with op.batch_alter_table('login_codes', schema=None) as batch_op:
         batch_op.create_index(batch_op.f('ix_login_codes_email'), ['email'], unique=False)
         batch_op.create_index(batch_op.f('ix_login_codes_ip'), ['ip'], unique=False)
+        batch_op.create_index(batch_op.f('ix_login_codes_request_hash'), ['request_hash'], unique=False)
 
     op.create_table('users',
     sa.Column('id', sa.Integer(), nullable=False),
@@ -113,6 +115,7 @@ def downgrade() -> None:
 
     op.drop_table('users')
     with op.batch_alter_table('login_codes', schema=None) as batch_op:
+        batch_op.drop_index(batch_op.f('ix_login_codes_request_hash'))
         batch_op.drop_index(batch_op.f('ix_login_codes_ip'))
         batch_op.drop_index(batch_op.f('ix_login_codes_email'))
 

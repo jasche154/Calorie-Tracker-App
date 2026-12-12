@@ -1,0 +1,44 @@
+# Backend
+
+FastAPI + SQLAlchemy/SQLite. Run from this folder with the project venv (see the root README).
+
+## Running locally
+
+Accounts sign in with a one-time code sent by email. On your own machine, start the server with
+`DEV_MODE=1`: the code is then written to the server log instead of being emailed, and the session
+cookie works over plain http.
+
+```bash
+DEV_MODE=1 venv/Scripts/python -m uvicorn main:app --reload --port 8000        # bash
+$env:DEV_MODE = "1"; venv/Scripts/python -m uvicorn main:app --reload --port 8000   # PowerShell
+```
+
+The first account created in `DEV_MODE` takes over any data logged before accounts existed.
+
+## Running where other people can reach it
+
+Leave `DEV_MODE` unset. Then:
+
+| Setting | Purpose |
+|---|---|
+| `SMTP_HOST`, `SMTP_PORT` (587), `SMTP_USER`, `SMTP_PASSWORD`, `SMTP_FROM` | Mail server for sign-in codes. Without `SMTP_HOST` nobody can sign in; codes are never logged. |
+| HTTPS | Required: cookies are marked `Secure`. |
+| `ADOPT_EXISTING_DATA_FOR` | The one email address that receives data logged before accounts existed. Unset means nobody does. |
+| `FRONTEND_ORIGINS` | Allowed CORS origins when the frontend is on another origin. |
+| `DATABASE_URL` | Database location (default `calorie_tracker.db` in this folder). |
+
+Behind a reverse proxy, start uvicorn with `--proxy-headers --forwarded-allow-ips=<proxy address>` and make
+the proxy overwrite `X-Forwarded-For`; the sign-in rate limits use the client address. Run a single worker:
+database upgrades at startup are not safe to run from two processes at once.
+
+## Database changes
+
+The schema is managed by Alembic and upgraded automatically at startup (`migrate.py`), keeping a
+`*.pre-migration.db` copy of the previous state. To change it, edit `models.py`, then:
+
+```bash
+venv/Scripts/python migrate.py
+venv/Scripts/python -m alembic -c alembic.ini revision --autogenerate -m "what changed"
+```
+
+Review the generated file in `migrations/versions/` and commit it with the model change.

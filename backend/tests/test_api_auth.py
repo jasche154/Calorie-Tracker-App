@@ -5,6 +5,7 @@ from conftest import ADULT_BIRTH_DATE, PROFILE, USER_EMAIL, sign_in
 from fastapi.testclient import TestClient
 
 import auth
+import settings
 from main import app
 from models import Food, FoodLog, LoginCode, Profile, User, UserSession, WeightEntry, utcnow
 
@@ -101,11 +102,56 @@ def test_code_for_one_email_does_not_open_another(anon_client, mailer):
 
 
 def test_requests_are_rate_limited_per_email(anon_client, mailer):
-    for _ in range(auth.MAX_CODES_PER_EMAIL):
+    for _ in range(auth.MAX_CODES_PER_EMAIL_FROM_ONE_IP):
         assert anon_client.post("/api/auth/request-code", json={"email": USER_EMAIL}).status_code == 202
     assert anon_client.post("/api/auth/request-code", json={"email": USER_EMAIL}).status_code == 429
     # Another address is not affected by this one's limit.
     assert anon_client.post("/api/auth/request-code", json={"email": OTHER_EMAIL}).status_code == 202
+
+
+def browser_at(ip):
+    """A separate browser (own cookies) calling from the given address, on the same database."""
+    return TestClient(app, client=(ip, 50000))
+
+
+def test_a_stranger_cannot_use_up_someone_elses_codes(anon_client, mailer):
+    with browser_at("203.0.113.9") as stranger:
+        for _ in range(auth.MAX_CODES_PER_EMAIL_FROM_ONE_IP):
+            assert stranger.post("/api/auth/request-code", json={"email": USER_EMAIL}).status_code == 202
+        assert stranger.post("/api/auth/request-code", json={"email": USER_EMAIL}).status_code == 429
+    # The owner, calling from somewhere else, still gets a code and can sign in.
+    assert sign_in(anon_client, mailer).status_code == 200
+
+
+def test_one_email_has_an_overall_cap_whatever_the_address(anon_client, mailer, monkeypatch):
+    monkeypatch.setattr(auth, "MAX_CODES_PER_EMAIL", 3)
+    for i in range(3):
+        with browser_at(f"203.0.113.{i}") as browser:
+            assert browser.post("/api/auth/request-code", json={"email": USER_EMAIL}).status_code == 202
+    assert anon_client.post("/api/auth/request-code", json={"email": USER_EMAIL}).status_code == 429
+
+
+def test_a_local_proxy_address_is_not_used_to_limit_everyone_behind_it(mailer, anon_client, monkeypatch):
+    monkeypatch.setattr(auth, "MAX_CODES_PER_IP", 2)
+    with browser_at("127.0.0.1") as behind_proxy:
+        for i in range(4):
+            assert behind_proxy.post("/api/auth/request-code", json={"email": f"p{i}@example.com"}).status_code == 202
+
+
+def test_a_code_only_works_in_the_browser_that_asked_for_it(anon_client, mailer):
+    code = request_code(anon_client, mailer)
+    body = {"email": USER_EMAIL, "code": code, "birth_date": ADULT_BIRTH_DATE, "consent": True}
+    with browser_at("203.0.113.9") as elsewhere:
+        # Right code, wrong browser. Nor can guessing from elsewhere use up the attempts.
+        for _ in range(auth.MAX_CODE_ATTEMPTS + 1):
+            assert elsewhere.post("/api/auth/verify", json=body).status_code == 400
+    assert anon_client.post("/api/auth/verify", json=body).status_code == 200
+
+
+def test_cookies_require_https_outside_dev_mode(anon_client, mailer, monkeypatch):
+    monkeypatch.setattr(auth, "COOKIE_SECURE", True)
+    r = anon_client.post("/api/auth/request-code", json={"email": USER_EMAIL})
+    assert "secure" in r.headers["set-cookie"].lower()
 
 
 def test_requests_are_rate_limited_per_address(anon_client, mailer, monkeypatch):
@@ -127,7 +173,11 @@ def test_mail_outage_is_reported(anon_client, mailer):
     assert anon_client.post("/api/auth/request-code", json={"email": USER_EMAIL}).status_code == 502
 
 
-@pytest.mark.parametrize("email", ["", "no-at-sign", "a@b", "two words@example.com"])
+@pytest.mark.parametrize("email", [
+    "", "no-at-sign", "a@b", "two words@example.com",
+    # Characters that would add recipients or break out of the To header:
+    "x,victim@example.com", "x;victim@example.com", "a<b@example.com", 'a"b@example.com', "a@exa(mple).com",
+])
 def test_bad_email_is_rejected(anon_client, email):
     assert anon_client.post("/api/auth/request-code", json={"email": email}).status_code == 422
 
@@ -261,6 +311,7 @@ def test_export_has_everything_and_delete_removes_it(client, other_client, sessi
     export = client.get("/api/account/export").json()
     assert export["account"]["email"] == USER_EMAIL
     assert export["profile"]["weight_kg"] == 79
+    assert export["profile"]["age"] == 30  # from the birth date, like everywhere else
     assert [w["weight_kg"] for w in export["weights"]] == [79]
     assert export["food_log"][0]["food"]["name"] == "Rice"
     assert [f["name"] for f in export["custom_foods"]] == ["Rice"]
@@ -275,13 +326,33 @@ def test_export_has_everything_and_delete_removes_it(client, other_client, sessi
         assert db.query(UserSession).count() == 1
 
 
-def test_first_account_adopts_data_from_before_accounts_and_the_second_does_not(anon_client, mailer, session_factory):
+def add_data_from_before_accounts(session_factory):
     with session_factory() as db:
         db.add(Profile(**PROFILE))
         db.add(Food(id=1, name="Old custom", source="custom", calories=100, protein=1, carbs=1, fat=1))
         db.add(FoodLog(date=date(2026, 10, 1), food_id=1, grams=100))
         db.add(WeightEntry(date=date(2026, 10, 1), weight_kg=80))
         db.commit()
+
+
+def test_on_a_server_the_first_visitor_does_not_get_the_existing_data(anon_client, mailer, session_factory, monkeypatch):
+    add_data_from_before_accounts(session_factory)
+    monkeypatch.setattr(settings, "DEV_MODE", False)
+    monkeypatch.setattr(settings, "ADOPT_EXISTING_DATA_FOR", OTHER_EMAIL)
+
+    sign_in(anon_client, mailer)
+    assert anon_client.get("/api/profile").status_code == 404
+    assert anon_client.get("/api/weights").json() == []
+
+    # The address the operator named gets it, even though it is not the first account.
+    with TestClient(app) as owner:
+        sign_in(owner, mailer, email=OTHER_EMAIL)
+        assert owner.get("/api/profile").json()["profile"]["weight_kg"] == 80
+        assert len(owner.get("/api/weights").json()) == 1
+
+
+def test_first_account_adopts_data_from_before_accounts_and_the_second_does_not(anon_client, mailer, session_factory):
+    add_data_from_before_accounts(session_factory)
 
     sign_in(anon_client, mailer)
     assert anon_client.get("/api/profile").json()["profile"]["weight_kg"] == 80

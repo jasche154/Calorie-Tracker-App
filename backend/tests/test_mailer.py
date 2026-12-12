@@ -4,6 +4,7 @@ from typing import ClassVar
 import pytest
 
 import mailer
+import settings
 from mailer import MailError, send_login_code
 
 
@@ -28,8 +29,8 @@ class FakeSMTP:
     def login(self, user, password):
         self.credentials = (user, password)
 
-    def send_message(self, message):
-        FakeSMTP.sent.append((self.address, getattr(self, "credentials", None), message))
+    def send_message(self, message, to_addrs=None):
+        FakeSMTP.sent.append((self.address, getattr(self, "credentials", None), message, to_addrs))
 
 
 @pytest.fixture(autouse=True)
@@ -40,7 +41,16 @@ def fake_smtp(monkeypatch):
         monkeypatch.delenv(name, raising=False)
 
 
-def test_without_a_mail_server_the_code_goes_to_the_log(caplog):
+def test_outside_dev_mode_a_missing_mail_server_is_an_error_and_the_code_is_never_logged(monkeypatch, caplog):
+    monkeypatch.setattr(settings, "DEV_MODE", False)
+    with caplog.at_level("DEBUG", logger="mailer"), pytest.raises(MailError):
+        send_login_code("user@example.com", "123456")
+    assert "123456" not in caplog.text
+    assert "user@example.com" not in caplog.text
+
+
+def test_in_dev_mode_without_a_mail_server_the_code_goes_to_the_log(monkeypatch, caplog):
+    monkeypatch.setattr(settings, "DEV_MODE", True)
     with caplog.at_level("WARNING", logger="mailer"):
         send_login_code("user@example.com", "123456")
     assert "123456" in caplog.text
@@ -55,7 +65,8 @@ def test_sends_the_code_through_the_configured_server(monkeypatch):
 
     send_login_code("user@example.com", "123456")
 
-    address, credentials, message = FakeSMTP.sent[0]
+    address, credentials, message, to_addrs = FakeSMTP.sent[0]
+    assert to_addrs == ["user@example.com"]  # the envelope, not the To header, decides who gets the code
     assert address == ("smtp.example.com", 587)
     assert credentials == ("mailer", "secret")
     assert message["To"] == "user@example.com" and message["From"] == "app@example.com"

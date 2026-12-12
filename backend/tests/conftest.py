@@ -10,6 +10,8 @@ from sqlalchemy.pool import StaticPool
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(__file__)))
 os.environ.setdefault("DATABASE_URL", "sqlite://")
+# Tests talk plain http to the app, like local development.
+os.environ.setdefault("DEV_MODE", "1")
 
 from database import Base, enable_foreign_keys, get_db
 from food_provider import FoodProviderError, get_food_provider

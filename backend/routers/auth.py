@@ -1,3 +1,4 @@
+import secrets
 from datetime import date as Date
 from typing import Annotated
 
@@ -10,13 +11,14 @@ from database import get_db
 from mailer import MailError, get_mailer
 from models import Food, FoodLog, LoginCode, Profile, User, UserSession, WeightEntry, utcnow
 from routers.logs import entry_to_dict
-from schemas import FoodOut, ProfileOut, WeightOut
+from routers.profile import profile_response
+from schemas import FoodOut, WeightOut
 
 router = APIRouter(prefix="/api", tags=["auth"])
 
-EMAIL_PATTERN = r"^[^@\s]+@[^@\s]+\.[^@\s]+$"
-
-
+# Deliberately strict about characters that mean something in a mail header (, ; < > ( ) " \\).
+EMAIL_PART = r'[^@\s,;<>()"\\]+'
+EMAIL_PATTERN = rf"^{EMAIL_PART}@{EMAIL_PART}\.{EMAIL_PART}$"
 # Trimmed and lower-cased on the way in, so "  Me@Example.com " is the same account as "me@example.com".
 Email = Annotated[str, StringConstraints(strip_whitespace=True, to_lower=True, max_length=254, pattern=EMAIL_PATTERN)]
 
@@ -37,27 +39,45 @@ def me(user: User) -> dict:
     return {"id": user.id, "email": user.email, "age": age, "is_minor": age < 18}
 
 
+def too_many_codes(db: Session, email: str, ip: str | None, since) -> bool:
+    recent = db.query(LoginCode).filter(LoginCode.created_at >= since)
+    for_email = recent.filter(LoginCode.email == email)
+    if for_email.count() >= auth.MAX_CODES_PER_EMAIL:
+        return True
+    if auth.is_shared_address(ip):
+        return False
+    from_ip = recent.filter(LoginCode.ip == ip)
+    return (
+        for_email.filter(LoginCode.ip == ip).count() >= auth.MAX_CODES_PER_EMAIL_FROM_ONE_IP
+        or from_ip.count() >= auth.MAX_CODES_PER_IP
+    )
+
+
 @router.post("/auth/request-code", status_code=202)
-def request_code(body: EmailIn, request: Request, db: Session = Depends(get_db), mailer=Depends(get_mailer)) -> dict:
+def request_code(
+    body: EmailIn, request: Request, response: Response,
+    db: Session = Depends(get_db), mailer=Depends(get_mailer),
+) -> dict:
     email = body.email
     ip = request.client.host if request.client else None
     now = utcnow()
     db.query(LoginCode).filter(LoginCode.created_at < now - auth.RATE_WINDOW).delete()
-    recent = db.query(LoginCode).filter(LoginCode.created_at >= now - auth.RATE_WINDOW)
-    if (
-        recent.filter(LoginCode.email == email).count() >= auth.MAX_CODES_PER_EMAIL
-        or (ip and recent.filter(LoginCode.ip == ip).count() >= auth.MAX_CODES_PER_IP)
-    ):
+    if too_many_codes(db, email, ip, now - auth.RATE_WINDOW):
         db.commit()
         raise HTTPException(status_code=429, detail="Too many codes requested. Try again in an hour.")
 
     code = auth.new_code()
-    db.add(LoginCode(email=email, code_hash=auth.hash_code(email, code), ip=ip, expires_at=now + auth.CODE_TTL))
+    browser_token = secrets.token_urlsafe(32)
+    db.add(LoginCode(
+        email=email, code_hash=auth.hash_code(email, code), request_hash=auth.hash_token(browser_token),
+        ip=ip, expires_at=now + auth.CODE_TTL,
+    ))
     db.commit()
     try:
         mailer(email, code)
     except MailError:
         raise HTTPException(status_code=502, detail="We could not send the email. Try again shortly.") from None
+    auth.set_cookie(response, auth.LOGIN_COOKIE, browser_token, auth.CODE_TTL)
     # Same answer whether or not the address has an account.
     return {"detail": "If that address can receive email, a code is on its way."}
 
@@ -80,30 +100,50 @@ def create_user(db: Session, email: str, body: VerifyIn) -> User:
     return user
 
 
+EXPIRED = "That code has expired. Request a new one."
+
+
 @router.post("/auth/verify")
-def verify(body: VerifyIn, response: Response, db: Session = Depends(get_db)) -> dict:
+def verify(
+    body: VerifyIn, response: Response,
+    login_request: str | None = Cookie(default=None, alias=auth.LOGIN_COOKIE),
+    db: Session = Depends(get_db),
+) -> dict:
     email = body.email
-    login = (
+    now = utcnow()
+    # Only the browser that asked for the code holds the cookie that finds it.
+    login = login_request and (
         db.query(LoginCode)
-        .filter(LoginCode.email == email, LoginCode.expires_at > utcnow())
+        .filter(
+            LoginCode.email == email,
+            LoginCode.request_hash == auth.hash_token(login_request),
+            LoginCode.expires_at > now,
+        )
         .order_by(LoginCode.id.desc())
         .first()
     )
-    if login is None or login.attempts >= auth.MAX_CODE_ATTEMPTS:
-        raise HTTPException(status_code=400, detail="That code has expired. Request a new one.")
+    if not login:
+        raise HTTPException(status_code=400, detail=EXPIRED)
+    # Count the attempt before checking it, in one statement, so parallel guesses cannot
+    # all slip in under the limit.
+    counted = (
+        db.query(LoginCode)
+        .filter(LoginCode.id == login.id, LoginCode.attempts < auth.MAX_CODE_ATTEMPTS)
+        .update({LoginCode.attempts: LoginCode.attempts + 1})
+    )
+    db.commit()
+    if not counted:
+        raise HTTPException(status_code=400, detail=EXPIRED)
     if not auth.codes_match(login, email, body.code):
-        login.attempts += 1
-        db.commit()
         raise HTTPException(status_code=400, detail="That code is not right. Check the newest email and try again.")
 
     user = db.query(User).filter_by(email=email).first() or create_user(db, email, body)
     db.delete(login)  # one use only
+    db.query(UserSession).filter(UserSession.expires_at <= now).delete()
     token = auth.start_session(db, user)
     db.commit()
-    response.set_cookie(
-        auth.SESSION_COOKIE, token, max_age=int(auth.SESSION_TTL.total_seconds()),
-        httponly=True, samesite="lax", secure=auth.COOKIE_SECURE,
-    )
+    auth.set_cookie(response, auth.SESSION_COOKIE, token, auth.SESSION_TTL)
+    auth.clear_cookie(response, auth.LOGIN_COOKIE)
     return me(user)
 
 
@@ -121,7 +161,7 @@ def logout(
     if session:
         db.query(UserSession).filter_by(token_hash=auth.hash_token(session)).delete()
         db.commit()
-    response.delete_cookie(auth.SESSION_COOKIE)
+    auth.clear_cookie(response, auth.SESSION_COOKIE)
 
 
 @router.get("/account/export")
@@ -138,7 +178,7 @@ def export_account(user: User = Depends(auth.current_user), db: Session = Depend
             "created_at": user.created_at.isoformat(),
             "consented_at": user.consented_at.isoformat(),
         },
-        "profile": ProfileOut.model_validate(profile).model_dump() if profile else None,
+        "profile": profile_response(profile, user)["profile"] if profile else None,
         "weights": [WeightOut.model_validate(w).model_dump(mode="json") for w in weights],
         "food_log": [entry_to_dict(e) for e in logs],
         "custom_foods": [FoodOut.model_validate(f).model_dump() for f in foods],
@@ -149,4 +189,4 @@ def export_account(user: User = Depends(auth.current_user), db: Session = Depend
 def delete_account(response: Response, user: User = Depends(auth.current_user), db: Session = Depends(get_db)) -> None:
     auth.delete_everything_of(db, user)
     db.commit()
-    response.delete_cookie(auth.SESSION_COOKIE)
+    auth.clear_cookie(response, auth.SESSION_COOKIE)
