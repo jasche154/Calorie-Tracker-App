@@ -1,4 +1,5 @@
 import sqlite3
+from types import SimpleNamespace
 
 import pytest
 from alembic import command
@@ -156,7 +157,7 @@ def test_unfinished_upgrade_is_restored_before_trying_again(tmp_path):
     engine.dispose()
     # As if the last start crashed mid-upgrade and could not restore: the good copy is still
     # there, and the live file is half-migrated.
-    migrate._copy_database(tmp_path / "test.db", tmp_path / "test.migrating.db")
+    migrate._backup_to(tmp_path / "test.db", tmp_path / "test.migrating.db")
     with engine.begin() as connection:
         connection.exec_driver_sql("CREATE TABLE half_done (id INTEGER)")
         connection.exec_driver_sql("DELETE FROM profile")
@@ -172,23 +173,86 @@ def test_unfinished_upgrade_is_restored_before_trying_again(tmp_path):
 def test_failed_restore_keeps_the_good_copy_for_the_next_start(tmp_path, monkeypatch, caplog):
     engine = make_engine(tmp_path)
     make_legacy_database(engine)
-    real_copy = migrate._copy_database
 
-    def copy_that_cannot_restore(source, target):
-        if source.name == "test.migrating.db":
-            raise PermissionError("file in use")
-        real_copy(source, target)
+    def cannot_restore(copy, db_file):
+        raise PermissionError("file in use")
 
     def broken(config, revision):
+        config.attributes["connection"].exec_driver_sql("DELETE FROM profile")
         raise RuntimeError("migration broke")
 
-    monkeypatch.setattr(migrate, "_copy_database", copy_that_cannot_restore)
+    monkeypatch.setattr(migrate, "_restore_from", cannot_restore)
     monkeypatch.setattr(command, "upgrade", broken)
     with caplog.at_level("CRITICAL", logger="migrate"), pytest.raises(RuntimeError, match="migration broke"):
         migrate.upgrade(engine)
-
     assert "so did the clean-up" in caplog.text and "file in use" in caplog.text
     assert "test.migrating.db" in files_in(tmp_path)
+
+    # The next start puts the good copy back before trying again.
+    monkeypatch.undo()
+    migrate.upgrade(engine)
+    with engine.connect() as connection:
+        assert connection.execute(text("SELECT weight_kg FROM profile")).scalar() == 80
+
+
+def test_restore_works_while_something_else_has_the_database_open(tmp_path, monkeypatch):
+    engine = make_engine(tmp_path)
+    make_legacy_database(engine)
+
+    def half_done(config, revision):
+        config.attributes["connection"].exec_driver_sql("CREATE TABLE half_done (id INTEGER)")
+        raise RuntimeError("migration broke halfway")
+
+    monkeypatch.setattr(command, "upgrade", half_done)
+    other_program = sqlite3.connect(tmp_path / "test.db")  # e.g. a database browser
+    try:
+        with pytest.raises(RuntimeError):
+            migrate.upgrade(engine)
+        assert "half_done" not in tables_in(engine)
+        assert files_in(tmp_path) == ["test.db"]
+    finally:
+        other_program.close()
+
+
+def test_migration_that_fails_again_after_a_left_over_restore_still_keeps_the_data(tmp_path, monkeypatch):
+    engine = make_engine(tmp_path)
+    make_legacy_database(engine)
+    engine.dispose()
+    migrate._backup_to(tmp_path / "test.db", tmp_path / "test.migrating.db")
+    with engine.begin() as connection:
+        connection.exec_driver_sql("DELETE FROM profile")  # the live file is the damaged one
+
+    def broken(config, revision):
+        raise RuntimeError("still broken")
+
+    monkeypatch.setattr(command, "upgrade", broken)
+    with pytest.raises(RuntimeError, match="still broken"):
+        migrate.upgrade(engine)
+
+    # Restored from the left-over copy, not deleted as if it were a failed first setup.
+    with engine.connect() as connection:
+        assert connection.execute(text("SELECT weight_kg FROM profile")).scalar() == 80
+
+
+def test_database_that_reached_head_but_has_broken_references_is_not_called_finished(tmp_path, monkeypatch):
+    engine = make_engine(tmp_path)
+    make_legacy_database(engine)
+    migrate.upgrade(engine)
+    engine.dispose()
+    # As if an upgrade had been recorded but left damage and its restore never ran:
+    (tmp_path / "test.pre-migration.db").replace(tmp_path / "test.migrating.db")
+    raw = sqlite3.connect(tmp_path / "test.db")
+    raw.execute("INSERT INTO food_log (date, food_id, grams) VALUES ('2026-10-02', 999, 50)")
+    raw.commit()
+    raw.close()
+
+    migrate.upgrade(engine)
+
+    with engine.connect() as connection:
+        assert connection.exec_driver_sql("PRAGMA foreign_key_check").fetchall() == []
+        assert connection.execute(text("SELECT count(*) FROM food_log WHERE food_id = 999")).scalar() == 0
+        assert connection.execute(text("SELECT weight_kg FROM profile")).scalar() == 80
+    assert files_in(tmp_path) == ["test.db", "test.pre-migration.db"]
 
 
 def test_interrupted_backup_is_never_mistaken_for_a_good_copy(tmp_path, monkeypatch):
@@ -199,14 +263,18 @@ def test_interrupted_backup_is_never_mistaken_for_a_good_copy(tmp_path, monkeypa
         def backup(self, target, **kwargs):
             raise OSError("disk full")
 
-    real_connect = sqlite3.connect
-    monkeypatch.setattr(migrate.sqlite3, "connect", lambda path: real_connect(path, factory=Interrupted))
+    # Only migrate's own connections are affected; SQLAlchemy keeps the real sqlite3.
+    monkeypatch.setattr(migrate, "sqlite3", SimpleNamespace(connect=lambda path: sqlite3.connect(path, factory=Interrupted)))
     with pytest.raises(OSError, match="disk full"):
         migrate.upgrade(engine)
     monkeypatch.undo()
 
-    # Only a ".partial" file may exist; the next start must not restore from it.
+    # Only a ".partial" file may exist; the live database is untouched and the next start
+    # must not restore from the unfinished copy.
     assert "test.migrating.db" not in files_in(tmp_path)
+    assert "alembic_version" not in tables_in(engine)
+    with engine.connect() as connection:
+        assert connection.execute(text("SELECT weight_kg FROM profile")).scalar() == 80
     migrate.upgrade(engine)
     with engine.connect() as connection:
         assert connection.execute(text("SELECT weight_kg FROM profile")).scalar() == 80
