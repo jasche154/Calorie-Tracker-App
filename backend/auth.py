@@ -25,22 +25,36 @@ import settings
 from database import get_db
 from models import Food, FoodLog, LoginCode, Profile, User, UserSession, WeightEntry, utcnow
 
-SESSION_COOKIE = "session"
-LOGIN_COOKIE = "login_request"
 COOKIE_SECURE = not settings.DEV_MODE
+# The __Host- prefix makes browsers refuse a cookie of this name set by a sibling subdomain.
+# It requires Secure, so plain-http development uses the bare names.
+COOKIE_PREFIX = "__Host-" if COOKIE_SECURE else ""
+SESSION_COOKIE = f"{COOKIE_PREFIX}session"
+LOGIN_COOKIE = f"{COOKIE_PREFIX}login_request"
 SESSION_TTL = timedelta(days=30)
 CODE_TTL = timedelta(minutes=10)
 CODE_DIGITS = 6
 MAX_CODE_ATTEMPTS = 5
 RATE_WINDOW = timedelta(hours=1)
-# Per hour. The tight limit is per address-and-email, so a stranger cannot use up someone
-# else's codes; the wider ones cap how much mail one address or one sender can cause.
+# Per hour. These limit how much mail the app can be made to send; they are a trade-off, not
+# a guarantee. A single caller gets 5 codes per address. The cap per email stops a mailbox
+# being flooded from many addresses, at the price that a determined stranger with several
+# addresses can use it up and keep the owner from getting a code for up to an hour.
 MAX_CODES_PER_EMAIL_FROM_ONE_IP = 5
 MAX_CODES_PER_EMAIL = 20
 MAX_CODES_PER_IP = 30
+# All callers whose address cannot be told apart (a proxy on this machine that does not
+# forward the client address) share this one allowance, so a misconfigured deployment
+# cannot be used to send unlimited mail.
+MAX_CODES_FROM_SHARED_ADDRESS = 100
+CUSTOM_SOURCE = "custom"
 # Below this age the app may not collect anything (US COPPA). Under ADULT_AGE the calculator
 # applies its stricter rules.
 MIN_AGE = 13
+EARLIEST_BIRTH_DATE = Date(1900, 1, 1)
+# The calculator's formulas are not meant for ages beyond this; older people get this age's numbers.
+MAX_CALCULATOR_AGE = 100
+IPV6_SITE_PREFIX = 64
 
 
 def hash_code(email: str, code: str) -> str:
@@ -63,11 +77,31 @@ def age_on(birth_date: Date, today: Date) -> int:
 
 
 def age_of(user: User) -> int:
-    return age_on(user.birth_date, Date.today())
+    return min(age_on(user.birth_date, Date.today()), MAX_CALCULATOR_AGE)
 
 
-def codes_match(login: LoginCode, email: str, code: str) -> bool:
-    return hmac.compare_digest(login.code_hash, hash_code(email, code))
+def rate_limit_key(ip: str | None) -> str | None:
+    """The address as counted by the rate limits: one IPv6 site (/64) is one caller,
+    since a single connection can use any address inside it."""
+    try:
+        parsed = ipaddress.ip_address(ip or "")
+    except ValueError:
+        return ip
+    # An IPv4 client seen through a dual-stack listener (::ffff:203.0.113.5) is that IPv4 client.
+    parsed = getattr(parsed, "ipv4_mapped", None) or parsed
+    if parsed.version == 6 and not parsed.is_loopback:
+        return str(ipaddress.ip_network((parsed, IPV6_SITE_PREFIX), strict=False).network_address)
+    return str(parsed)
+
+
+def food_is_usable_by(food: Food, user: User) -> bool:
+    """Shared foods (from Open Food Facts) and the person's own. A custom food with no
+    owner is left over from before accounts and belongs to nobody until it is adopted."""
+    return food.owner_id == user.id or (food.owner_id is None and food.source != CUSTOM_SOURCE)
+
+
+def codes_match(code_hash: str, email: str, code: str) -> bool:
+    return hmac.compare_digest(code_hash, hash_code(email, code))
 
 
 def is_shared_address(ip: str | None) -> bool:
@@ -125,9 +159,19 @@ def adopt_rows_from_before_accounts(db: Session, user: User) -> None:
     """Hand data logged while the app was single-user to its owner."""
     if not may_adopt_rows_from_before_accounts(db, user):
         return
-    for model in (Profile, FoodLog, WeightEntry):
-        db.query(model).filter(model.user_id.is_(None)).update({"user_id": user.id})
-    db.query(Food).filter(Food.source == "custom", Food.owner_id.is_(None)).update({"owner_id": user.id})
+    # This runs at every sign-in, so it must never collide with what the person already has:
+    # one profile each, and one weigh-in per day. What cannot be adopted stays ownerless.
+    if db.query(Profile).filter_by(user_id=user.id).first() is None:
+        old_profile = db.query(Profile).filter(Profile.user_id.is_(None)).first()
+        if old_profile:
+            old_profile.user_id = user.id
+    days_logged = {day for (day,) in db.query(WeightEntry.date).filter_by(user_id=user.id)}
+    for weigh_in in db.query(WeightEntry).filter(WeightEntry.user_id.is_(None)):
+        if weigh_in.date not in days_logged:
+            weigh_in.user_id = user.id
+            days_logged.add(weigh_in.date)
+    db.query(FoodLog).filter(FoodLog.user_id.is_(None)).update({"user_id": user.id})
+    db.query(Food).filter(Food.source == CUSTOM_SOURCE, Food.owner_id.is_(None)).update({"owner_id": user.id})
 
 
 def delete_everything_of(db: Session, user: User) -> None:

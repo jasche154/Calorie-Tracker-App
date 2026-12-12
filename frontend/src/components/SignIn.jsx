@@ -57,8 +57,13 @@ export default function SignIn({ onSignedIn }) {
         setNotice('There is no account for that email yet. Tell us a little more to create one.')
         setStep(isSignupClosed() ? 'closed' : 'birth')
       } else if (err.status === 403) {
+        // The server's date can differ from this device's on a birthday: remember its answer too.
+        try { localStorage.setItem(BLOCKED_KEY, '1') } catch { /* storage unavailable */ }
         setStep('closed')
       } else {
+        // A code that failed while finishing sign-up from the email step is of no more use
+        // there: forget it, so the same button now sends a fresh one.
+        if (err.status === 400 && step !== 'code') setCode('')
         setError(err.message)
       }
     } finally {
@@ -100,9 +105,9 @@ export default function SignIn({ onSignedIn }) {
       {step === 'birth' && (
         <form onSubmit={submitBirthDate}>
           <h2>When were you born?</h2>
-          {notice && <p className="muted">{notice}</p>}
+          {notice && <p className="muted" role="status">{notice}</p>}
           <label>Date of birth
-            <input type="date" required max={today()} value={birthDate} onChange={(e) => setBirthDate(e.target.value)} />
+            <input type="date" required autoFocus min="1900-01-01" max={today()} value={birthDate} onChange={(e) => setBirthDate(e.target.value)} />
           </label>
           <div className="actions">
             <button type="submit">Continue</button>
@@ -122,7 +127,11 @@ export default function SignIn({ onSignedIn }) {
         <form onSubmit={submitEmail}>
           <h2>{isNew ? 'Create your account' : 'Sign in'}</h2>
           <label>Email
-            <input type="email" required autoComplete="email" value={email} onChange={(e) => setEmail(e.target.value)} />
+            <input
+              type="email" required autoFocus autoComplete="email" value={email}
+              // A code belongs to the address it was sent to.
+              onChange={(e) => { setEmail(e.target.value); setCode('') }}
+            />
           </label>
           {isNew && (
             <label className="check">
@@ -147,7 +156,7 @@ export default function SignIn({ onSignedIn }) {
           <p className="muted" role="status">{notice}</p>
           <label>6-digit code
             <input
-              required inputMode="numeric" autoComplete="one-time-code" pattern="[0-9]{6}" maxLength={6}
+              required autoFocus inputMode="numeric" autoComplete="one-time-code" pattern="[0-9]{6}" maxLength={6}
               value={code} onChange={(e) => setCode(e.target.value.trim())}
             />
           </label>
@@ -155,6 +164,9 @@ export default function SignIn({ onSignedIn }) {
           <div className="actions">
             <button type="submit" disabled={busy}>{isNew ? 'Create account' : 'Sign in'}</button>
             <button type="button" className="ghost" disabled={busy} onClick={sendCode}>Send a new code</button>
+            <button type="button" className="ghost" disabled={busy} onClick={() => { setCode(''); setError(''); setNotice(''); setStep('email') }}>
+              Use a different email
+            </button>
           </div>
         </form>
       )}

@@ -61,6 +61,10 @@ export default function App() {
     setStatus('ready')
   }
 
+  // A 401 is not an error to show: the session ended, and the sign-in screen is already up.
+  // Keeping its message would greet the next person to sign in with "Sign in to continue".
+  const showError = (err) => { if (err.status !== 401) setError(err.message) }
+
   // Bumping the key reloads the log (below).
   const refreshLog = useCallback(() => setRefreshKey((k) => k + 1), [])
 
@@ -68,12 +72,21 @@ export default function App() {
     api.getProfile()
       .then(applyProfile)
       .catch((err) => {
+        // 401: the session ended; the signed-out handler has already put up the sign-in screen.
+        if (err.status === 401) return
         if (err.status === 404) setStatus('onboarding')
         else { setError(err.message); setStatus('error') }
       })
   }
+
   const showSignIn = () => {
+    // Everything belonging to the person who was signed in goes, so the next one never sees it.
     setMe(null)
+    setProfile(null)
+    setTargets(null)
+    setLog(null)
+    setError('')
+    setTargetsWarning('')
     setTab('today')
     setStatus('signed-out')
   }
@@ -98,7 +111,7 @@ export default function App() {
     let isCurrent = true
     api.getLog(date)
       .then((l) => { if (isCurrent) { setLog(l); setError('') } })
-      .catch((err) => { if (isCurrent) setError(err.message) })
+      .catch((err) => { if (isCurrent) showError(err) })
     return () => { isCurrent = false }
   }, [status, date, refreshKey])
 

@@ -234,28 +234,45 @@ def test_interrupted_copy_stops_the_upgrade_before_anything_changes(tmp_path, mo
     assert scalar(engine, "SELECT weight_kg FROM profile") == 80
 
 
-def test_two_starts_at_once_do_not_both_migrate(tmp_path, monkeypatch):
+def test_two_starts_at_once_migrate_once_and_keep_the_true_pre_upgrade_copy(tmp_path, monkeypatch):
     engine = make_engine(tmp_path)
     make_legacy_database(engine)
     runs = []
-    real_upgrade = command.upgrade
+    real_upgrade, real_is_behind = command.upgrade, migrate._is_behind
 
-    def racing(config, revision):
+    def counting(config, revision):
         runs.append(revision)
         real_upgrade(config, revision)
 
-    real_copy = migrate._save_pre_upgrade_copy
-
-    def another_process_finishes_first(db_file):
-        # Runs between this process's "am I behind?" check and its own transaction.
-        monkeypatch.setattr(migrate, "_save_pre_upgrade_copy", real_copy)
+    def another_process_wins_the_race(connection, config):
+        # This process sees "behind"; before it takes the lock, another one does the whole upgrade.
+        answer = real_is_behind(connection, config)
+        monkeypatch.setattr(migrate, "_is_behind", real_is_behind)
+        connection.rollback()
         other = make_engine(tmp_path)
         migrate.upgrade(other)
         other.dispose()
+        return answer
 
-    monkeypatch.setattr(command, "upgrade", racing)
-    monkeypatch.setattr(migrate, "_save_pre_upgrade_copy", another_process_finishes_first)
+    monkeypatch.setattr(command, "upgrade", counting)
+    monkeypatch.setattr(migrate, "_is_behind", another_process_wins_the_race)
     migrate.upgrade(engine)
 
-    assert len(runs) == 1  # the other one; this process saw it was done and did nothing
+    assert len(runs) == 1  # the other one; this process found the work done once it held the lock
     assert scalar(engine, "SELECT count(*) FROM alembic_version") == 1
+    # And it did not overwrite the copy of the database as it was before the upgrade.
+    with closing_raw_file(tmp_path / "test.pre-migration.db") as copy:
+        assert copy.execute("SELECT count(*) FROM sqlite_master WHERE name='alembic_version'").fetchone() == (0,)
+
+
+def test_the_real_error_is_reported_when_sqlite_has_already_rolled_back(tmp_path, monkeypatch):
+    engine = make_engine(tmp_path)
+    make_legacy_database(engine)
+
+    def fails_after_sqlite_rolled_back(config, revision):
+        config.attributes["connection"].exec_driver_sql("ROLLBACK")
+        raise RuntimeError("disk full")
+
+    monkeypatch.setattr(command, "upgrade", fails_after_sqlite_rolled_back)
+    with pytest.raises(RuntimeError, match="disk full"):
+        migrate.upgrade(engine)

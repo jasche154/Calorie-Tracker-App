@@ -89,6 +89,32 @@ describe('SignIn', () => {
     expect(onSignedIn).toHaveBeenCalledWith(ME)
   })
 
+  it('recovers when the kept code no longer works while finishing sign-up', async () => {
+    api.verifyCode
+      .mockRejectedValueOnce(failing(409, 'There is no account for this email yet.'))
+      .mockRejectedValueOnce(failing(400, 'That code has expired. Request a new one.'))
+    await user.click(screen.getByRole('button', { name: 'Sign in' }))
+    await enterEmail('Email me a code')
+    await enterCode('Sign in')
+    await enterBirthDate(30)
+    await user.click(screen.getByRole('checkbox'))
+    await user.click(screen.getByRole('button', { name: 'Create account' }))
+
+    expect(await screen.findByRole('alert')).toHaveTextContent('That code has expired')
+    // Not a dead end: the same step now offers a fresh code.
+    await user.click(screen.getByRole('button', { name: 'Email me a code' }))
+    expect(api.requestCode).toHaveBeenCalledTimes(2)
+    expect(await screen.findByLabelText('6-digit code')).toHaveValue('')
+  })
+
+  it('lets the person go back and correct a mistyped email', async () => {
+    await user.click(screen.getByRole('button', { name: 'Sign in' }))
+    await enterEmail('Email me a code')
+    await user.click(await screen.findByRole('button', { name: 'Use a different email' }))
+    expect(screen.getByLabelText('Email')).toHaveValue('user@example.com')
+    expect(screen.getByRole('button', { name: 'Email me a code' })).toBeInTheDocument()
+  })
+
   it('shows what went wrong with a code and lets the person ask for a new one', async () => {
     api.verifyCode.mockRejectedValue(failing(400, 'That code is not right.'))
     await user.click(screen.getByRole('button', { name: 'Sign in' }))
@@ -109,5 +135,11 @@ describe('SignIn', () => {
     await enterEmail('Email me a code')
     await enterCode('Create account')
     expect(await screen.findByRole('heading', { name: "Sorry, you can't use this app." })).toBeInTheDocument()
+
+    // The server's answer is remembered like the local check's: no second try with another date.
+    await user.click(screen.getByRole('button', { name: 'Back' }))
+    await user.click(screen.getByRole('button', { name: 'Create account' }))
+    expect(screen.queryByLabelText('Date of birth')).not.toBeInTheDocument()
+    expect(screen.getByRole('heading', { name: "Sorry, you can't use this app." })).toBeInTheDocument()
   })
 })

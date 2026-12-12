@@ -1,4 +1,5 @@
 import smtplib
+import ssl
 from typing import ClassVar
 
 import pytest
@@ -23,8 +24,8 @@ class FakeSMTP:
     def __exit__(self, *exc):
         return False
 
-    def starttls(self):
-        self.tls = True
+    def starttls(self, context=None):
+        FakeSMTP.tls_context = context
 
     def login(self, user, password):
         self.credentials = (user, password)
@@ -67,6 +68,7 @@ def test_sends_the_code_through_the_configured_server(monkeypatch):
 
     address, credentials, message, to_addrs = FakeSMTP.sent[0]
     assert to_addrs == ["user@example.com"]  # the envelope, not the To header, decides who gets the code
+    assert FakeSMTP.tls_context.verify_mode == ssl.CERT_REQUIRED  # the mail server's certificate is checked
     assert address == ("smtp.example.com", 587)
     assert credentials == ("mailer", "secret")
     assert message["To"] == "user@example.com" and message["From"] == "app@example.com"
@@ -79,6 +81,14 @@ def test_a_failed_send_becomes_a_mail_error(monkeypatch, error):
     FakeSMTP.fail_with = error
     with pytest.raises(MailError):
         send_login_code("user@example.com", "123456")
+
+
+def test_a_malformed_port_is_a_mail_error_too(monkeypatch):
+    monkeypatch.setenv("SMTP_HOST", "smtp.example.com")
+    monkeypatch.setenv("SMTP_PORT", "smtp")
+    with pytest.raises(MailError, match="SMTP_PORT"):
+        send_login_code("user@example.com", "123456")
+    assert FakeSMTP.sent == []
 
 
 def test_dependency_returns_the_real_sender():

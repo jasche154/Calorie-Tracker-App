@@ -33,7 +33,10 @@ it('downloads the export as a file', async () => {
   await userEvent.click(screen.getByRole('button', { name: 'Download my data' }))
 
   expect(click).toHaveBeenCalledOnce()
-  expect(URL.revokeObjectURL).toHaveBeenCalledWith('blob:export')
+  expect(click.mock.contexts[0].download).toBe('my-data.json')
+  // The URL is released later, not straight away: some browsers cancel the download otherwise.
+  expect(URL.revokeObjectURL).not.toHaveBeenCalled()
+  expect(document.querySelector('a[download]')).toBeNull()
 })
 
 it('says so when signing out fails and stays signed in', async () => {
@@ -43,4 +46,16 @@ it('says so when signing out fails and stays signed in', async () => {
   await userEvent.click(screen.getByRole('button', { name: 'Sign out' }))
   expect(await screen.findByRole('alert')).toHaveTextContent('Failed to fetch')
   expect(onSignedOut).not.toHaveBeenCalled()
+})
+
+it('sends one delete however many times the button is pressed', async () => {
+  const user = userEvent.setup()
+  vi.spyOn(api, 'deleteAccount').mockReturnValue(new Promise(() => {}))
+  render(<Account me={ME} onSignedOut={() => {}} />)
+  await user.click(screen.getByRole('button', { name: 'Delete my account…' }))
+  const confirm = screen.getByRole('button', { name: 'Yes, delete everything' })
+  await user.click(confirm)
+  await user.click(confirm)
+  expect(api.deleteAccount).toHaveBeenCalledOnce()
+  expect(screen.getByRole('button', { name: 'Download my data' })).toBeDisabled()
 })

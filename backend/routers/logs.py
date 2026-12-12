@@ -44,7 +44,7 @@ def read_log(date: LogDate, user: User = Depends(auth.current_user), db: Session
 def add_log_entry(body: LogIn, user: User = Depends(auth.current_user), db: Session = Depends(get_db)) -> dict:
     food = db.get(Food, body.food_id)
     # Someone else's custom food is as good as missing.
-    if food is None or food.owner_id not in (None, user.id):
+    if food is None or not auth.food_is_usable_by(food, user):
         raise HTTPException(status_code=404, detail="Food not found")
     entry = FoodLog(user_id=user.id, **body.model_dump())
     db.add(entry)

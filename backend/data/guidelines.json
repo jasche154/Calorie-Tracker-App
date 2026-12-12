@@ -1,0 +1,750 @@
+[
+  {
+    "key": "protein_g_per_kg_cut",
+    "topic": "protein_intake",
+    "value": 2.2,
+    "unit": "g/kg/day",
+    "safe_min": 1.6,
+    "safe_max": 3.1,
+    "summary": "When eating below maintenance, a higher protein intake helps keep muscle while fat is lost, and protein is the most filling macronutrient. Reviews of lean, resistance-trained people who are dieting point to intakes above the usual 1.4 to 2.0 g per kg range, so the app uses 2.2 g per kg of bodyweight. That research is scaled to lean mass, so people carrying a lot of body fat need less than this figure suggests.",
+    "applies_to": "adults",
+    "evidence": "cited",
+    "constant": "PROTEIN_G_PER_KG.cut",
+    "sources": [
+      {
+        "pmid": "24092765",
+        "title": "A systematic review of dietary protein during caloric restriction in resistance trained lean athletes: a case for higher intakes.",
+        "year": 2014,
+        "tier": "systematic_review"
+      },
+      {
+        "pmid": "28642676",
+        "title": "International Society of Sports Nutrition Position Stand: protein and exercise.",
+        "year": 2017,
+        "tier": "position_stand"
+      },
+      {
+        "pmid": "24864135",
+        "title": "Evidence-based recommendations for natural bodybuilding contest preparation: nutrition and supplementation.",
+        "year": 2014,
+        "tier": "review"
+      }
+    ]
+  },
+  {
+    "key": "protein_g_per_kg_maintain",
+    "topic": "protein_intake",
+    "value": 1.8,
+    "unit": "g/kg/day",
+    "safe_min": 1.2,
+    "safe_max": 2.5,
+    "summary": "For people who train, about 1.4 to 2.0 g of protein per kg of bodyweight a day is enough to maintain or build muscle. The app uses 1.8 g per kg, inside that range and a little above the point (about 1.6 g per kg) where pooled trials stop showing extra muscle gain.",
+    "applies_to": "adults",
+    "evidence": "cited",
+    "constant": "PROTEIN_G_PER_KG.maintain",
+    "sources": [
+      {
+        "pmid": "28642676",
+        "title": "International Society of Sports Nutrition Position Stand: protein and exercise.",
+        "year": 2017,
+        "tier": "position_stand"
+      },
+      {
+        "pmid": "28698222",
+        "title": "A systematic review, meta-analysis and meta-regression of the effect of protein supplementation on resistance training-induced gains in muscle mass and strength in healthy adults.",
+        "year": 2018,
+        "tier": "meta_analysis"
+      },
+      {
+        "pmid": "35187864",
+        "title": "Systematic review and meta-analysis of protein intake to support muscle mass and function in healthy adults.",
+        "year": 2022,
+        "tier": "meta_analysis"
+      }
+    ]
+  },
+  {
+    "key": "protein_g_per_kg_bulk",
+    "topic": "protein_intake",
+    "value": 1.8,
+    "unit": "g/kg/day",
+    "safe_min": 1.4,
+    "safe_max": 2.5,
+    "summary": "When gaining weight with resistance training, pooled trials show extra protein adds muscle up to about 1.6 g per kg of bodyweight a day, with little further benefit above roughly 2.2 g per kg. The app uses 1.8 g per kg, which leaves a margin above that point and keeps room for the carbohydrate that fuels training.",
+    "applies_to": "adults",
+    "evidence": "cited",
+    "constant": "PROTEIN_G_PER_KG.bulk",
+    "sources": [
+      {
+        "pmid": "28698222",
+        "title": "A systematic review, meta-analysis and meta-regression of the effect of protein supplementation on resistance training-induced gains in muscle mass and strength in healthy adults.",
+        "year": 2018,
+        "tier": "meta_analysis"
+      },
+      {
+        "pmid": "28642676",
+        "title": "International Society of Sports Nutrition Position Stand: protein and exercise.",
+        "year": 2017,
+        "tier": "position_stand"
+      },
+      {
+        "pmid": "31247944",
+        "title": "Nutrition Recommendations for Bodybuilders in the Off-Season: A Narrative Review.",
+        "year": 2019,
+        "tier": "review"
+      }
+    ]
+  },
+  {
+    "key": "fat_pct_of_calories",
+    "topic": "dietary_fat",
+    "value": 0.27,
+    "unit": "fraction_of_calories",
+    "safe_min": 0.2,
+    "safe_max": 0.35,
+    "summary": "Dietary fat supplies essential fatty acids, helps absorb vitamins A, D, E and K and supports hormone production. Sports nutrition guidance keeps fat at roughly 20 to 35 percent of calories and advises against staying below 20 percent for long, and pooled diet trials found lower testosterone in men on low-fat diets. The app uses 27 percent, the middle of that range.",
+    "applies_to": "adults",
+    "evidence": "cited",
+    "constant": "FAT_PCT_OF_CALORIES",
+    "sources": [
+      {
+        "pmid": "26891166",
+        "title": "American College of Sports Medicine Joint Position Statement. Nutrition and Athletic Performance.",
+        "year": 2016,
+        "tier": "position_stand"
+      },
+      {
+        "pmid": "33741447",
+        "title": "Low-fat diets and testosterone in men: Systematic review and meta-analysis of intervention studies.",
+        "year": 2021,
+        "tier": "meta_analysis"
+      }
+    ]
+  },
+  {
+    "key": "fiber_g_per_1000_kcal",
+    "topic": "fibre",
+    "value": 14,
+    "unit": "g/1000 kcal",
+    "safe_min": 10,
+    "safe_max": 20,
+    "summary": "The adequate intake for fibre is 14 g for every 1000 kcal eaten, which works out to about 25 g a day for women and 38 g for men. Higher fibre intakes are linked with lower rates of heart disease, type 2 diabetes and bowel cancer, and fibre helps with fullness. Tying the target to calories keeps it realistic at different intakes.",
+    "applies_to": "all",
+    "evidence": "cited",
+    "constant": "FIBER_G_PER_1000_KCAL",
+    "sources": [
+      {
+        "pmid": "26514720",
+        "title": "Position of the Academy of Nutrition and Dietetics: Health Implications of Dietary Fiber.",
+        "year": 2015,
+        "tier": "position_stand"
+      },
+      {
+        "pmid": "30638909",
+        "title": "Carbohydrate quality and human health: a series of systematic reviews and meta-analyses.",
+        "year": 2019,
+        "tier": "meta_analysis"
+      }
+    ]
+  },
+  {
+    "key": "water_ml_per_kg",
+    "topic": "hydration",
+    "value": 35,
+    "unit": "ml/kg/day",
+    "safe_min": 25,
+    "safe_max": 45,
+    "summary": "About 35 ml of fluid per kg of bodyweight a day is a common rule of thumb for adults, not a figure taken from a specific study. Real needs change with heat, sweat and body size, so treat it as a starting point and drink more around hard or hot training sessions.",
+    "applies_to": "adults",
+    "evidence": "convention",
+    "constant": "WATER_ML_PER_KG",
+    "sources": []
+  },
+  {
+    "key": "cut_pace_slow",
+    "topic": "energy_deficit",
+    "value": 0.0025,
+    "unit": "fraction_of_bodyweight/week",
+    "safe_min": 0.001,
+    "safe_max": 0.005,
+    "summary": "Losing about a quarter of a percent of bodyweight a week is a gentle pace that leaves the most room for training and recovery. In pooled trials gradual weight loss removed more body fat and kept resting metabolism higher than rapid loss, and large daily deficits make it harder to build or keep muscle while training.",
+    "applies_to": "adults",
+    "evidence": "cited",
+    "constant": "GOAL_PACE_PCT_PER_WEEK.cut.slow",
+    "sources": [
+      {
+        "pmid": "32576318",
+        "title": "Effects of gradual weight loss v. rapid weight loss on body composition and RMR: a systematic review and meta-analysis.",
+        "year": 2020,
+        "tier": "meta_analysis"
+      },
+      {
+        "pmid": "34623696",
+        "title": "Energy deficiency impairs resistance training gains in lean mass but not strength: A meta-analysis and meta-regression.",
+        "year": 2022,
+        "tier": "meta_analysis"
+      },
+      {
+        "pmid": "24864135",
+        "title": "Evidence-based recommendations for natural bodybuilding contest preparation: nutrition and supplementation.",
+        "year": 2014,
+        "tier": "review"
+      }
+    ]
+  },
+  {
+    "key": "cut_pace_moderate",
+    "topic": "energy_deficit",
+    "value": 0.005,
+    "unit": "fraction_of_bodyweight/week",
+    "safe_min": 0.0025,
+    "safe_max": 0.0075,
+    "summary": "Losing about half a percent of bodyweight a week is the lower end of the 0.5 to 1 percent range recommended for lean people who want to keep muscle while dieting. It is fast enough to show steady progress and slow enough that the daily deficit stays manageable.",
+    "applies_to": "adults",
+    "evidence": "cited",
+    "constant": "GOAL_PACE_PCT_PER_WEEK.cut.moderate",
+    "sources": [
+      {
+        "pmid": "24864135",
+        "title": "Evidence-based recommendations for natural bodybuilding contest preparation: nutrition and supplementation.",
+        "year": 2014,
+        "tier": "review"
+      },
+      {
+        "pmid": "34623696",
+        "title": "Energy deficiency impairs resistance training gains in lean mass but not strength: A meta-analysis and meta-regression.",
+        "year": 2022,
+        "tier": "meta_analysis"
+      }
+    ]
+  },
+  {
+    "key": "cut_pace_aggressive",
+    "topic": "energy_deficit",
+    "value": 0.01,
+    "unit": "fraction_of_bodyweight/week",
+    "safe_min": 0.005,
+    "safe_max": 0.01,
+    "summary": "One percent of bodyweight a week is the top of the range recommended for dieting while keeping muscle, and the app never plans a faster loss. Deficits this large raise the risk of losing lean mass and are harder to sustain, so this pace suits short phases and people with more fat to lose.",
+    "applies_to": "adults",
+    "evidence": "cited",
+    "constant": "GOAL_PACE_PCT_PER_WEEK.cut.aggressive",
+    "sources": [
+      {
+        "pmid": "24864135",
+        "title": "Evidence-based recommendations for natural bodybuilding contest preparation: nutrition and supplementation.",
+        "year": 2014,
+        "tier": "review"
+      },
+      {
+        "pmid": "34623696",
+        "title": "Energy deficiency impairs resistance training gains in lean mass but not strength: A meta-analysis and meta-regression.",
+        "year": 2022,
+        "tier": "meta_analysis"
+      },
+      {
+        "pmid": "32576318",
+        "title": "Effects of gradual weight loss v. rapid weight loss on body composition and RMR: a systematic review and meta-analysis.",
+        "year": 2020,
+        "tier": "meta_analysis"
+      }
+    ]
+  },
+  {
+    "key": "bulk_pace_slow",
+    "topic": "energy_surplus",
+    "value": 0.001,
+    "unit": "fraction_of_bodyweight/week",
+    "safe_min": 0.0005,
+    "safe_max": 0.0025,
+    "summary": "Experienced lifters gain muscle slowly, so reviews advise them to keep the calorie surplus and the weekly weight gain small. About a tenth of a percent of bodyweight a week limits fat gain when the possible rate of muscle gain is low.",
+    "applies_to": "adults",
+    "evidence": "cited",
+    "constant": "GOAL_PACE_PCT_PER_WEEK.bulk.slow",
+    "sources": [
+      {
+        "pmid": "31247944",
+        "title": "Nutrition Recommendations for Bodybuilders in the Off-Season: A Narrative Review.",
+        "year": 2019,
+        "tier": "review"
+      },
+      {
+        "pmid": "31482093",
+        "title": "Is an Energy Surplus Required to Maximize Skeletal Muscle Hypertrophy Associated With Resistance Training.",
+        "year": 2019,
+        "tier": "review"
+      }
+    ]
+  },
+  {
+    "key": "bulk_pace_moderate",
+    "topic": "energy_surplus",
+    "value": 0.0025,
+    "unit": "fraction_of_bodyweight/week",
+    "safe_min": 0.001,
+    "safe_max": 0.005,
+    "summary": "A weight gain of about 0.25 to 0.5 percent of bodyweight a week is suggested for novice and intermediate lifters who want to add muscle without much fat. The app's moderate pace is the lower end of that range. The exact surplus needed to maximise muscle growth is not known, so the smaller surplus is the cautious choice.",
+    "applies_to": "adults",
+    "evidence": "cited",
+    "constant": "GOAL_PACE_PCT_PER_WEEK.bulk.moderate",
+    "sources": [
+      {
+        "pmid": "31247944",
+        "title": "Nutrition Recommendations for Bodybuilders in the Off-Season: A Narrative Review.",
+        "year": 2019,
+        "tier": "review"
+      },
+      {
+        "pmid": "31482093",
+        "title": "Is an Energy Surplus Required to Maximize Skeletal Muscle Hypertrophy Associated With Resistance Training.",
+        "year": 2019,
+        "tier": "review"
+      }
+    ]
+  },
+  {
+    "key": "bulk_pace_aggressive",
+    "topic": "energy_surplus",
+    "value": 0.005,
+    "unit": "fraction_of_bodyweight/week",
+    "safe_min": 0.0025,
+    "safe_max": 0.005,
+    "summary": "Half a percent of bodyweight a week is the top of the range suggested for novice and intermediate lifters, and the app never plans a faster gain. Gaining faster than muscle can be built mostly adds body fat.",
+    "applies_to": "adults",
+    "evidence": "cited",
+    "constant": "GOAL_PACE_PCT_PER_WEEK.bulk.aggressive",
+    "sources": [
+      {
+        "pmid": "31247944",
+        "title": "Nutrition Recommendations for Bodybuilders in the Off-Season: A Narrative Review.",
+        "year": 2019,
+        "tier": "review"
+      },
+      {
+        "pmid": "31482093",
+        "title": "Is an Energy Surplus Required to Maximize Skeletal Muscle Hypertrophy Associated With Resistance Training.",
+        "year": 2019,
+        "tier": "review"
+      }
+    ]
+  },
+  {
+    "key": "min_calories_male",
+    "topic": "energy_deficit",
+    "value": 1500,
+    "unit": "kcal/day",
+    "safe_min": 1500,
+    "safe_max": 1800,
+    "summary": "Clinical weight-management guidelines typically prescribe about 1500 to 1800 kcal a day for men who are losing weight. The app treats the lower end as a floor and will not set a target below it, because lower intakes make it hard to get enough protein and micronutrients and call for medical supervision.",
+    "applies_to": "adults",
+    "evidence": "cited",
+    "constant": "MIN_CALORIES.male",
+    "sources": [
+      {
+        "pmid": "24222017",
+        "title": "2013 AHA/ACC/TOS guideline for the management of overweight and obesity in adults: a report of the American College of Cardiology/American Heart Association Task Force on Practice Guidelines and The Obesity Society.",
+        "year": 2014,
+        "tier": "guideline"
+      }
+    ]
+  },
+  {
+    "key": "min_calories_female",
+    "topic": "energy_deficit",
+    "value": 1200,
+    "unit": "kcal/day",
+    "safe_min": 1200,
+    "safe_max": 1500,
+    "summary": "Clinical weight-management guidelines typically prescribe about 1200 to 1500 kcal a day for women who are losing weight. The app treats the lower end as a floor and will not set a target below it, because lower intakes make it hard to get enough protein and micronutrients and call for medical supervision.",
+    "applies_to": "adults",
+    "evidence": "cited",
+    "constant": "MIN_CALORIES.female",
+    "sources": [
+      {
+        "pmid": "24222017",
+        "title": "2013 AHA/ACC/TOS guideline for the management of overweight and obesity in adults: a report of the American College of Cardiology/American Heart Association Task Force on Practice Guidelines and The Obesity Society.",
+        "year": 2014,
+        "tier": "guideline"
+      }
+    ]
+  },
+  {
+    "key": "kcal_per_kg_fat",
+    "topic": "energy_deficit",
+    "value": 7700,
+    "unit": "kcal/kg",
+    "safe_min": 7000,
+    "safe_max": 8000,
+    "summary": "About 7700 kcal per kg of body fat (3500 kcal per pound) is a long-standing rule of thumb for turning a weekly weight-change goal into a daily calorie adjustment. Real weight change is not this linear, because energy needs fall as weight is lost, so predictions drift over longer periods and should be corrected against actual weigh-ins.",
+    "applies_to": "all",
+    "evidence": "convention",
+    "constant": "KCAL_PER_KG_FAT",
+    "sources": []
+  },
+  {
+    "key": "min_age_for_calorie_deficit_years",
+    "topic": "youth_dieting",
+    "value": 18,
+    "unit": "years",
+    "safe_min": 18,
+    "safe_max": 18,
+    "summary": "A calorie deficit should not be set automatically for anyone under 18. Paediatric guidance asks that dieting be discouraged in adolescents and that the focus be on healthy eating and activity rather than weight, because dieting at that age is linked with later eating disorders. Weight loss for a minor belongs with their doctor and family.",
+    "applies_to": "minors",
+    "evidence": "cited",
+    "constant": null,
+    "sources": [
+      {
+        "pmid": "27550979",
+        "title": "Preventing Obesity and Eating Disorders in Adolescents.",
+        "year": 2016,
+        "tier": "guideline"
+      }
+    ]
+  },
+  {
+    "key": "weekly_hard_sets_per_muscle_beginner",
+    "topic": "training_volume",
+    "value": 8,
+    "unit": "sets/muscle/week",
+    "safe_min": 4,
+    "safe_max": 12,
+    "summary": "More weekly sets per muscle group produce more muscle growth in a graded way, and even a handful of hard sets a week produces gains. Beginners respond well to low volumes, so about 8 sets per muscle a week leaves room to practise technique and recover. The split of set targets by experience level is this app's choice within the range the pooled trials cover.",
+    "applies_to": "adults",
+    "evidence": "cited",
+    "constant": null,
+    "sources": [
+      {
+        "pmid": "27433992",
+        "title": "Dose-response relationship between weekly resistance training volume and increases in muscle mass: A systematic review and meta-analysis.",
+        "year": 2017,
+        "tier": "meta_analysis"
+      },
+      {
+        "pmid": "28755103",
+        "title": "The Effect of Weekly Set Volume on Strength Gain: A Meta-Analysis.",
+        "year": 2017,
+        "tier": "meta_analysis"
+      },
+      {
+        "pmid": "19204579",
+        "title": "American College of Sports Medicine position stand. Progression models in resistance training for healthy adults.",
+        "year": 2009,
+        "tier": "guideline"
+      }
+    ]
+  },
+  {
+    "key": "weekly_hard_sets_per_muscle_intermediate",
+    "topic": "training_volume",
+    "value": 12,
+    "unit": "sets/muscle/week",
+    "safe_min": 8,
+    "safe_max": 18,
+    "summary": "In pooled trials, ten or more weekly sets per muscle group tended to produce the largest gains in muscle, and medium to high set counts built more strength than low ones. About 12 sets a week puts an intermediate lifter just above that mark without a large jump in recovery demands.",
+    "applies_to": "adults",
+    "evidence": "cited",
+    "constant": null,
+    "sources": [
+      {
+        "pmid": "27433992",
+        "title": "Dose-response relationship between weekly resistance training volume and increases in muscle mass: A systematic review and meta-analysis.",
+        "year": 2017,
+        "tier": "meta_analysis"
+      },
+      {
+        "pmid": "28755103",
+        "title": "The Effect of Weekly Set Volume on Strength Gain: A Meta-Analysis.",
+        "year": 2017,
+        "tier": "meta_analysis"
+      },
+      {
+        "pmid": "19204579",
+        "title": "American College of Sports Medicine position stand. Progression models in resistance training for healthy adults.",
+        "year": 2009,
+        "tier": "guideline"
+      }
+    ]
+  },
+  {
+    "key": "weekly_hard_sets_per_muscle_advanced",
+    "topic": "training_volume",
+    "value": 16,
+    "unit": "sets/muscle/week",
+    "safe_min": 10,
+    "safe_max": 24,
+    "summary": "The link between weekly sets and muscle growth continues past ten sets per muscle, and experienced lifters usually need more work to keep progressing. About 16 sets a week is a moderate step up. Evidence for very high volumes is thin, so there is a hard cap on what may ever be suggested.",
+    "applies_to": "adults",
+    "evidence": "cited",
+    "constant": null,
+    "sources": [
+      {
+        "pmid": "27433992",
+        "title": "Dose-response relationship between weekly resistance training volume and increases in muscle mass: A systematic review and meta-analysis.",
+        "year": 2017,
+        "tier": "meta_analysis"
+      },
+      {
+        "pmid": "28755103",
+        "title": "The Effect of Weekly Set Volume on Strength Gain: A Meta-Analysis.",
+        "year": 2017,
+        "tier": "meta_analysis"
+      },
+      {
+        "pmid": "19204579",
+        "title": "American College of Sports Medicine position stand. Progression models in resistance training for healthy adults.",
+        "year": 2009,
+        "tier": "guideline"
+      }
+    ]
+  },
+  {
+    "key": "hypertrophy_reps_min",
+    "topic": "training_progression",
+    "value": 6,
+    "unit": "reps",
+    "safe_min": 5,
+    "safe_max": 8,
+    "summary": "Muscle grows across a wide range of loads when sets are taken close to failure, while heavier loads build more maximal strength. Keeping most work at 6 reps or more means loads are heavy enough to build strength but still manageable for technique and joints.",
+    "applies_to": "adults",
+    "evidence": "cited",
+    "constant": null,
+    "sources": [
+      {
+        "pmid": "28834797",
+        "title": "Strength and Hypertrophy Adaptations Between Low- vs. High-Load Resistance Training: A Systematic Review and Meta-analysis.",
+        "year": 2017,
+        "tier": "meta_analysis"
+      },
+      {
+        "pmid": "33433148",
+        "title": "Resistance Training Load Effects on Muscle Hypertrophy and Strength Gain: Systematic Review and Network Meta-analysis.",
+        "year": 2021,
+        "tier": "meta_analysis"
+      },
+      {
+        "pmid": "33671664",
+        "title": "Loading Recommendations for Muscle Strength, Hypertrophy, and Local Endurance: A Re-Examination of the Repetition Continuum.",
+        "year": 2021,
+        "tier": "review"
+      },
+      {
+        "pmid": "19204579",
+        "title": "American College of Sports Medicine position stand. Progression models in resistance training for healthy adults.",
+        "year": 2009,
+        "tier": "guideline"
+      }
+    ]
+  },
+  {
+    "key": "hypertrophy_reps_max",
+    "topic": "training_progression",
+    "value": 12,
+    "unit": "reps",
+    "safe_min": 10,
+    "safe_max": 20,
+    "summary": "Sets of up to about 12 reps match the long-standing recommendation of 8 to 12 for people new to lifting. Lighter loads and higher reps build similar muscle but only when sets are pushed very close to failure, which is more tiring per set, so 12 is the default top of the range.",
+    "applies_to": "adults",
+    "evidence": "cited",
+    "constant": null,
+    "sources": [
+      {
+        "pmid": "28834797",
+        "title": "Strength and Hypertrophy Adaptations Between Low- vs. High-Load Resistance Training: A Systematic Review and Meta-analysis.",
+        "year": 2017,
+        "tier": "meta_analysis"
+      },
+      {
+        "pmid": "33433148",
+        "title": "Resistance Training Load Effects on Muscle Hypertrophy and Strength Gain: Systematic Review and Network Meta-analysis.",
+        "year": 2021,
+        "tier": "meta_analysis"
+      },
+      {
+        "pmid": "33671664",
+        "title": "Loading Recommendations for Muscle Strength, Hypertrophy, and Local Endurance: A Re-Examination of the Repetition Continuum.",
+        "year": 2021,
+        "tier": "review"
+      },
+      {
+        "pmid": "19204579",
+        "title": "American College of Sports Medicine position stand. Progression models in resistance training for healthy adults.",
+        "year": 2009,
+        "tier": "guideline"
+      }
+    ]
+  },
+  {
+    "key": "training_frequency_per_muscle_per_week",
+    "topic": "training_frequency",
+    "value": 2,
+    "unit": "sessions/muscle/week",
+    "safe_min": 1,
+    "safe_max": 3,
+    "summary": "Training each major muscle group twice a week produced more growth than once a week in pooled trials. When the weekly number of sets is the same, the number of sessions matters little, so twice a week is mainly a practical way to spread the work and keep the quality of each session high.",
+    "applies_to": "adults",
+    "evidence": "cited",
+    "constant": null,
+    "sources": [
+      {
+        "pmid": "27102172",
+        "title": "Effects of Resistance Training Frequency on Measures of Muscle Hypertrophy: A Systematic Review and Meta-Analysis.",
+        "year": 2016,
+        "tier": "meta_analysis"
+      },
+      {
+        "pmid": "30558493",
+        "title": "How many times per week should a muscle be trained to maximize muscle hypertrophy? A systematic review and meta-analysis of studies examining the effects of resistance training frequency.",
+        "year": 2019,
+        "tier": "meta_analysis"
+      }
+    ]
+  },
+  {
+    "key": "double_progression_load_increase_fraction",
+    "topic": "training_progression",
+    "value": 0.05,
+    "unit": "fraction_of_load",
+    "safe_min": 0.02,
+    "safe_max": 0.1,
+    "summary": "Double progression means first adding reps with the same weight until every set reaches the top of the rep range, then adding weight and starting again from the bottom of the range. Position-stand guidance is to raise the load by 2 to 10 percent once the current weight can be lifted for one or two reps more than planned. The 5 percent default step is this app's choice inside that range.",
+    "applies_to": "adults",
+    "evidence": "cited",
+    "constant": null,
+    "sources": [
+      {
+        "pmid": "19204579",
+        "title": "American College of Sports Medicine position stand. Progression models in resistance training for healthy adults.",
+        "year": 2009,
+        "tier": "guideline"
+      }
+    ]
+  },
+  {
+    "key": "rest_seconds_compound",
+    "topic": "training_progression",
+    "value": 150,
+    "unit": "seconds",
+    "safe_min": 90,
+    "safe_max": 300,
+    "summary": "Resting longer than two minutes between sets of heavy multi-joint lifts gives better strength gains in trained people, and short rests cut the reps that can be done in later sets. About two and a half minutes is used for these lifts.",
+    "applies_to": "adults",
+    "evidence": "cited",
+    "constant": null,
+    "sources": [
+      {
+        "pmid": "28933024",
+        "title": "Effects of Rest Interval Duration in Resistance Training on Measures of Muscular Strength: A Systematic Review.",
+        "year": 2018,
+        "tier": "systematic_review"
+      },
+      {
+        "pmid": "39205815",
+        "title": "Give it a rest: a systematic review with Bayesian meta-analysis on the effect of inter-set rest interval duration on muscle hypertrophy.",
+        "year": 2024,
+        "tier": "systematic_review"
+      },
+      {
+        "pmid": "19204579",
+        "title": "American College of Sports Medicine position stand. Progression models in resistance training for healthy adults.",
+        "year": 2009,
+        "tier": "guideline"
+      }
+    ]
+  },
+  {
+    "key": "rest_seconds_isolation",
+    "topic": "training_progression",
+    "value": 90,
+    "unit": "seconds",
+    "safe_min": 60,
+    "safe_max": 180,
+    "summary": "Smaller single-joint exercises recover faster. Reviews find a small muscle-growth benefit from resting more than a minute between sets and no clear extra benefit beyond about 90 seconds, so 90 seconds is used and rests under a minute are never planned.",
+    "applies_to": "adults",
+    "evidence": "cited",
+    "constant": null,
+    "sources": [
+      {
+        "pmid": "39205815",
+        "title": "Give it a rest: a systematic review with Bayesian meta-analysis on the effect of inter-set rest interval duration on muscle hypertrophy.",
+        "year": 2024,
+        "tier": "systematic_review"
+      },
+      {
+        "pmid": "28641044",
+        "title": "The effects of short versus long inter-set rest intervals in resistance training on measures of muscle hypertrophy: A systematic review.",
+        "year": 2017,
+        "tier": "systematic_review"
+      },
+      {
+        "pmid": "19204579",
+        "title": "American College of Sports Medicine position stand. Progression models in resistance training for healthy adults.",
+        "year": 2009,
+        "tier": "guideline"
+      }
+    ]
+  },
+  {
+    "key": "youth_training_sessions_per_week",
+    "topic": "youth_training",
+    "value": 2,
+    "unit": "sessions/week",
+    "safe_min": 1,
+    "safe_max": 3,
+    "summary": "Paediatric and strength and conditioning bodies consider properly supervised resistance training safe and beneficial for children and adolescents. Their guidance is two to three sessions a week on non-consecutive days, starting with light loads and learning technique before adding weight. Two sessions are planned and never more than three.",
+    "applies_to": "minors",
+    "evidence": "cited",
+    "constant": null,
+    "sources": [
+      {
+        "pmid": "24055781",
+        "title": "Position statement on youth resistance training: the 2014 International Consensus.",
+        "year": 2014,
+        "tier": "position_stand"
+      },
+      {
+        "pmid": "19620931",
+        "title": "Youth resistance training: updated position statement paper from the national strength and conditioning association.",
+        "year": 2009,
+        "tier": "position_stand"
+      },
+      {
+        "pmid": "32457216",
+        "title": "Resistance Training for Children and Adolescents.",
+        "year": 2020,
+        "tier": "review"
+      }
+    ]
+  },
+  {
+    "key": "youth_supervision_required_under_age_years",
+    "topic": "youth_training",
+    "value": 18,
+    "unit": "years",
+    "safe_min": 18,
+    "safe_max": 18,
+    "summary": "Position statements on youth resistance training make qualified adult instruction and supervision a condition of its safety. Anyone under 18 is therefore told to train with a qualified adult present, and this rule is locked so that no automatic update can relax it.",
+    "applies_to": "minors",
+    "evidence": "cited",
+    "constant": null,
+    "sources": [
+      {
+        "pmid": "24055781",
+        "title": "Position statement on youth resistance training: the 2014 International Consensus.",
+        "year": 2014,
+        "tier": "position_stand"
+      },
+      {
+        "pmid": "19620931",
+        "title": "Youth resistance training: updated position statement paper from the national strength and conditioning association.",
+        "year": 2009,
+        "tier": "position_stand"
+      },
+      {
+        "pmid": "32457216",
+        "title": "Resistance Training for Children and Adolescents.",
+        "year": 2020,
+        "tier": "review"
+      }
+    ]
+  }
+]
