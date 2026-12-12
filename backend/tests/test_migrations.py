@@ -83,15 +83,92 @@ def test_failed_migration_puts_the_database_back_as_it_was(tmp_path, monkeypatch
     with pytest.raises(RuntimeError, match="broke halfway"):
         migrate.upgrade(engine)
 
+    tables = tables_in(engine)
+    assert "half_done" not in tables
+    assert "alembic_version" not in tables  # so the next start tries again from the same point
     with engine.connect() as connection:
-        tables = {row[0] for row in connection.exec_driver_sql("SELECT name FROM sqlite_master WHERE type='table'")}
-        assert "half_done" not in tables
-        assert "alembic_version" not in tables  # so the next start tries again from the same point
         assert connection.execute(text("SELECT weight_kg FROM profile")).scalar() == 80
+        # A connection handed out after the failure enforces foreign keys again.
+        assert connection.exec_driver_sql("PRAGMA foreign_keys").scalar() == 1
+    assert files_in(tmp_path) == ["test.db"]
+
+
+def files_in(tmp_path):
+    return sorted(p.name for p in tmp_path.iterdir())
+
+
+def tables_in(engine):
+    with engine.connect() as connection:
+        return {row[0] for row in connection.exec_driver_sql("SELECT name FROM sqlite_master WHERE type='table'")}
 
 
 def test_no_backup_is_taken_when_there_is_nothing_to_migrate(tmp_path):
     engine = make_engine(tmp_path)
     migrate.upgrade(engine)  # fresh database: nothing worth backing up
     migrate.upgrade(engine)  # already current
-    assert [p.name for p in tmp_path.iterdir()] == ["test.db"]
+    assert files_in(tmp_path) == ["test.db"]
+
+
+def test_successful_upgrade_keeps_one_pre_upgrade_copy(tmp_path):
+    engine = make_engine(tmp_path)
+    make_legacy_database(engine)
+    migrate.upgrade(engine)
+    assert files_in(tmp_path) == ["test.db", "test.pre-migration.db"]
+
+
+def test_failed_first_setup_leaves_no_half_built_database(tmp_path, monkeypatch):
+    engine = make_engine(tmp_path)
+
+    def half_done(config, revision):
+        config.attributes["connection"].exec_driver_sql("CREATE TABLE profile (id INTEGER)")
+        raise RuntimeError("baseline broke halfway")
+
+    monkeypatch.setattr(command, "upgrade", half_done)
+    with pytest.raises(RuntimeError):
+        migrate.upgrade(engine)
+    assert files_in(tmp_path) == []
+
+    monkeypatch.undo()
+    migrate.upgrade(engine)  # the next start is a clean first setup, not a stamp of leftovers
+    assert "alembic_version" in tables_in(engine)
+
+
+def test_unfinished_upgrade_is_restored_before_trying_again(tmp_path):
+    engine = make_engine(tmp_path)
+    make_legacy_database(engine)
+    engine.dispose()
+    # As if the last start crashed mid-upgrade and could not restore: the good copy is still
+    # there, and the live file is half-migrated.
+    migrate._copy_database(tmp_path / "test.db", tmp_path / "test.migrating.db")
+    with engine.begin() as connection:
+        connection.exec_driver_sql("CREATE TABLE half_done (id INTEGER)")
+        connection.exec_driver_sql("DELETE FROM profile")
+
+    migrate.upgrade(engine)
+
+    assert "half_done" not in tables_in(engine)
+    with engine.connect() as connection:
+        assert connection.execute(text("SELECT weight_kg FROM profile")).scalar() == 80
+    assert files_in(tmp_path) == ["test.db", "test.pre-migration.db"]
+
+
+def test_failed_restore_keeps_the_good_copy_for_the_next_start(tmp_path, monkeypatch, caplog):
+    engine = make_engine(tmp_path)
+    make_legacy_database(engine)
+    real_copy = migrate._copy_database
+
+    def copy_that_cannot_restore(source, target):
+        if source.name == "test.migrating.db":
+            raise PermissionError("file in use")
+        real_copy(source, target)
+
+    def broken(config, revision):
+        raise RuntimeError("migration broke")
+
+    monkeypatch.setattr(migrate, "_copy_database", copy_that_cannot_restore)
+    monkeypatch.setattr(command, "upgrade", broken)
+    with caplog.at_level("CRITICAL", logger="migrate"), pytest.raises(RuntimeError, match="migration broke"):
+        migrate.upgrade(engine)
+
+    assert "restore failed too" in caplog.text
+    assert "test.migrating.db" in files_in(tmp_path)
