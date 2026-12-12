@@ -29,6 +29,8 @@ from models import (
     FoodLog,
     LoginCode,
     Profile,
+    RecipePreference,
+    RecipeSettings,
     TrainingPrefs,
     User,
     UserSession,
@@ -193,6 +195,8 @@ def delete_everything_of(db: Session, user: User) -> None:
     db.query(FoodLog).filter_by(user_id=user.id).delete()
     db.query(WeightEntry).filter_by(user_id=user.id).delete()
     db.query(Profile).filter_by(user_id=user.id).delete()
+    db.query(RecipePreference).filter_by(user_id=user.id).delete()
+    db.query(RecipeSettings).filter_by(user_id=user.id).delete()
     db.query(Food).filter_by(owner_id=user.id).delete()
     db.query(UserSession).filter_by(user_id=user.id).delete()
     db.query(LoginCode).filter_by(email=user.email).delete()

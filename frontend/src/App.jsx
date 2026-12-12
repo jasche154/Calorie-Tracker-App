@@ -6,6 +6,7 @@ import DailyLog from './components/DailyLog'
 import DayNav from './components/DayNav'
 import FoodSearch from './components/FoodSearch'
 import ProfileForm from './components/ProfileForm'
+import Recipes from './components/Recipes'
 import SignIn from './components/SignIn'
 import Targets from './components/Targets'
 import Train from './components/Train'
@@ -150,8 +151,11 @@ export default function App() {
   }
 
   // Someone here only for nutrition never sees the training side.
+  // Each side of the app is offered unless the person said they are only here for the other.
   const tabs = [
-    ['today', 'Today'], ...(training?.focus === 'nutrition' ? [] : [['train', 'Train']]),
+    ['today', 'Today'],
+    ...(training?.focus === 'workouts' ? [] : [['recipes', 'Recipes']]),
+    ...(training?.focus === 'nutrition' ? [] : [['train', 'Train']]),
     ['progress', 'Progress'], ['profile', 'Targets'], ['account', 'Account'],
   ]
   const asksAboutTraining = training && !training.is_set && !skippedTraining
@@ -195,6 +199,8 @@ export default function App() {
       )}
 
       {status === 'ready' && tab === 'train' && <Train units={units} />}
+      {status === 'ready' && tab === 'recipes' && <Recipes today={todayDate} onLogged={refreshLog} />}
+
       {status === 'ready' && tab === 'progress' && <Charts units={units} refreshKey={refreshKey} />}
 
       {status === 'ready' && tab === 'profile' && (

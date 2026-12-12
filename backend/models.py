@@ -191,3 +191,27 @@ class WorkoutSession(Base):
     day_name: Mapped[str | None] = mapped_column(String(60))
     # [{"exercise_id": str, "sets": [{"weight_kg": float | None, "reps": int}]}], weights in kg.
     exercises: Mapped[list] = mapped_column(JSON)
+
+
+class RecipePreference(Base):
+    """A thumbs up or down on one recipe of the built-in library. No row means no opinion."""
+
+    __tablename__ = "recipe_preferences"
+    __table_args__ = (UniqueConstraint("user_id", "recipe_id"),)
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id"), index=True)
+    recipe_id: Mapped[str] = mapped_column(String(64))
+    liked: Mapped[bool] = mapped_column(Boolean)
+
+
+class RecipeSettings(Base):
+    """What a person set once for every recipe suggestion: one row each, lists of ids."""
+
+    __tablename__ = "recipe_settings"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id"), unique=True)
+    diet: Mapped[list] = mapped_column(JSON, default=list)
+    exclude_ingredients: Mapped[list] = mapped_column(JSON, default=list)
+    styles: Mapped[list] = mapped_column(JSON, default=list)

@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest'
 import {
-  api, formatDay, inUserUnits, liftWeightLimits, setSignedOutHandler, shiftDate, toDisplayWeight, toStoredKg,
-  toStoredLiftKg, weightLimits,
+  api, formatDay, inUserUnits, labelOf, liftWeightLimits, setSignedOutHandler, shiftDate, toDisplayWeight,
+  toStoredKg, toStoredLiftKg, weightLimits,
 } from './api'
 
 describe('weight limits', () => {
@@ -119,6 +119,31 @@ describe('new calls', () => {
     await api.getWeights(7)
     await api.getWeights()
     expect(fetch.mock.calls.map(([url]) => url)).toEqual(['/api/weights?limit=7', '/api/weights'])
+  })
+
+  it('sends only the recipe filters that are set, and thumbs and servings in the body', async () => {
+    answer({})
+    await api.recipeSuggestions('2026-12-11', '')
+    await api.recipeSuggestions('2026-12-11', 'dinner')
+    await api.searchRecipes('black bean')
+    await api.searchRecipes('')
+    await api.rateRecipe('chicken-tacos', null)
+    await api.logRecipe('chicken-tacos', { date: '2026-12-11', servings: 1.5 })
+    expect(fetch.mock.calls.map(([url]) => url)).toEqual([
+      '/api/recipes/suggestions?date=2026-12-11',
+      '/api/recipes/suggestions?date=2026-12-11&meal_type=dinner',
+      '/api/recipes?limit=100&q=black+bean',
+      '/api/recipes?limit=100',
+      '/api/recipes/chicken-tacos/rating',
+      '/api/recipes/chicken-tacos/log',
+    ])
+    expect(fetch.mock.calls[4][1]).toMatchObject({ method: 'PUT', body: '{"rating":null}' })
+    expect(fetch.mock.calls[5][1]).toMatchObject({ method: 'POST', body: '{"date":"2026-12-11","servings":1.5}' })
+  })
+
+  it('writes recipe data ids as words', () => {
+    expect(labelOf('east_asian')).toBe('East Asian')
+    expect(labelOf('vegan')).toBe('Vegan')
   })
 
   it('asks for recent foods and for a barcode', async () => {
