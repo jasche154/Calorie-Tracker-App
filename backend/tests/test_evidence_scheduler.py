@@ -6,6 +6,7 @@ from pathlib import Path
 
 import pytest
 from fastapi.testclient import TestClient
+from sqlalchemy.exc import OperationalError
 
 import evidence
 import evidence_scheduler as scheduler
@@ -134,12 +135,12 @@ def test_a_due_refresh_runs_once_with_its_own_session(session_factory, switched_
         assert db.query(Paper).count() == 2 and db.query(RefreshRun).count() == 1
 
 
-def test_nothing_runs_while_a_refresh_is_live_anywhere(session_factory, switched_on):
-    with session_factory() as db:
-        add_run(db, started_ago=timedelta(minutes=5), status=evidence_store.RUN_RUNNING)
+def test_nothing_runs_while_a_refresh_holds_the_lock(session_factory, switched_on):
     pubmed = FakePubMed()
-    assert run_if_due(session_factory, pubmed) == scheduler.ALREADY_RUNNING
+    with evidence_store._in_this_process:
+        assert run_if_due(session_factory, pubmed) == scheduler.ALREADY_RUNNING
     assert pubmed.searches == []
+    assert run_if_due(session_factory, pubmed) == scheduler.REFRESHED
 
 
 def test_two_callers_at_the_same_moment_start_one_refresh(session_factory, switched_on):
@@ -186,12 +187,16 @@ def test_a_run_where_one_topic_failed_is_warned_about_and_retried_after_hours_no
     assert run_if_due(session_factory, pubmed) == scheduler.REFRESHED
 
 
-def test_a_search_cut_short_by_the_result_cap_is_warned_about(session_factory, switched_on, caplog):
+def test_a_search_cut_short_by_the_result_cap_is_warned_about_but_not_retried_early(session_factory, switched_on, caplog, clock):
     cut_short = evidence.SearchResults([record(1)])
     cut_short.truncated = True
+    pubmed = FakePubMed({SECOND: cut_short})
     with caplog.at_level("WARNING", logger="evidence_scheduler"):
-        assert run_if_due(session_factory, FakePubMed({SECOND: cut_short})) == scheduler.REFRESHED
+        assert run_if_due(session_factory, pubmed) == scheduler.REFRESHED
     assert "result cap" in caplog.text and SECOND in caplog.text
+    # Trying again after hours would read the same first results again: it waits the week.
+    clock.now = NOW + timedelta(hours=7)
+    assert run_if_due(session_factory, pubmed) == scheduler.NOT_DUE
 
 
 def test_a_crash_in_the_refresh_is_logged_and_never_raised(session_factory, switched_on, caplog):
@@ -304,10 +309,9 @@ def test_the_script_waits_until_a_refresh_is_due_unless_forced(script, capsys):
     assert script.pubmed.searches == list(evidence.TOPICS) * 2
 
 
-def test_forcing_the_script_still_does_not_overlap_a_live_refresh(script, session_factory, capsys):
-    with session_factory() as db:
-        add_run(db, started_ago=timedelta(minutes=5), status=evidence_store.RUN_RUNNING)
-    assert script.main(["--force"]) == 0
+def test_forcing_the_script_still_does_not_overlap_a_live_refresh(script, capsys):
+    with evidence_store._in_this_process:
+        assert script.main(["--force"]) == 0
     assert "A refresh is already running; nothing was started." in capsys.readouterr().out
     assert script.pubmed.searches == []
 
@@ -320,3 +324,27 @@ def test_the_script_fails_when_nothing_could_be_searched_and_names_capped_topics
     script.pubmed.by_topic = {FIRST: cut_short}
     assert script.main(["--force"]) == 0
     assert f"{FIRST}: 1 found, 1 accepted, 0 turned away (stopped at the result cap)" in capsys.readouterr().out
+
+
+def test_the_script_does_not_promise_a_retry_will_help_when_the_lock_file_cannot_be_opened(script, monkeypatch, capsys):
+    import sqlite3
+
+    def no_folder(db, *, is_due):
+        raise sqlite3.OperationalError("unable to open database file")
+
+    monkeypatch.setattr(script.evidence_store, "refresh_library", no_folder)
+    assert script.main(["--force"]) == 1
+    printed = capsys.readouterr()
+    assert "nothing was refreshed (unable to open database file)." in printed.out
+    assert "Try again" not in printed.out and "Traceback" not in printed.out + printed.err
+
+
+def test_the_script_says_so_plainly_when_the_database_is_busy(script, monkeypatch, capsys):
+    def busy(db, *, is_due):
+        raise OperationalError("UPDATE refresh_runs", {}, Exception("database is locked"))
+
+    monkeypatch.setattr(script.evidence_store, "refresh_library", busy)
+    assert script.main(["--force"]) == 1
+    printed = capsys.readouterr()
+    assert "nothing was refreshed (database is locked). Try again in a moment." in printed.out
+    assert "Traceback" not in printed.out + printed.err

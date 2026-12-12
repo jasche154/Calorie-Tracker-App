@@ -52,7 +52,10 @@ PUBMED_URL = "https://pubmed.ncbi.nlm.nih.gov/{pmid}/"
 TIMEOUT_SECONDS = 20  # per connect and per read
 # For the whole request, body included: a server that keeps sending a few bytes inside every read
 # timeout would otherwise hold the refresh for good.
+# It starts before the connection is made and is checked as each piece of the body arrives, so no
+# request lasts longer than this plus one read timeout.
 REQUEST_DEADLINE_SECONDS = 45
+MAX_RESPONSE_BYTES = 20 * 1024 * 1024  # a full summary batch is well under 1 MB
 MAX_PMID_DIGITS = 16  # real PMIDs have 8; the papers.pmid column holds 16
 DEFAULT_TOOL = "calorie-tracker-evidence"
 DEFAULT_EMAIL = "noreply@example.com"
@@ -65,6 +68,9 @@ MAX_RESULTS = 100  # ids per esearch page
 # is too broad to be useful, and paging without a limit would hammer NCBI.
 MAX_TOTAL_RESULTS = 1000
 UNKNOWN_ID_MESSAGE = "Invalid uid"
+# What esummary puts in a document's "error" when PubMed has no such record. Any other error
+# there is a failure to answer, not an answer.
+UNKNOWN_DOCUMENT_MESSAGE = "cannot get document summary"
 SUMMARY_BATCH_SIZE = 200  # ids per esummary GET, keeps the URL well under server limits
 
 # Topic key -> PubMed query. The main concept must be in the title (a word anywhere in the abstract
@@ -150,6 +156,9 @@ def _wait_for_rate_limit(has_key: bool) -> None:
         _last_request_at = time.monotonic()
 
 
+MAX_ERROR_TEXT = 200
+
+
 def _request(endpoint: str, params: dict) -> dict:
     api_key = os.environ.get("NCBI_API_KEY")
     query = {
@@ -170,6 +179,8 @@ def _request(endpoint: str, params: dict) -> dict:
                 if time.monotonic() > deadline:
                     raise httpx.ReadTimeout("the response took longer than the overall deadline")
                 body += chunk
+                if len(body) > MAX_RESPONSE_BYTES:
+                    raise EvidenceSourceError(f"NCBI {endpoint} sent more than {MAX_RESPONSE_BYTES} bytes")
         payload = json.loads(body)
     except (httpx.HTTPError, ValueError) as exc:
         status = getattr(getattr(exc, "response", None), "status_code", None)
@@ -182,8 +193,10 @@ def _request(endpoint: str, params: dict) -> dict:
         raise EvidenceSourceError(f"NCBI {endpoint} returned an unexpected response")
     if "error" in payload:
         # NCBI's own message (e.g. "API rate limit exceeded"); it never contains the key.
-        logger.warning("NCBI %s answered with an error: %s", endpoint, payload["error"])
-        raise EvidenceSourceError(f"NCBI {endpoint} answered with an error: {payload['error']}")
+        # %r and a length limit: it is text from outside, and it ends up in the log and the run row.
+        message = str(payload["error"])[:MAX_ERROR_TEXT]
+        logger.warning("NCBI %s answered with an error: %r", endpoint, message)
+        raise EvidenceSourceError(f"NCBI {endpoint} answered with an error: {message!r}")
     return payload
 
 
@@ -237,13 +250,17 @@ def _clean_pmids(pmids: Iterable[str | int]) -> list[str]:
 def fetch_papers(pmids: Iterable[str | int]) -> list[dict]:
     """Current metadata for known PMIDs, e.g. to spot a stored paper that was later retracted.
 
-    PMIDs NCBI no longer has a record for are left out, so compare the result with what you asked for.
+    A PMID NCBI returns no summary for is left out of the result. Usually that paper no longer
+    exists; now and then it is a passing fault for that one id. So "left out" means "not returned
+    this time": the library keeps re-checking such a paper and takes it back when it is returned.
+    An answer in which no id at all was found or reported unknown is an outage, and raises.
     Raises EvidenceSourceError on network or malformed-response failures, ValueError on a non-numeric id.
     """
     ids = _clean_pmids(pmids)
     papers = []
     for start in range(0, len(ids), SUMMARY_BATCH_SIZE):
-        payload = _request("esummary.fcgi", {"id": ",".join(ids[start : start + SUMMARY_BATCH_SIZE])})
+        batch = ids[start : start + SUMMARY_BATCH_SIZE]
+        payload = _request("esummary.fcgi", {"id": ",".join(batch)})
         if "result" not in payload and "esummaryresult" in payload:
             # NCBI's general error envelope. Only "Invalid uid ..." means the ids do not exist;
             # anything else is a real failure and must not pass for "no papers".
@@ -251,19 +268,25 @@ def fetch_papers(pmids: Iterable[str | int]) -> list[dict]:
             messages = [str(m) for m in (reply if isinstance(reply, list) else [reply] if reply else [])]
             if not messages or not all(m.startswith(UNKNOWN_ID_MESSAGE) for m in messages):
                 raise EvidenceSourceError(f"NCBI esummary answered with an error: {messages[:3]}")
-            logger.warning("NCBI has no summary for PMIDs %s", ids[start : start + SUMMARY_BATCH_SIZE])
+            logger.warning("NCBI has no summary for PMIDs %s", batch)
             continue
         try:
             result = payload["result"]
             docs = [result[uid] for uid in result["uids"]]
-            missing = [doc["uid"] for doc in docs if "error" in doc]
-            papers.extend(_parse_summary(doc) for doc in docs if "error" not in doc)
+            errors = {str(doc["uid"]): str(doc["error"]) for doc in docs if "error" in doc}
+            found = [_parse_summary(doc) for doc in docs if "error" not in doc]
         except (KeyError, TypeError, AttributeError) as exc:
             raise EvidenceSourceError(f"NCBI esummary response had an unexpected shape: {exc!r}") from exc
-        if missing:
-            logger.warning("NCBI has no summary for PMIDs %s", missing)
+        is_answer = found or any(error.startswith(UNKNOWN_DOCUMENT_MESSAGE) for error in errors.values())
+        if not is_answer:
+            # Nothing found and nothing reported unknown: that says nothing about any of these papers.
+            raise EvidenceSourceError(f"NCBI esummary answered for none of the {len(batch)} ids asked for")
+        not_returned = set(batch) - {paper["pmid"] for paper in found}
+        if not_returned:
+            # Only ids that were asked for are written to the log, never text from the answer.
+            logger.warning("NCBI returned no summary for PMIDs %s", sorted(not_returned))
+        papers.extend(found)
     return papers
-
 
 def build_search_term(topic: str) -> str:
     if topic not in TOPICS:

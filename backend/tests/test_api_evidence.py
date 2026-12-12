@@ -222,6 +222,7 @@ def test_status_of_a_library_that_has_never_been_refreshed(client):
     status = client.get("/api/evidence/status").json()
     assert status["last_refreshed_at"] is None
     assert (status["last_attempt_at"], status["last_attempt_status"], status["failing_topics"]) == (None, None, [])
+    assert status["capped_topics"] == []
     assert (status["papers"], status["turned_away"]) == (0, {"total": 0, "reasons": []})
     assert status["topics"] == [{"topic": topic, "papers": 0} for topic in evidence.TOPICS]
     assert (status["screening"], status["credit"]) == (SCREENING_NOTE, CREDIT)
@@ -248,8 +249,7 @@ def test_a_refresh_that_could_not_check_every_topic_does_not_count_as_the_last_u
     fill_library(session_factory, {FIRST: [record(1)], SECOND: evidence.EvidenceSourceError("timeout")})
     status = client.get("/api/evidence/status").json()
     assert status["last_refreshed_at"] == complete.isoformat() + "Z"
-    # ">=": on a coarse clock both runs can start in the same tick.
-    assert status["last_attempt_at"] >= status["last_refreshed_at"]
+    assert status["last_attempt_at"] >= status["last_refreshed_at"]  # equal when the clock is coarse
     assert (status["last_attempt_status"], status["failing_topics"]) == ("partial", [SECOND])
     assert "timeout" not in client.get("/api/evidence/status").text  # error text stays in the log and the run row
 
@@ -257,6 +257,27 @@ def test_a_refresh_that_could_not_check_every_topic_does_not_count_as_the_last_u
     status = client.get("/api/evidence/status").json()
     assert (status["last_attempt_status"], status["failing_topics"]) == ("failed", list(evidence.TOPICS))
     assert status["last_refreshed_at"] == complete.isoformat() + "Z"
+
+
+def test_status_names_topics_whose_search_was_cut_short(client, session_factory):
+    cut_short = evidence.SearchResults([record(1)])
+    cut_short.truncated = True
+    fill_library(session_factory, {SECOND: cut_short})
+    status = client.get("/api/evidence/status").json()
+    assert (status["capped_topics"], status["failing_topics"]) == ([SECOND], [])
+    assert (status["last_attempt_status"], status["papers"]) == ("ok", 1)
+    assert status["last_refreshed_at"] is not None  # a finished update: it is not tried again early
+
+
+def test_a_retry_that_is_still_running_does_not_hide_what_the_last_attempt_found(client, session_factory):
+    from models import RefreshRun, utcnow
+
+    fill_library(session_factory, {FIRST: [record(1)], SECOND: evidence.EvidenceSourceError("timeout")})
+    with session_factory() as db:
+        db.add(RefreshRun(started_at=utcnow(), status="running", topics={}, errors=[], capped=[]))
+        db.commit()
+    status = client.get("/api/evidence/status").json()
+    assert (status["last_attempt_status"], status["failing_topics"]) == ("partial", [SECOND])
 
 
 def test_only_the_five_commonest_reasons_are_listed(client, session_factory):

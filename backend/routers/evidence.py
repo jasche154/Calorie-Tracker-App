@@ -91,6 +91,7 @@ def read_status(user: User = Depends(auth.current_user), db: Session = Depends(g
         "last_attempt_at": _as_utc(status["last_attempt_at"]),
         "last_attempt_status": status["last_attempt_status"],
         "failing_topics": status["failing_topics"],
+        "capped_topics": status["capped_topics"],
         "papers": status["accepted"],
         "topics": [{"topic": topic, "papers": count} for topic, count in status["by_topic"].items()],
         "turned_away": {

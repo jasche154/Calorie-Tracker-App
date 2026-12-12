@@ -7,7 +7,8 @@ import Evidence from './Evidence'
 const SCREENING = 'Screened means each paper was checked by rule; it does not mean the app has read the paper.'
 const CREDIT = 'Citations from PubMed, U.S. National Library of Medicine'
 const EMPTY_STATUS = {
-  last_refreshed_at: null, last_attempt_at: null, last_attempt_status: null, failing_topics: [], papers: 0,
+  last_refreshed_at: null, last_attempt_at: null, last_attempt_status: null, failing_topics: [], capped_topics: [],
+  papers: 0,
   topics: [{ topic: 'protein_intake', papers: 0 }, { topic: 'fibre', papers: 0 }],
   turned_away: { total: 0, reasons: [] }, screening: SCREENING, credit: CREDIT,
 }
@@ -72,14 +73,15 @@ it('lists papers with links, when it was last updated, and why others were turne
 it('says calmly when the last update could not check every topic', async () => {
   vi.spyOn(api, 'getEvidenceStatus').mockResolvedValue({
     ...FULL_STATUS, last_refreshed_at: '2026-12-05T12:00:00Z', last_attempt_at: '2026-12-11T12:00:00Z', last_attempt_status: 'partial',
-    failing_topics: ['fibre', 'brand_new_topic'],
+    failing_topics: ['fibre'], capped_topics: ['brand_new_topic'], // one not searched, one cut short at the result cap
   })
   servePapers([])
   const { unmount } = render(<Evidence />)
   // "Last updated" is still the last complete update, not the attempt that fell short.
   expect(await screen.findByText(/Last updated (5 Dec|Dec 5,) 2026/)).toBeInTheDocument()
   const note = screen.getByText(/Some topics could not be checked on the last update/)
-  expect(note).toHaveTextContent('Some topics could not be checked on the last update (Fiber, brand new topic). The app will try again by itself.')
+  expect(note).toHaveTextContent('Some topics could not be checked on the last update (Fiber). The app will try again by itself.')
+  expect(screen.getByText('More papers matched than one update reads for: brand new topic. The rest were left out.')).toBeInTheDocument()
   expect(screen.queryByRole('alert')).not.toBeInTheDocument()
   unmount()
 
@@ -185,4 +187,39 @@ it('says so when the library or its papers cannot be loaded', async () => {
   vi.spyOn(api, 'getPapers').mockRejectedValue(new Error('Failed to fetch'))
   render(<Evidence />)
   expect(await screen.findByRole('alert')).toHaveTextContent('The papers could not be loaded: Failed to fetch')
+})
+
+it('does not skip papers when a slow page answers after the list was left, reloaded and paged again', async () => {
+  const user = userEvent.setup()
+  vi.spyOn(api, 'getEvidenceStatus').mockResolvedValue(FULL_STATUS)
+  const everything = Array.from({ length: 60 }, (_, i) => paper(i + 1))
+  const fibre = Array.from({ length: 21 }, (_, i) => paper(100 + i, { title: `Fibre paper ${i + 1}.`, topics: ['fibre'] }))
+  let answerSlowPage
+  vi.spyOn(api, 'getPapers').mockImplementation(({ topic, offset }) => {
+    const all = topic === 'fibre' ? fibre : everything
+    const page = { total: all.length, limit: 20, offset, papers: all.slice(offset, offset + 20) }
+    // Only the very first "Show more" is slow.
+    if (topic === '' && offset === 20 && !answerSlowPage) return new Promise((resolve) => { answerSlowPage = () => resolve(page) })
+    return Promise.resolve(page)
+  })
+  render(<Evidence />)
+  const topic = await screen.findByLabelText('Topic')
+
+  await user.click(await screen.findByRole('button', { name: 'Show more' })) // still out when we leave
+  await user.selectOptions(topic, 'Fiber (1)')
+  await screen.findByText('Showing 20 of 21, newest first.')
+  await user.click(screen.getByRole('button', { name: 'Show more' }))
+  await screen.findByText('Showing 21 of 21, newest first.')
+  await user.selectOptions(topic, 'All topics')
+  await screen.findByText('Showing 20 of 60, newest first.')
+  await user.click(screen.getByRole('button', { name: 'Show more' }))
+  await screen.findByText('Showing 40 of 60, newest first.')
+
+  await act(async () => answerSlowPage()) // rows 21-40 again, for a list that already has them
+
+  expect(screen.getByText('Showing 40 of 60, newest first.')).toBeInTheDocument()
+  await user.click(screen.getByRole('button', { name: 'Show more' }))
+  expect(api.getPapers).toHaveBeenLastCalledWith({ topic: '', limit: 20, offset: 40 })
+  expect(await screen.findByText('Showing 60 of 60, newest first.')).toBeInTheDocument()
+  expect(screen.getAllByRole('link')).toHaveLength(60)
 })

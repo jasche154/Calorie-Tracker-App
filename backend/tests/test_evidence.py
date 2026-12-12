@@ -294,9 +294,30 @@ def test_ids_ncbi_does_not_know_are_left_out_with_a_warning(monkeypatch, caplog)
     assert "99999999999" in caplog.text
 
 
+@pytest.mark.parametrize("summary", [
+    {"result": {"uids": []}},  # an empty answer
+    # An outage that answers every id with an error:
+    esummary({"uid": "28698222", "error": "Backend failed to respond"}, {"uid": "2", "error": "Backend failed to respond"}),
+], ids=["empty", "every-id-an-error"])
+def test_a_lookup_that_answers_for_nothing_is_a_failure_not_missing_papers(monkeypatch, summary):
+    use(monkeypatch, summary=summary)
+    with pytest.raises(EvidenceSourceError, match="answered for none of the 2 ids"):
+        fetch_papers(["28698222", "2"])
+
+
+@pytest.mark.parametrize("second", [[{"uid": "2", "error": "Backend failed\nFORGED log line"}], []], ids=["an-error", "left-out"])
+def test_an_id_ncbi_returns_nothing_for_is_left_out_and_does_not_sink_the_rest(monkeypatch, caplog, second):
+    use(monkeypatch, summary=esummary(MORTON, *second))
+    with caplog.at_level("WARNING", logger="evidence"):
+        papers = fetch_papers(["28698222", "2"])
+    assert [p["pmid"] for p in papers] == ["28698222"]
+    assert "['2']" in caplog.text
+    assert "FORGED" not in caplog.text  # only the ids asked for are logged, not text from the answer
+
+
 def test_fetch_dedupes_ids_and_splits_large_requests(monkeypatch):
     monkeypatch.setattr(evidence, "SUMMARY_BATCH_SIZE", 2)
-    fake = use(monkeypatch, summary=esummary(MORTON))
+    fake = use(monkeypatch, summary=summaries_for_any_id)
     fetch_papers(["1", 2, "1", " 3 "])
     assert [p["id"] for p in fake.params("esummary.fcgi")] == ["1,2", "3"]
 
@@ -371,6 +392,25 @@ def test_a_response_that_trickles_in_is_given_up_on_at_the_overall_deadline(monk
             search_new_papers("fibre")
     else:
         assert search_new_papers("fibre") == []
+
+
+def test_a_response_that_was_slow_to_start_counts_against_the_same_deadline(monkeypatch, clock):
+    def stream(method, url, **kwargs):
+        clock.now += evidence.REQUEST_DEADLINE_SECONDS + 1  # connecting and the headers took this long
+        request = httpx.Request("GET", url, params=kwargs["params"])
+        return contextlib.nullcontext(httpx.Response(200, json=ESEARCH_EMPTY, request=request))
+
+    monkeypatch.setattr(evidence.httpx, "stream", stream)
+    with pytest.raises(EvidenceSourceError, match="ReadTimeout"):
+        search_new_papers("fibre")
+
+
+def test_a_response_larger_than_any_real_one_is_refused(monkeypatch):
+    use(monkeypatch, search=ESEARCH_EMPTY)
+    assert search_new_papers("fibre") == []
+    monkeypatch.setattr(evidence, "MAX_RESPONSE_BYTES", 20)
+    with pytest.raises(EvidenceSourceError, match="sent more than 20 bytes"):
+        search_new_papers("fibre")
 
 
 def test_an_empty_errorlist_is_not_an_error(monkeypatch):
@@ -477,7 +517,7 @@ def test_tool_email_and_api_key_come_from_the_environment(monkeypatch):
     monkeypatch.setenv("NCBI_TOOL", "my-tool")
     monkeypatch.setenv("NCBI_EMAIL", "dev@example.org")
     monkeypatch.setenv("NCBI_API_KEY", "abc123")
-    fake = use(monkeypatch, search=ESEARCH, summary=esummary(MORTON))
+    fake = use(monkeypatch, search=ESEARCH, summary=summaries_for_any_id)
     search_new_papers("protein_intake")
     assert all((p["tool"], p["email"], p["api_key"]) == ("my-tool", "dev@example.org", "abc123") for _, p in fake.calls)
 
@@ -487,7 +527,7 @@ def test_requests_are_spaced_to_stay_under_the_ncbi_limit(monkeypatch, clock, ap
     if api_key:
         monkeypatch.setenv("NCBI_API_KEY", api_key)
     monkeypatch.setattr(evidence, "SUMMARY_BATCH_SIZE", 1)
-    use(monkeypatch, search=ESEARCH, summary=esummary(MORTON))
+    use(monkeypatch, search=ESEARCH, summary=summaries_for_any_id)
     search_new_papers("protein_intake")  # three requests back to back: esearch, then one esummary per id
     assert clock.slept == [pytest.approx(1 / max_per_second)] * 2
 
