@@ -129,6 +129,9 @@ label input, label select { text-transform: none; letter-spacing: normal; font-w
 .food-row { display: flex; justify-content: space-between; gap: 12px; align-items: center; padding: 10px 0; border-bottom: 1px solid var(--line); }
 .food-row__info { min-width: 0; }
 .macros { font-size: 0.85rem; }
+.food-row__status { font-size: 0.85rem; font-weight: 600; color: var(--protein); }
+.food-row__status.error { color: var(--danger); }
+.food-row__add button[aria-disabled='true'] { opacity: 0.5; cursor: progress; }
 .food-row__add { display: flex; align-items: center; gap: 6px; flex-shrink: 0; }
 .food-row__add input { width: 72px; }
 .custom-food { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
