@@ -16,7 +16,8 @@ def whole_number(name: str, default: int) -> int:
     if raw.isdecimal() and len(raw) <= MAX_SETTING_DIGITS:
         return int(raw)
     if raw:
-        logger.warning("%s is not a whole number, so the default of %s is used.", name, default)
+        # An error, not a warning: for a spending cap, the default may be far from what was meant.
+        logger.error("%s is not a whole number, so the default of %s is used.", name, default)
     return default
 
 

@@ -115,7 +115,7 @@ def test_the_operator_is_told_when_the_switch_has_a_value_that_does_not_count(mo
 @pytest.mark.parametrize("value, expected, warned", [("", 500, False), ("40", 40, False), ("abc", 500, True), ("5.0", 500, True), ("-3", 500, True), ("9" * 5000, 500, True)])
 def test_a_mistyped_number_setting_falls_back_and_says_so(monkeypatch, caplog, value, expected, warned):
     monkeypatch.setenv("AI_MAX_QUESTIONS_PER_DAY", value)
-    with caplog.at_level("WARNING", logger="settings"):
+    with caplog.at_level("ERROR", logger="settings"):
         assert settings.whole_number("AI_MAX_QUESTIONS_PER_DAY", 500) == expected
     assert ("not a whole number" in caplog.text) == warned
 

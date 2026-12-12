@@ -21,9 +21,8 @@ export default function AiConsent({ status, onChanged }) {
       if (err.status !== 401) setError(err.message)
       if (err.status === 409) {
         // The wording changed since this page loaded: show the new one, to be read and ticked again.
-        // If this reload fails too, the next try gets the same 409 and message.
         setHasAgreed(false)
-        api.getAiStatus().then(onChanged, () => {})
+        api.getAiStatus().then(onChanged, () => setError('The new text could not be loaded. Reload the page, then try again.'))
       }
     } finally {
       setBusy(false)

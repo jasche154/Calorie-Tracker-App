@@ -64,6 +64,20 @@ it('can be turned off again at any time, and still shows what is sent', async ()
   expect(onChanged).toHaveBeenCalledExactlyOnceWith(OFFERED)
 })
 
+it('says to reload when the text changed and the new one cannot be loaded', async () => {
+  const user = userEvent.setup()
+  vi.spyOn(api, 'aiOptIn').mockRejectedValue(Object.assign(new Error('This text has changed.'), { status: 409 }))
+  vi.spyOn(api, 'getAiStatus').mockRejectedValue(new Error('Failed to fetch'))
+  const onChanged = vi.fn()
+  render(<AiConsent status={OFFERED} onChanged={onChanged} />)
+  await user.click(screen.getByRole('checkbox'))
+  await user.click(screen.getByRole('button', { name: 'Turn the AI coach on' }))
+
+  expect(await screen.findByText('The new text could not be loaded. Reload the page, then try again.')).toBeInTheDocument()
+  expect(onChanged).not.toHaveBeenCalled()
+  expect(screen.getByRole('checkbox')).not.toBeChecked()
+})
+
 it('says so when the choice could not be saved and changes nothing', async () => {
   const user = userEvent.setup()
   vi.spyOn(api, 'aiOptIn').mockRejectedValue(new Error('Failed to fetch'))
