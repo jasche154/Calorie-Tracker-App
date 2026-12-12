@@ -40,6 +40,20 @@ def test_weight_upserts_per_day_and_updates_profile(client):
     assert client.get("/api/profile").json()["profile"]["weight_kg"] == 79.0
 
 
+def test_deleting_newest_weigh_in_restores_previous_profile_weight(client):
+    client.put("/api/profile", json=PROFILE)
+    client.post("/api/weights", json={"date": "2026-10-01", "weight_kg": 80})
+    old = client.post("/api/weights", json={"date": "2026-09-01", "weight_kg": 85}).json()
+    typo = client.post("/api/weights", json={"date": "2026-10-02", "weight_kg": 180}).json()
+
+    assert client.delete(f"/api/weights/{typo['id']}").status_code == 204
+    assert client.get("/api/profile").json()["profile"]["weight_kg"] == 80
+
+    # Deleting an older weigh-in leaves the current weight alone.
+    client.delete(f"/api/weights/{old['id']}")
+    assert client.get("/api/profile").json()["profile"]["weight_kg"] == 80
+
+
 def test_progress_series_has_every_day_and_trend(client):
     client.put("/api/profile", json=PROFILE)
     end = date(2026, 10, 20)
