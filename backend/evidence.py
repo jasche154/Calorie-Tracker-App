@@ -15,6 +15,7 @@ Paper record (the contract for the code that stores these):
 """
 
 import html
+import json
 import logging
 import os
 import re
@@ -48,7 +49,11 @@ logging.getLogger("httpx").addFilter(_RedactApiKey())
 
 EUTILS_URL = "https://eutils.ncbi.nlm.nih.gov/entrez/eutils"
 PUBMED_URL = "https://pubmed.ncbi.nlm.nih.gov/{pmid}/"
-TIMEOUT_SECONDS = 20
+TIMEOUT_SECONDS = 20  # per connect and per read
+# For the whole request, body included: a server that keeps sending a few bytes inside every read
+# timeout would otherwise hold the refresh for good.
+REQUEST_DEADLINE_SECONDS = 45
+MAX_PMID_DIGITS = 16  # real PMIDs have 8; the papers.pmid column holds 16
 DEFAULT_TOOL = "calorie-tracker-evidence"
 DEFAULT_EMAIL = "noreply@example.com"
 # NCBI allows 3 requests/second without an API key and 10 with one.
@@ -156,10 +161,16 @@ def _request(endpoint: str, params: dict) -> dict:
         **({"api_key": api_key} if api_key else {}),
     }
     _wait_for_rate_limit(bool(api_key))
+    deadline = time.monotonic() + REQUEST_DEADLINE_SECONDS
     try:
-        resp = httpx.get(f"{EUTILS_URL}/{endpoint}", params=query, timeout=TIMEOUT_SECONDS)
-        resp.raise_for_status()
-        payload = resp.json()
+        with httpx.stream("GET", f"{EUTILS_URL}/{endpoint}", params=query, timeout=TIMEOUT_SECONDS) as resp:
+            resp.raise_for_status()
+            body = bytearray()
+            for chunk in resp.iter_bytes():
+                if time.monotonic() > deadline:
+                    raise httpx.ReadTimeout("the response took longer than the overall deadline")
+                body += chunk
+        payload = json.loads(body)
     except (httpx.HTTPError, ValueError) as exc:
         status = getattr(getattr(exc, "response", None), "status_code", None)
         detail = f"{type(exc).__name__}" + (f" (HTTP {status})" if status else "")
@@ -187,9 +198,14 @@ def _is_ascii_digits(value: str) -> bool:
     return value.isascii() and value.isdigit()
 
 
+def is_pmid(value: str) -> bool:
+    """True for something safe to store and to build a PubMed link from."""
+    return _is_ascii_digits(value) and len(value) <= MAX_PMID_DIGITS
+
+
 def _parse_summary(doc: dict) -> dict:
     pmid = str(doc["uid"])
-    if not _is_ascii_digits(pmid):
+    if not is_pmid(pmid):
         raise EvidenceSourceError(f"NCBI esummary returned a record with a malformed id: {pmid!r}")
     published = _iso_date(doc.get("sortpubdate"))
     year_text = (doc.get("pubdate") or published or "")[:4]
@@ -275,22 +291,34 @@ def _search_page(topic: str, term: str, days: int, retstart: int) -> tuple[list[
         raise EvidenceSourceError(f"NCBI did not understand part of the {topic!r} query: {problems}")
     if not _is_ascii_digits(count):
         raise EvidenceSourceError(f"NCBI esearch reported a malformed result count: {count!r}")
+    malformed = [pmid for pmid in ids if not is_pmid(pmid)]
+    if malformed:
+        # Caught here so it is a failure of the source, not a ValueError out of fetch_papers.
+        raise EvidenceSourceError(f"NCBI esearch returned malformed ids: {malformed[:3]}")
     return ids, int(count)
 
 
-def search_new_papers(topic: str, *, days: int = DEFAULT_DAYS) -> list[dict]:
+class SearchResults(list):
+    """Paper records from one search. `truncated` is True when MAX_TOTAL_RESULTS cut the search short."""
+
+    truncated = False
+
+
+def search_new_papers(topic: str, *, days: int = DEFAULT_DAYS) -> SearchResults:
     """Guidelines, meta-analyses and systematic reviews on a topic that entered PubMed in the last `days` days.
 
     Returns unscreened paper records; pass them through screen() or rank(). NLM can add the publication
     type some days after a record appears, so a weekly job should search a wider window than its
     interval (e.g. days=30) and de-duplicate by pmid. Pages through the results until every match
-    NCBI reports is read, up to MAX_TOTAL_RESULTS. Raises EvidenceSourceError when NCBI cannot be
-    reached or answers with something unexpected, ValueError on an unknown topic or days < 1.
+    NCBI reports is read, up to MAX_TOTAL_RESULTS; past that the result says `truncated`.
+    Raises EvidenceSourceError when NCBI cannot be reached or answers with something unexpected,
+    ValueError on an unknown topic or days < 1.
     """
     term = build_search_term(topic)
     if days < 1:
         raise ValueError("days must be at least 1")
     ids: list[str] = []
+    truncated = False
     for retstart in range(0, MAX_TOTAL_RESULTS, MAX_RESULTS):
         page, count = _search_page(topic, term, days, retstart)
         ids.extend(page)
@@ -298,13 +326,16 @@ def search_new_papers(topic: str, *, days: int = DEFAULT_DAYS) -> list[dict]:
         if not page or retstart + MAX_RESULTS >= count:
             break
     else:
+        truncated = True
         logger.warning(
             "Search for %r matched %d papers, over the %d result cap; the rest were left out",
             topic, count, MAX_TOTAL_RESULTS,
         )
     # The same id can show up on two pages when the result set shifts between requests.
     ids = list(dict.fromkeys(ids))
-    return fetch_papers(ids) if ids else []
+    papers = SearchResults(fetch_papers(ids) if ids else [])
+    papers.truncated = truncated
+    return papers
 
 
 def _looks_like_animal_study(title: str, publication_types: list[str]) -> bool:
