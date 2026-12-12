@@ -73,6 +73,8 @@ export default function Recipes({ today, onLogged }) {
   const [notice, setNotice] = useState('')
   const [search, setSearch] = useState({}) // { query, results } once searched; isLoading; error
   const ideasHeading = useRef(null)
+  const latestSearch = useRef(0)
+  const latestSave = useRef(0)
 
   useEffect(() => {
     let isCurrent = true
@@ -95,24 +97,32 @@ export default function Recipes({ today, onLogged }) {
   const reloadIdeas = () => { setNotice(''); setReloadKey((key) => key + 1) }
 
   async function runSearch(query) {
+    const request = ++latestSearch.current
     setSearch((current) => ({ ...current, isLoading: true, error: '' }))
     try {
-      setSearch({ query, results: (await api.searchRecipes(query)).results })
+      const { results } = await api.searchRecipes(query)
+      // Only the newest search may answer: an older one arriving late must not replace it.
+      if (request === latestSearch.current) setSearch({ query, results })
     } catch (err) {
-      setSearch({ error: err.message })
+      if (request === latestSearch.current) setSearch({ error: err.message })
     }
   }
 
   async function saveSettings(next) {
-    const previous = settings
-    setSettings(next) // shown at once; put back if the save fails
+    const request = ++latestSave.current
+    setSettings(next) // shown at once
     setSetupError('')
     try {
-      setSettings((await api.saveRecipeSettings(next)).settings)
+      const saved = (await api.saveRecipeSettings(next)).settings
+      // Two quick changes: the answer to the first must not undo the second on screen.
+      if (request !== latestSave.current) return
+      setSettings(saved)
       reloadIdeas()
       if (search.results) runSearch(search.query)
     } catch (err) {
-      setSettings(previous)
+      if (request !== latestSave.current) return
+      // Show what the server actually holds, rather than guess from an older copy.
+      api.recipePreferences().then((current) => setSettings(current.settings)).catch(() => {})
       setSetupError(`Your choice could not be saved: ${err.message}`)
     }
   }

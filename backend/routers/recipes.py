@@ -3,6 +3,7 @@
 The recipes come from the read-only library in recipes.py; only a person's opinions and settings
 are stored. General guidance, not medical advice: diet flags are a filter, not an allergen guarantee.
 """
+import math
 from datetime import date as Date
 from typing import Annotated, Literal
 
@@ -74,7 +75,11 @@ def known_recipe(recipe_id: str) -> dict:
 
 def settings_of(db: Session, user: User) -> dict:
     row = db.query(RecipeSettings).filter_by(user_id=user.id).first()
-    return {field: list(getattr(row, field)) if row else [] for field in SettingsIn.model_fields}
+    saved = {field: list(getattr(row, field)) if row else [] for field in SettingsIn.model_fields}
+    # The library can change between versions. A saved choice that no longer exists is dropped
+    # here, or it would block every later save and could reach the recipe core as a bad filter.
+    still_valid = {"diet": recipes.DIET_FLAGS, "exclude_ingredients": INGREDIENT_NAMES, "styles": STYLES}
+    return {field: [value for value in values if value in still_valid[field]] for field, values in saved.items()}
 
 
 def ratings_of(db: Session, user: User) -> dict[str, str]:
@@ -92,13 +97,24 @@ def preferences_of(db: Session, user: User) -> dict:
     return {"settings": settings_of(db, user), "liked": rated(ratings, "up"), "disliked": rated(ratings, "down")}
 
 
-def summary(recipe: dict, ratings: dict[str, str]) -> dict:
-    return {**{field: recipe[field] for field in SUMMARY_FIELDS}, "rating": ratings.get(recipe["id"])}
-
-
 def serving_grams(recipe: dict) -> int:
     """Weight of one serving as its ingredients are weighed, to the gram."""
     return round(sum(line["grams"] for line in recipe["ingredients"]) / recipe["servings"])
+
+
+def max_servings(recipe: dict) -> float:
+    """The most servings one log entry can hold: a soup at 700 g a serving passes the log's
+    gram limit long before the general limit of servings."""
+    fits = math.floor(MAX_LOG_GRAMS / serving_grams(recipe) / MIN_SERVINGS) * MIN_SERVINGS
+    return min(MAX_SERVINGS, fits)
+
+
+def summary(recipe: dict, ratings: dict[str, str]) -> dict:
+    return {
+        **{field: recipe[field] for field in SUMMARY_FIELDS},
+        "rating": ratings.get(recipe["id"]),
+        "max_servings": max_servings(recipe),
+    }
 
 
 def remaining_on(db: Session, user: User, day: Date) -> dict:
@@ -253,10 +269,11 @@ def log_recipe(
     """"I ate this": adds the servings eaten to that day's food log."""
     recipe = known_recipe(recipe_id)
     grams = body.servings * serving_grams(recipe)
-    if grams > MAX_LOG_GRAMS:
+    if body.servings > max_servings(recipe):
         raise HTTPException(
             status_code=422,
-            detail=f"That is more than one log entry can hold ({MAX_LOG_GRAMS} g). Add it in two smaller parts.",
+            detail=f"One entry holds up to {max_servings(recipe):g} servings of this ({MAX_LOG_GRAMS} g). "
+            "Add it in two smaller parts.",
         )
     entry = FoodLog(user_id=user.id, date=body.date, food=food_for(db, user, recipe), grams=grams)
     db.add(entry)

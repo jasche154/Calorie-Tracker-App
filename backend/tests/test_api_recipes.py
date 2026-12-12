@@ -300,6 +300,36 @@ def test_more_than_one_entry_can_hold_is_refused_plainly(ready, session_factory)
         assert db.query(Food).count() == 0
 
 
+def test_each_recipe_says_how_many_servings_one_entry_can_hold(ready):
+    listed = {r["id"]: r["max_servings"] for r in ready.get("/api/recipes", params={"limit": 100}).json()["results"]}
+    most = listed[HEAVIEST]
+    # A heavy recipe passes the log's gram limit before the general limit of 10 servings.
+    assert most < 10 and most * serving_grams(LIBRARY[HEAVIEST]) <= 5000 < (most + 0.25) * serving_grams(LIBRARY[HEAVIEST])
+    assert listed["greek-yogurt-berry-parfait"] == 10
+
+    assert ready.post(f"/api/recipes/{HEAVIEST}/log", json={"date": TODAY, "servings": most}).status_code == 201
+    over = ready.post(f"/api/recipes/{HEAVIEST}/log", json={"date": TODAY, "servings": most + 0.25})
+    assert over.status_code == 422 and f"up to {most:g} servings" in over.json()["detail"]
+
+
+def test_saved_choices_the_library_no_longer_has_are_dropped_not_fatal(ready, session_factory):
+    with session_factory() as db:
+        user_id = db.query(RecipeSettings.user_id).scalar() or 1
+        db.query(RecipeSettings).delete()
+        db.add(RecipeSettings(
+            user_id=user_id, diet=["vegan", "paleo"], exclude_ingredients=["unicorn_meat", "tofu_firm"],
+            styles=["mexican", "martian"],
+        ))
+        db.commit()
+
+    saved = ready.get("/api/recipes/preferences").json()["settings"]
+    assert saved == {"diet": ["vegan"], "exclude_ingredients": ["tofu_firm"], "styles": ["mexican"]}
+    assert suggest(ready)["remaining"]["calories"] > 0  # the stale flag did not reach the recipe core
+    assert ready.get("/api/recipes", params={"q": ""}).status_code == 200
+    # And saving what the screen shows works, instead of being refused over a choice it never showed.
+    assert ready.put("/api/recipes/preferences", json=saved).status_code == 200
+
+
 # --- one person never sees another's ---
 
 def test_recipe_data_is_private_to_its_owner(ready, other_client, session_factory):

@@ -1,7 +1,7 @@
 import { useId, useState } from 'react'
 import { api } from '../api'
 
-// Same limits as backend/routers/recipes.py.
+// Same limits as backend/routers/recipes.py; a heavy recipe carries its own lower max_servings.
 const SERVING_LIMITS = { min: 0.25, max: 10, step: 0.25 }
 const THUMBS = [['up', '👍', 'Thumbs up'], ['down', '👎', 'Thumbs down']]
 const servingsText = (count) => `${count} ${count === 1 ? 'serving' : 'servings'}`
@@ -95,7 +95,7 @@ export default function RecipeCard({ recipe, date, onRated, onAte }) {
       <div className="recipe__actions">
         <form className="food-row__add" onSubmit={handleAte}>
           <input
-            type="number" {...SERVING_LIMITS} required value={servings} aria-label={`Servings of ${name}`}
+            type="number" {...SERVING_LIMITS} max={recipe.max_servings ?? SERVING_LIMITS.max} required value={servings} aria-label={`Servings of ${name}`}
             onChange={(e) => { setServings(e.target.value); if (!isAdding) setStatus({ state: 'idle' }) }}
           />
           <span>servings</span>

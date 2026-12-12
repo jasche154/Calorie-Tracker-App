@@ -1,4 +1,4 @@
-import { render, screen, waitFor, within } from '@testing-library/react'
+import { act, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { beforeEach, expect, it, vi } from 'vitest'
 import { api } from '../api'
@@ -251,4 +251,43 @@ it('offers to try again when ideas cannot be loaded, and still works without the
 
   expect(await screen.findByRole('heading', { name: 'Chicken Tacos' })).toBeInTheDocument()
   expect(screen.getByRole('button', { name: 'Refresh ideas' })).toBeInTheDocument()
+})
+
+it('offers no more servings than one log entry can hold', async () => {
+  api.recipeSuggestions.mockResolvedValue({ ...IDEAS, suggestions: [{ ...TACOS, max_servings: 6.75 }, PASTA] })
+  await renderRecipes()
+  expect(screen.getByLabelText('Servings of Chicken Tacos')).toHaveAttribute('max', '6.75')
+  expect(screen.getByLabelText('Servings of Tomato Pasta')).toHaveAttribute('max', '10')
+})
+
+it('shows the newest search, even when an older one answers last', async () => {
+  let answerFirst
+  vi.spyOn(api, 'searchRecipes')
+    .mockReturnValueOnce(new Promise((resolve) => { answerFirst = resolve }))
+    .mockResolvedValueOnce({ query: 'pasta', results: [{ ...PASTA, reason: undefined }] })
+  await renderRecipes()
+  const box = screen.getByLabelText('Search recipes')
+  await user.type(box, 'taco{Enter}')
+  await user.clear(box)
+  await user.type(box, 'pasta{Enter}')
+  const results = within(await screen.findByRole('list', { name: 'Browse all recipes' }))
+  expect(results.getByRole('heading', { name: 'Tomato Pasta' })).toBeInTheDocument()
+
+  await act(async () => answerFirst({ query: 'taco', results: [{ ...TACOS, reason: undefined }] }))
+  expect(results.queryByRole('heading', { name: 'Chicken Tacos' })).not.toBeInTheDocument()
+  expect(results.getByRole('heading', { name: 'Tomato Pasta' })).toBeInTheDocument()
+})
+
+it('keeps the second of two quick setting changes when the first answer comes back', async () => {
+  let answerFirst
+  api.saveRecipeSettings
+    .mockReturnValueOnce(new Promise((resolve) => { answerFirst = resolve }))
+    .mockImplementation(async (next) => ({ settings: next }))
+  await renderRecipes()
+  await user.click(screen.getByLabelText('Gluten Free'))
+  await user.click(screen.getByLabelText('Vegetarian'))
+  await act(async () => answerFirst({ settings: { ...SETTINGS, diet: ['vegan', 'gluten_free'] } }))
+
+  expect(screen.getByLabelText('Vegetarian')).toBeChecked()
+  expect(screen.getByLabelText('Gluten Free')).toBeChecked()
 })
