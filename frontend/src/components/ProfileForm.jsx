@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { api, CM_PER_IN, LB_PER_KG } from '../api'
+import { api, CM_PER_IN, toDisplayWeight, toKg } from '../api'
 import Targets from './Targets'
 
 const ACTIVITY = [
@@ -10,32 +10,50 @@ const ACTIVITY = [
   ['very_active', 'Very active (physical job + training)'],
 ]
 
-function toForm(profile, units) {
-  if (!profile) {
-    return { sex: 'male', age: '', feet: '', inches: '', height: '', weight: '', activity: 'moderate', goal: 'cut', pace: 'moderate' }
-  }
+const EMPTY_PROFILE = { sex: 'male', age: '', height_cm: '', weight_kg: '', activity: 'moderate', goal: 'cut', pace: 'moderate' }
+const round = (n, digits) => Math.round(n * 10 ** digits) / 10 ** digits
+
+/** Form fields shown for a metric height/weight. An empty value stays empty. */
+function displayFields(height_cm, weight_kg, units) {
   // Round to whole inches first: rounding the remainder alone turned 182 cm into "5 ft 12 in".
-  const totalIn = Math.round(profile.height_cm / CM_PER_IN)
+  const totalIn = height_cm === '' ? '' : Math.round(height_cm / CM_PER_IN)
   return {
-    ...profile,
-    feet: Math.floor(totalIn / 12),
-    inches: totalIn % 12,
-    height: Math.round(profile.height_cm * 10) / 10,
-    weight: Math.round((units === 'imperial' ? profile.weight_kg * LB_PER_KG : profile.weight_kg) * 10) / 10,
+    feet: totalIn === '' ? '' : Math.floor(totalIn / 12),
+    inches: totalIn === '' ? '' : totalIn % 12,
+    height: height_cm === '' ? '' : round(height_cm, 1),
+    weight: weight_kg === '' ? '' : toDisplayWeight(weight_kg, units),
   }
 }
 
-function toProfile(form, units) {
-  const height_cm = units === 'imperial'
-    ? (Number(form.feet) * 12 + Number(form.inches || 0)) * CM_PER_IN
-    : Number(form.height)
-  const weight_kg = units === 'imperial' ? Number(form.weight) / LB_PER_KG : Number(form.weight)
+// The form keeps the exact metric height_cm / weight_kg next to the displayed fields.
+// Only a field the user edits is converted back, so switching units or saving an
+// untouched profile can never drift (180 cm -> 5 ft 11 in -> 180.3 cm).
+function toForm(profile, units) {
+  const base = profile ?? EMPTY_PROFILE
+  return { ...base, ...displayFields(base.height_cm, base.weight_kg, units) }
+}
+
+function withMetric(form, editedKey, units) {
+  if (editedKey === 'weight') {
+    return { ...form, weight_kg: form.weight === '' ? '' : round(toKg(Number(form.weight), units), 2) }
+  }
+  if (editedKey === 'height') {
+    return { ...form, height_cm: form.height === '' ? '' : round(Number(form.height), 1) }
+  }
+  if (editedKey === 'feet' || editedKey === 'inches') {
+    const isEmpty = form.feet === '' && form.inches === ''
+    const totalIn = Number(form.feet) * 12 + Number(form.inches || 0)
+    return { ...form, height_cm: isEmpty ? '' : round(totalIn * CM_PER_IN, 1) }
+  }
+  return form
+}
+
+function toProfile(form) {
   return {
     sex: form.sex,
     age: Number(form.age),
-    height_cm: Math.round(height_cm * 10) / 10,
-    // 0.01 kg, like weigh-ins: at 0.1 kg a weight shown in lb changed when saved untouched (180 -> 179.9).
-    weight_kg: Math.round(weight_kg * 100) / 100,
+    height_cm: Number(form.height_cm),
+    weight_kg: Number(form.weight_kg),
     activity: form.activity,
     goal: form.goal,
     pace: form.pace,
@@ -49,28 +67,21 @@ export default function ProfileForm({ profile, units, setUnits, onSaved }) {
   const [busy, setBusy] = useState(false)
 
   const set = (key) => (e) => {
-    setForm({ ...form, [key]: e.target.value })
+    setForm(withMetric({ ...form, [key]: e.target.value }, key, units))
     setPreview(null)
   }
 
   const switchUnits = (next) => {
     if (next === units) return
-    const converted = toForm({ ...form, ...toProfile(form, units) }, next)
-    const hasHeight = units === 'imperial' ? form.feet !== '' : form.height !== ''
     setUnits(next)
-    // Convert only what was typed: an empty field stays empty instead of becoming 0.
-    setForm({
-      ...form,
-      ...(hasHeight && { feet: converted.feet, inches: converted.inches, height: converted.height }),
-      ...(form.weight !== '' && { weight: converted.weight }),
-    })
+    setForm({ ...form, ...displayFields(form.height_cm, form.weight_kg, next) })
   }
 
   async function run(action) {
     setError('')
     setBusy(true)
     try {
-      const body = toProfile(form, units)
+      const body = toProfile(form)
       if (action === 'preview') setPreview(await api.calculate(body))
       else onSaved(await api.saveProfile(body))
     } catch (err) {
