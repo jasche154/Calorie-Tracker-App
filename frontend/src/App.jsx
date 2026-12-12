@@ -48,7 +48,6 @@ export default function App() {
   }, [date])
 
   const loadProfile = () => {
-    setError('')
     api.getProfile()
       .then(applyProfile)
       .catch((err) => {
@@ -77,7 +76,7 @@ export default function App() {
       <main className="shell">
         <p className="error" role="alert">Can't reach the app's server right now.</p>
         <p className="muted">Your data is safe. Make sure the server is running, then try again.</p>
-        <button type="button" onClick={() => { setStatus('loading'); loadProfile() }}>Try again</button>
+        <button type="button" onClick={() => { setError(''); setStatus('loading'); loadProfile() }}>Try again</button>
         <p className="muted small">Details: {error}</p>
       </main>
     )
