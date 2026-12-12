@@ -414,7 +414,7 @@ def test_each_food_in_a_meal_is_looked_up_in_the_food_database(reader, coach, pr
     assert all(isinstance(c["id"], int) for c in item["candidates"])
     assert "9999" not in f"{body}"
     assert body["notice"] == "AI-generated, check before you log"
-    assert set(item) == {"name", "grams", "candidates"}
+    assert set(item) == {"name", "grams", "candidates", "lookup_failed"}
 
 
 def test_a_meal_is_not_logged_by_being_read(reader, coach):
@@ -446,7 +446,9 @@ def test_a_few_candidates_each_and_the_persons_own_foods_first(reader, coach, pr
 def test_a_food_nothing_matches_comes_back_without_candidates(reader, coach, provider):
     provider.foods = []
     coach.reply = json.dumps({"items": [{"name": "durian mousse", "grams": 80}]})
-    assert send(reader, kind="food")[1]["items"] == [{"name": "durian mousse", "grams": 80, "candidates": []}]
+    assert send(reader, kind="food")[1]["items"] == [
+        {"name": "durian mousse", "grams": 80, "candidates": [], "lookup_failed": False}
+    ]
 
 
 def test_with_the_food_database_down_the_items_still_come_back(reader, coach, provider):
@@ -455,6 +457,24 @@ def test_with_the_food_database_down_the_items_still_come_back(reader, coach, pr
     status, body = send(reader, kind="food")
     assert status == 200
     assert [(item["name"], item["candidates"]) for item in body["items"]] == [("Greek Yogurt", []), ("granola", [])]
+    # Said as such, so the person is not told "no match" for a food that was never looked up.
+    assert [item["lookup_failed"] for item in body["items"]] == [True, True]
+
+
+def test_someone_out_of_questions_is_refused_before_their_photo_is_read(reader, coach, session_factory):
+    use_up(session_factory, ai_access.MAX_QUESTIONS_PER_DAY - 1)
+    # Had the body been read, bytes that are no JPEG would have been a 415: the allowance came first.
+    assert refusal(reader, image=b"not even a photo", media_type="image/jpeg") == (429, food_routes.PHOTO_LIMIT_REACHED)
+    assert coach.calls == []
+
+
+def test_a_content_length_that_is_not_a_plain_number_is_ignored_not_a_crash():
+    async def receive():
+        return {"type": "http.request", "body": JPEG, "more_body": False}
+
+    headers = [(b"content-type", b"image/jpeg"), (b"content-length", "\u00b2".encode("latin-1"))]
+    request = Request({"type": "http", "method": "POST", "headers": headers}, receive)
+    assert asyncio.run(food_routes.read_photo(request, user=SimpleNamespace(id=1))) == ("image/jpeg", JPEG)
 
 
 def test_long_text_on_a_label_is_cut_to_fit_not_a_reason_to_drop_the_reading(reader, coach):
@@ -549,7 +569,7 @@ def test_a_name_from_the_model_is_searched_as_text_and_nothing_more(reader, coac
     hostile = "%' OR 1=1 --"
     coach.reply = json.dumps({"items": [{"name": hostile, "grams": 100}]})
     provider.foods = []
-    assert send(reader, kind="food")[1]["items"] == [{"name": hostile, "grams": 100, "candidates": []}]
+    assert send(reader, kind="food")[1]["items"] == [{"name": hostile, "grams": 100, "candidates": [], "lookup_failed": False}]
     assert provider.calls == [hostile.lower()]
 
 

@@ -24,18 +24,18 @@ const MEAL = {
 
 function renderReader(props = {}) {
   const handlers = { onAdd: vi.fn().mockResolvedValue(undefined), onDraft: vi.fn(), onUnavailable: vi.fn() }
-  render(<PhotoReader dayName="today's log" {...handlers} {...props} />)
-  return { user: userEvent.setup(), ...handlers }
+  const { unmount } = render(<PhotoReader dayName="today's log" {...handlers} {...props} />)
+  return { user: userEvent.setup(), unmount, ...handlers }
 }
 
-it('offers both kinds of photo from the camera, with the AI notice always visible', () => {
+it('offers both kinds of photo, from the camera or the gallery, with the AI notice always visible', () => {
   renderReader()
   expect(screen.getByRole('button', { name: 'Read a nutrition label' })).toBeInTheDocument()
   expect(screen.getByRole('button', { name: 'Photo of a meal' })).toBeInTheDocument()
   for (const picker of [screen.getByLabelText(LABEL_PICKER), screen.getByLabelText(MEAL_PICKER)]) {
     expect(picker).toHaveAttribute('type', 'file')
     expect(picker).toHaveAttribute('accept', 'image/*')
-    expect(picker).toHaveAttribute('capture', 'environment')
+    expect(picker).not.toHaveAttribute('capture') // with it, Android opens the camera and hides the gallery
   }
   expect(screen.getByText(NOTICE)).toBeInTheDocument()
   expect(screen.getByRole('status')).toBeEmptyDOMElement()
@@ -201,4 +201,26 @@ it('closes the list of foods when the person is done with it', async () => {
   await user.click(screen.getByRole('button', { name: 'Close photo' }))
   expect(screen.queryByText('greek yogurt')).not.toBeInTheDocument()
   expect(screen.getByRole('button', { name: 'Photo of a meal' })).toBeInTheDocument()
+})
+
+it('says the food database could not be reached, not that there is no match, when a lookup failed', async () => {
+  vi.spyOn(api, 'readPhoto').mockResolvedValue({
+    kind: 'food', notice: '', items: [{ name: 'rice', grams: 150, candidates: [], lookup_failed: true }],
+  })
+  const { user } = renderReader()
+  await user.upload(screen.getByLabelText(MEAL_PICKER), PHOTO)
+  expect(await screen.findByText(/The food database could not be reached just now/)).toBeInTheDocument()
+  expect(screen.queryByText(/No match in the food database/)).not.toBeInTheDocument()
+})
+
+it('does not hand over a label draft that arrives after the person left the page', async () => {
+  let finish
+  vi.spyOn(api, 'readPhoto').mockReturnValue(new Promise((resolve) => { finish = resolve }))
+  const { user, onDraft, unmount } = renderReader()
+  await user.upload(screen.getByLabelText(LABEL_PICKER), PHOTO)
+  unmount()
+  finish({ kind: 'label', draft: DRAFT, notice: '' })
+  await Promise.resolve()
+  await Promise.resolve()
+  expect(onDraft).not.toHaveBeenCalled()
 })

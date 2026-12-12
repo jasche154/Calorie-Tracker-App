@@ -111,6 +111,17 @@ def day_is_full(db: Session, today: Date, cost: int = 1) -> bool:
     return asked + cost > settings.AI_MAX_QUESTIONS_PER_DAY
 
 
+def has_room(db: Session, user: User, today: Date, cost: int = 1) -> bool:
+    """Whether `cost` more questions would fit for this person today. Counts nothing: an early answer
+    for refusing work that could not be charged anyway; take_question is what decides."""
+    used = (
+        db.query(AiSettings.usage_count)
+        .filter(AiSettings.user_id == user.id, AiSettings.usage_date == today)
+        .scalar()
+    )
+    return (used or 0) + cost <= MAX_QUESTIONS_PER_DAY
+
+
 def take_question(db: Session, user: User, today: Date, cost: int = 1) -> bool:
     """Count `cost` questions against today's allowance; False, with nothing counted, when fewer are left.
 

@@ -22,10 +22,17 @@ export async function downscalePhoto(file) {
     const scale = Math.min(1, MAX_EDGE_PX / Math.max(bitmap.width, bitmap.height))
     canvas.width = Math.round(bitmap.width * scale)
     canvas.height = Math.round(bitmap.height * scale)
-    canvas.getContext('2d').drawImage(bitmap, 0, 0, canvas.width, canvas.height)
+    const context = canvas.getContext('2d')
+    // JPEG has no transparency: without the white, see-through parts of a PNG come out black.
+    context.fillStyle = '#fff'
+    context.fillRect(0, 0, canvas.width, canvas.height)
+    context.drawImage(bitmap, 0, 0, canvas.width, canvas.height)
     const blob = await new Promise((resolve) => canvas.toBlob(resolve, 'image/jpeg', JPEG_QUALITY))
     if (!blob) throw new Error(CANNOT_OPEN)
     return blob
+  } catch {
+    // No canvas to be had (a phone short of memory) or a photo it cannot draw: one plain message.
+    throw new Error(CANNOT_OPEN)
   } finally {
     // Given back at once: phones keep little memory for canvases, and a photo is large.
     bitmap.close()

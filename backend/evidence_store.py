@@ -112,7 +112,8 @@ def _update(paper: Paper, record: dict, now: datetime) -> bool:
     paper.reasons = list(screening["reasons"])
     paper.last_checked_at = now
     paper.missing_runs = 0
-    return previous == ACCEPTED and paper.status == RETRACTED
+    # A paper that had gone was in the library before it went: coming back retracted counts too.
+    return previous in (ACCEPTED, GONE) and paper.status == RETRACTED
 
 
 def _store_found(db: Session, topic: str, records: list[dict], now: datetime) -> tuple[dict, int]:

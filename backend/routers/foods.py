@@ -8,6 +8,7 @@ from datetime import timedelta
 
 from fastapi import APIRouter, Depends, HTTPException, Path, Query, Request
 from sqlalchemy import func
+from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session, joinedload
 
 import ai_access
@@ -230,7 +231,21 @@ def create_custom_food(body: FoodIn, user: User = Depends(auth.current_user), db
     return food
 
 
-async def read_photo(request: Request, user: User = Depends(ai_access.require_opted_in)) -> tuple[str, bytearray]:
+def room_for_a_photo(user: User = Depends(ai_access.require_opted_in), db: Session = Depends(get_db)) -> None:
+    """Refuse before the photo is read when it could not be charged anyway: someone out of questions
+    should not cost the server an upload. The route asks again, for good, when it charges."""
+    today = Date.today()
+    if ai_access.day_is_full(db, today, cost=ai_access.PHOTO_COST):
+        raise HTTPException(status_code=429, detail=PHOTO_DAY_FULL)
+    if not ai_access.has_room(db, user, today, cost=ai_access.PHOTO_COST):
+        raise HTTPException(status_code=429, detail=PHOTO_LIMIT_REACHED)
+
+
+async def read_photo(
+    request: Request,
+    user: User = Depends(ai_access.require_opted_in),
+    _room: None = Depends(room_for_a_photo),
+) -> tuple[str, bytearray]:
     """The request body as (media type, bytes) when it really is a photo of a kind and size we take.
 
     Held in memory only: it is never written to disk and never logged.
@@ -240,7 +255,8 @@ async def read_photo(request: Request, user: User = Depends(ai_access.require_op
     if has_signature is None:
         raise HTTPException(status_code=415, detail=NOT_A_PHOTO)
     declared = request.headers.get("content-length", "")
-    if declared.isdigit() and int(declared) > food_photo.MAX_IMAGE_BYTES:
+    # isascii: isdigit alone is also true for digits int() cannot read, such as "²".
+    if declared.isascii() and declared.isdigit() and int(declared) > food_photo.MAX_IMAGE_BYTES:
         raise HTTPException(status_code=413, detail=PHOTO_TOO_BIG)
     photo = bytearray()
     deadline = time.monotonic() + MAX_UPLOAD_SECONDS
@@ -259,13 +275,16 @@ async def read_photo(request: Request, user: User = Depends(ai_access.require_op
     return media_type, photo
 
 
-def candidates_for(db: Session, user: User, provider, name: str) -> list[dict]:
-    """The first few foods the food search finds for a name the model gave: that is where the numbers come from."""
+def candidates_for(db: Session, user: User, provider, name: str) -> list[dict] | None:
+    """The first few foods the food search finds for a name the model gave: that is where the numbers
+    come from. None when the food database could not be asked, which is not the same as no match."""
     try:
         found = search_foods(q=name, user=user, db=db, provider=provider)["results"]
-    except HTTPException:
-        # The food database is down and nothing is stored for this name: the item is shown without a match.
-        return []
+    except (HTTPException, SQLAlchemyError) as exc:
+        # The photo is already paid for, so one failed lookup must not lose the whole answer.
+        db.rollback()
+        logger.warning("Food lookup for an item from a photo failed: %s", type(exc).__name__)
+        return None
     return [FoodOut.model_validate(food).model_dump() for food in found[:MAX_PHOTO_CANDIDATES]]
 
 
@@ -302,8 +321,10 @@ def read_food_photo(
         raise HTTPException(status_code=422, detail=PHOTO_UNREADABLE)
     if kind == "label":
         return {"kind": kind, "draft": result.model_dump(), "notice": PHOTO_NOTICE}
-    items = [
-        {"name": seen.name, "grams": round(seen.grams), "candidates": candidates_for(db, user, provider, seen.name)}
-        for seen in result
-    ]
+    items = []
+    for seen in result:
+        found = candidates_for(db, user, provider, seen.name)
+        items.append(
+            {"name": seen.name, "grams": round(seen.grams), "candidates": found or [], "lookup_failed": found is None}
+        )
     return {"kind": kind, "items": items, "notice": PHOTO_NOTICE}

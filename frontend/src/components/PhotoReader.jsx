@@ -1,4 +1,4 @@
-import { Fragment, useRef, useState } from 'react'
+import { Fragment, useEffect, useRef, useState } from 'react'
 import { api } from '../api'
 import FoodRow from './FoodRow'
 
@@ -34,7 +34,11 @@ function SeenFood({ item, dayName, onAdd }) {
           </ul>
         </>
       ) : (
-        <p className="muted small">No match in the food database. Search for it by name instead.</p>
+        <p className="muted small">
+          {item.lookup_failed
+            ? 'The food database could not be reached just now. Search for it by name in a moment.'
+            : 'No match in the food database. Search for it by name instead.'}
+        </p>
       )}
     </li>
   )
@@ -52,6 +56,9 @@ export default function PhotoReader({ dayName, onAdd, onDraft, onUnavailable }) 
   const latest = useRef(0)
   // True from sending a photo until the server has answered, also when the person closed it meanwhile.
   const [isBusy, setIsBusy] = useState(false)
+
+  // Leaving the page counts as closing: an answer that arrives later has no form left to go to.
+  useEffect(() => () => { latest.current += 1 }, [])
 
   function close() {
     latest.current += 1
@@ -96,7 +103,7 @@ export default function PhotoReader({ dayName, onAdd, onDraft, onUnavailable }) 
               {label}
             </button>
             <input
-              hidden type="file" accept="image/*" capture="environment" aria-label={`${label}: choose a photo`}
+              hidden type="file" accept="image/*" aria-label={`${label}: choose a photo`}
               ref={(input) => { pickers.current[kind] = input }} onChange={(e) => handleChosen(kind, e.target)}
             />
           </Fragment>
