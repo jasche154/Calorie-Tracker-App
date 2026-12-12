@@ -26,6 +26,37 @@ def test_log_unknown_food_is_404(client):
     assert r.status_code == 404
 
 
+def test_future_and_absurd_dates_are_rejected(client):
+    client.put("/api/profile", json=PROFILE)
+    food = client.post("/api/foods", json={"name": "Rice", "calories": 130, "protein": 2.7, "carbs": 28, "fat": 0.3}).json()
+    next_week = (date.today() + timedelta(days=7)).isoformat()
+
+    assert client.post("/api/weights", json={"date": next_week, "weight_kg": 50}).status_code == 422
+    assert client.get("/api/profile").json()["profile"]["weight_kg"] == PROFILE["weight_kg"]
+    assert client.post("/api/log", json={"date": "9999-12-31", "food_id": food["id"], "grams": 100}).status_code == 422
+    assert client.get("/api/log", params={"date": "0001-01-01"}).status_code == 422
+    assert client.get("/api/progress", params={"end": "0001-01-01"}).status_code == 422
+    # Today is always accepted.
+    assert client.post("/api/weights", json={"date": date.today().isoformat(), "weight_kg": 80}).status_code == 201
+
+
+def test_date_bounds_are_inclusive(client):
+    def post(day):
+        return client.post("/api/weights", json={"date": day.isoformat(), "weight_kg": 80}).status_code
+
+    assert post(date.today() + timedelta(days=1)) == 201
+    assert post(date.today() + timedelta(days=2)) == 422
+    assert post(date(2000, 1, 1)) == 201
+    assert post(date(1999, 12, 31)) == 422
+
+
+def test_nan_and_infinity_are_a_422_not_a_500(client):
+    for body in ('{"date": "2026-10-01", "weight_kg": Infinity}', '{"date": "2026-10-01", "weight_kg": NaN}'):
+        r = client.post("/api/weights", content=body, headers={"Content-Type": "application/json"})
+        assert r.status_code == 422
+        assert r.json()["detail"][0]["loc"][-1] == "weight_kg"
+
+
 def test_weight_upserts_per_day_and_updates_profile(client):
     client.put("/api/profile", json=PROFILE)
     client.post("/api/weights", json={"date": "2026-10-01", "weight_kg": 80})
