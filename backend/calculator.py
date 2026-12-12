@@ -92,10 +92,11 @@ def calculate_targets(
     bmi = weight_kg / (height_cm / 100) ** 2
 
     # Say so when a limit, not the user's choice, decided a number.
+    # Compared as shown (rounded), so a note can never contradict the numbers next to it.
     notes = {}
-    if calories > wanted:
+    if round(calories) > round(wanted):
         minimum = MIN_CALORIES[sex]
-        if tdee < minimum:
+        if round(tdee) < minimum:
             notes["calories"] = (
                 f" Your maintenance ({round(tdee)} kcal) is already under the {minimum} kcal "
                 "safety minimum, so no deficit is applied."

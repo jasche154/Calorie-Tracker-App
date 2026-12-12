@@ -64,6 +64,16 @@ def test_why_says_when_the_safety_minimum_decided_the_target():
     assert "safety minimum" not in normal["weekly_change_kg"]["why"]
 
 
+def test_no_floor_note_when_the_rounded_numbers_already_match(monkeypatch):
+    import calculator
+    # A pace that lands a fraction under the minimum: shown as 1200 kcal either way.
+    monkeypatch.setitem(calculator.GOAL_PACE_PCT_PER_WEEK["cut"], "slow", 0)
+    monkeypatch.setitem(calculator.MIN_CALORIES, "male", calculate_targets(**BASE, goal="maintain")["tdee"]["value"] + 0.4)
+    t = calculate_targets(**BASE, goal="cut", pace="slow")
+    assert "safety minimum" not in t["calories"]["why"]
+    assert "safety minimum" not in t["weekly_change_kg"]["why"]
+
+
 def test_why_says_when_carbs_were_clamped_to_zero():
     heavy = calculate_targets(sex="female", age=40, height_cm=165, weight_kg=150, activity="sedentary", goal="cut", pace="aggressive")
     assert heavy["carbs"]["value"] == 0
