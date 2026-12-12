@@ -304,6 +304,16 @@ def test_a_corrected_recipe_does_not_rewrite_what_was_logged_before(ready, sessi
     assert ready.get("/api/log", params={"date": yesterday}).json()["totals"]["calories"] == logged["calories"]
 
 
+def test_a_new_recipe_food_does_not_rename_a_sibling_whose_id_differs_only_where_it_has_an_underscore(ready, monkeypatch):
+    recipe = LIBRARY["greek-yogurt-berry-parfait"]
+    # "_" is LIKE's any-one-character: "side_dish" must not match "sideXdish".
+    monkeypatch.setitem(LIBRARY, "sideXdish", {**recipe, "id": "sideXdish", "name": "Sibling"})
+    monkeypatch.setitem(LIBRARY, "side_dish", {**recipe, "id": "side_dish", "name": "Side dish"})
+    assert ready.post("/api/recipes/sideXdish/log", json={"date": TODAY, "servings": 1}).status_code == 201
+    assert ready.post("/api/recipes/side_dish/log", json={"date": TODAY, "servings": 1}).status_code == 201
+    assert sorted(f["name"] for f in ready.get("/api/foods/recent").json()) == ["Sibling", "Side dish"]
+
+
 def test_recipe_food_ids_fit_the_column(ready):
     from routers.recipes import nutrition_version
 

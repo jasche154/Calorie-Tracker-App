@@ -49,10 +49,14 @@ def normalize_query(query: str) -> str:
     return re.sub(r"\s+", " ", query.strip().lower())
 
 
+def escape_like(text: str) -> str:
+    """The text with LIKE's % and _ taken literally (pass escape="\\" to like/ilike)."""
+    return text.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
+
+
 def name_pattern(query: str) -> str:
     """LIKE pattern for a name search, with the user's own % and _ taken literally."""
-    escaped = query.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
-    return f"%{escaped}%"
+    return f"%{escape_like(query)}%"
 
 
 def search_result(db: Session, user: User, query: str, source: str, foods: list[Food]) -> dict:

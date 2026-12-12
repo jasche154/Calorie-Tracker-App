@@ -17,6 +17,7 @@ import auth
 import recipes
 from database import get_db
 from models import Food, FoodLog, RecipePreference, RecipeSettings, User
+from routers.foods import escape_like
 from routers.logs import entry_to_dict, sum_nutrients
 from routers.profile import get_profile, targets_for
 from schemas import MAX_LOG_GRAMS, LogDate
@@ -279,7 +280,8 @@ def food_for(db: Session, user: User, recipe: dict) -> Food:
         unversioned = f"recipe:{user.id}:{recipe['id']}"
         earlier = db.query(Food).filter(
             Food.owner_id == user.id,
-            (Food.external_id == unversioned) | Food.external_id.like(f"{unversioned}:%"),
+            # Escaped, or an id with "_" in it would also match a sibling recipe's foods.
+            (Food.external_id == unversioned) | Food.external_id.like(f"{escape_like(unversioned)}:%", escape="\\"),
             Food.external_id != external_id,
         )
         for old in earlier:
