@@ -1,5 +1,8 @@
 import { describe, expect, it, vi } from 'vitest'
-import { api, formatDay, setSignedOutHandler, shiftDate, toDisplayWeight, toStoredKg, weightLimits } from './api'
+import {
+  api, formatDay, inUserUnits, labelOf, liftWeightLimits, setSignedOutHandler, shiftDate, toDisplayWeight,
+  toStoredKg, toStoredLiftKg, weightLimits,
+} from './api'
 
 describe('weight limits', () => {
   it.each(['imperial', 'metric'])('every value the %s form accepts is stored inside the API range', (units) => {
@@ -15,6 +18,26 @@ describe('weight limits', () => {
 
   it('keeps a typed weight at 0.01 kg so it reads back unchanged', () => {
     expect(toDisplayWeight(toStoredKg(180, 'imperial'), 'imperial')).toBe(180)
+  })
+})
+
+describe('lifting weights', () => {
+  it.each(['imperial', 'metric'])('every value the %s form accepts is stored inside the API range', (units) => {
+    const { min, max } = liftWeightLimits(units)
+    expect(toStoredLiftKg(min, units)).toBe(0)
+    expect(toStoredLiftKg(max, units)).toBeLessThanOrEqual(500)
+    expect(toStoredLiftKg(max * 2, units)).toBe(500)
+  })
+
+  it('allows light weights that would be out of range for a body weight', () => {
+    expect(toStoredLiftKg(5, 'metric')).toBe(5)
+    expect(toDisplayWeight(toStoredLiftKg(25, 'imperial'), 'imperial')).toBe(25)
+  })
+
+  it("rewrites the planner's kg advice in the user's units", () => {
+    const advice = 'Drop to about 54 kg and build back up, or hold at 60 kg. Add 2.5 kg next time.'
+    expect(inUserUnits(advice, 'metric')).toBe(advice)
+    expect(inUserUnits(advice, 'imperial')).toBe('Drop to about 119 lb and build back up, or hold at 132.3 lb. Add 5.5 lb next time.')
   })
 })
 
@@ -96,6 +119,31 @@ describe('new calls', () => {
     await api.getWeights(7)
     await api.getWeights()
     expect(fetch.mock.calls.map(([url]) => url)).toEqual(['/api/weights?limit=7', '/api/weights'])
+  })
+
+  it('sends only the recipe filters that are set, and thumbs and servings in the body', async () => {
+    answer({})
+    await api.recipeSuggestions('2026-12-11', '')
+    await api.recipeSuggestions('2026-12-11', 'dinner')
+    await api.searchRecipes('black bean')
+    await api.searchRecipes('')
+    await api.rateRecipe('chicken-tacos', null)
+    await api.logRecipe('chicken-tacos', { date: '2026-12-11', servings: 1.5 })
+    expect(fetch.mock.calls.map(([url]) => url)).toEqual([
+      '/api/recipes/suggestions?date=2026-12-11',
+      '/api/recipes/suggestions?date=2026-12-11&meal_type=dinner',
+      '/api/recipes?limit=100&q=black+bean',
+      '/api/recipes?limit=100',
+      '/api/recipes/chicken-tacos/rating',
+      '/api/recipes/chicken-tacos/log',
+    ])
+    expect(fetch.mock.calls[4][1]).toMatchObject({ method: 'PUT', body: '{"rating":null}' })
+    expect(fetch.mock.calls[5][1]).toMatchObject({ method: 'POST', body: '{"date":"2026-12-11","servings":1.5}' })
+  })
+
+  it('writes recipe data ids as words', () => {
+    expect(labelOf('east_asian')).toBe('East Asian')
+    expect(labelOf('vegan')).toBe('Vegan')
   })
 
   it('asks for recent foods and for a barcode', async () => {

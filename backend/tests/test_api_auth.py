@@ -1,7 +1,7 @@
 from datetime import date, timedelta
 
 import pytest
-from conftest import ADULT_BIRTH_DATE, PROFILE, USER_EMAIL, sign_in
+from conftest import ADULT_BIRTH_DATE, OTHER_EMAIL, PROFILE, USER_EMAIL, sign_in
 from fastapi.testclient import TestClient
 
 import auth
@@ -9,7 +9,6 @@ import settings
 from main import app
 from models import Food, FoodLog, LoginCode, Profile, User, UserSession, WeightEntry, utcnow
 
-OTHER_EMAIL = "other@example.com"
 RICE = {"name": "Rice", "calories": 130, "protein": 2.7, "carbs": 28, "fat": 0.3}
 
 
@@ -333,14 +332,6 @@ def test_made_up_cookie_is_not_a_session(anon_client):
 
 
 # --- one person never sees another's data ---
-
-@pytest.fixture
-def other_client(client, mailer):
-    """A second signed-in browser on the same database as `client`."""
-    with TestClient(app) as second:
-        assert sign_in(second, mailer, email=OTHER_EMAIL).status_code == 200
-        yield second
-
 
 def test_data_is_private_to_its_owner(client, other_client):
     client.put("/api/profile", json=PROFILE)

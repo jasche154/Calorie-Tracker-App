@@ -7,8 +7,11 @@ import DayNav from './components/DayNav'
 import Evidence from './components/Evidence'
 import FoodSearch from './components/FoodSearch'
 import ProfileForm from './components/ProfileForm'
+import Recipes from './components/Recipes'
 import SignIn from './components/SignIn'
 import Targets from './components/Targets'
+import Train from './components/Train'
+import TrainingSetup from './components/TrainingSetup'
 import WeightLog from './components/WeightLog'
 import './App.css'
 
@@ -28,6 +31,9 @@ export default function App() {
   const [me, setMe] = useState(null)
   const [profile, setProfile] = useState(null)
   const [targets, setTargets] = useState(null)
+  // What the person uses the app for. null = could not be loaded: nothing is asked and nothing is hidden.
+  const [training, setTraining] = useState(null)
+  const [skippedTraining, setSkippedTraining] = useState(false)
   const [units, setUnitsState] = useState(loadUnits)
   const [tab, setTab] = useState('today')
   const [log, setLog] = useState(null)
@@ -69,15 +75,20 @@ export default function App() {
   // Bumping the key reloads the log (below).
   const refreshLog = useCallback(() => setRefreshKey((k) => k + 1), [])
 
-  const loadProfile = () => {
-    api.getProfile()
-      .then(applyProfile)
-      .catch((err) => {
-        // 401: the session ended; the signed-out handler has already put up the sign-in screen.
-        if (err.status === 401) return
-        if (err.status === 404) setStatus('onboarding')
-        else { setError(err.message); setStatus('error') }
-      })
+  const loadProfile = async () => {
+    // Both are needed before deciding what sign-up still has to ask. The training choices are
+    // optional, so failing to load them never keeps anyone out of the app.
+    const [prefs, loaded] = await Promise.allSettled([api.getTrainingPrefs(), api.getProfile()])
+    setTraining(prefs.status === 'fulfilled' ? prefs.value : null)
+    if (loaded.status === 'fulfilled') {
+      applyProfile(loaded.value)
+      return
+    }
+    const err = loaded.reason
+    // 401: the session ended; the signed-out handler has already put up the sign-in screen.
+    if (err.status === 401) return
+    if (err.status === 404) setStatus('onboarding')
+    else { setError(err.message); setStatus('error') }
   }
 
   const showSignIn = () => {
@@ -85,6 +96,8 @@ export default function App() {
     setMe(null)
     setProfile(null)
     setTargets(null)
+    setTraining(null)
+    setSkippedTraining(false)
     setLog(null)
     setPickedDate(null)
     setError('')
@@ -138,13 +151,23 @@ export default function App() {
     )
   }
 
+  // Someone here only for nutrition never sees the training side.
+  // Each side of the app is offered unless the person said they are only here for the other.
+  const tabs = [
+    ['today', 'Today'],
+    ...(training?.focus === 'workouts' ? [] : [['recipes', 'Recipes']]),
+    ...(training?.focus === 'nutrition' ? [] : [['train', 'Train']]),
+    ['progress', 'Progress'], ['profile', 'Targets'], ['account', 'Account'],
+  ]
+  const asksAboutTraining = training && !training.is_set && !skippedTraining
+
   return (
     <main className="shell">
       <header className="masthead">
         <h1>Fuel<span>log</span></h1>
         {status === 'ready' && (
           <nav aria-label="Sections" className="tabs">
-            {[['today', 'Today'], ['progress', 'Progress'], ['profile', 'Targets'], ['account', 'Account']].map(([k, l]) => (
+            {tabs.map(([k, l]) => (
               <button key={k} type="button" aria-pressed={tab === k} onClick={() => setTab(k)}>{l}</button>
             ))}
           </nav>
@@ -155,8 +178,9 @@ export default function App() {
         <SignIn onSignedIn={(account) => { setMe(account); setStatus('loading'); loadProfile() }} />
       )}
 
-      {status === 'onboarding' && (
-        <ProfileForm profile={null} me={me} units={units} setUnits={setUnits} onSaved={applyProfile} />
+      {status === 'onboarding' && (asksAboutTraining
+        ? <TrainingSetup prefs={training} isOnboarding onSaved={setTraining} onSkip={() => setSkippedTraining(true)} />
+        : <ProfileForm profile={null} me={me} units={units} setUnits={setUnits} onSaved={applyProfile} />
       )}
 
       {status === 'ready' && tab === 'today' && (
@@ -175,6 +199,9 @@ export default function App() {
         </div>
       )}
 
+      {status === 'ready' && tab === 'train' && <Train units={units} />}
+      {status === 'ready' && tab === 'recipes' && <Recipes today={todayDate} onLogged={refreshLog} />}
+
       {status === 'ready' && tab === 'progress' && <Charts units={units} refreshKey={refreshKey} />}
 
       {status === 'ready' && tab === 'profile' && (
@@ -184,7 +211,12 @@ export default function App() {
           onSaved={(data) => { applyProfile(data); setTab('today') }}
         />
       )}
-      {status === 'ready' && tab === 'account' && <Account me={me} onSignedOut={showSignIn} />}
+      {status === 'ready' && tab === 'account' && (
+        <>
+          <Account me={me} onSignedOut={showSignIn} />
+          <TrainingSetup prefs={training} onSaved={setTraining} />
+        </>
+      )}
       {/* Not a main tab: most people never open it. The link is in the footer. */}
       {status === 'ready' && tab === 'evidence' && <Evidence />}
       {error && status === 'ready' && <p className="error" role="alert">{error}</p>}

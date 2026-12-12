@@ -15,7 +15,7 @@ import migrate
 from database import engine
 from routers import auth as auth_routes
 from routers import evidence as evidence_routes
-from routers import foods, logs, profile
+from routers import foods, logs, profile, recipes, training, workout_log
 
 logger = logging.getLogger(__name__)
 
@@ -44,6 +44,9 @@ app.include_router(profile.router)
 app.include_router(foods.router)
 app.include_router(logs.router)
 app.include_router(evidence_routes.router)
+app.include_router(training.router)
+app.include_router(workout_log.router)
+app.include_router(recipes.router)
 
 
 @app.get("/api/health")

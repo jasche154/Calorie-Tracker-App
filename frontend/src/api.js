@@ -3,7 +3,9 @@ const FIELD_LABELS = {
   email: 'Email', code: 'Code', birth_date: 'Date of birth',
   weight_kg: 'Weight (kg)', height_cm: 'Height (cm)', age: 'Age', grams: 'Amount (g)', date: 'Date',
   name: 'Name', calories: 'Calories', protein: 'Protein', carbs: 'Carbs', fat: 'Fat', q: 'Search',
-  serving_g: 'Serving size (g)', serving_label: 'Serving name',
+  serving_g: 'Serving size (g)', serving_label: 'Serving name', servings: 'Servings',
+  reps: 'Reps', days_per_week: 'Days per week', equipment: 'Equipment', experience: 'Experience',
+  diet: 'Diet', styles: 'Styles', exclude_ingredients: 'Ingredients to leave out', meal_type: 'Meal',
 }
 
 function describeValidationError({ loc, msg }) {
@@ -40,6 +42,9 @@ async function request(path, options = {}) {
   return data
 }
 
+// Leaves out what is empty, so an unset filter is not sent at all.
+const queryString = (params) => new URLSearchParams(Object.entries(params).filter(([, value]) => value)).toString()
+
 export const api = {
   me: () => request('/auth/me'),
   requestCode: (email) => request('/auth/request-code', { method: 'POST', body: { email } }),
@@ -62,11 +67,37 @@ export const api = {
   addWeight: (entry) => request('/weights', { method: 'POST', body: entry }),
   deleteWeight: (id) => request(`/weights/${id}`, { method: 'DELETE' }),
   getProgress: (days) => request(`/progress?days=${days}&end=${today()}`),
+  getTrainingPrefs: () => request('/training/preferences'),
+  saveTrainingPrefs: (prefs) => request('/training/preferences', { method: 'PUT', body: prefs }),
+  getPlan: () => request('/training/plan'),
+  rebuildPlan: () => request('/training/plan/rebuild', { method: 'POST' }),
+  swapExercise: (slotId) => request(`/training/plan/slots/${encodeURIComponent(slotId)}/swap`, { method: 'POST' }),
+  // rating: 'up', 'down', or null to clear it.
+  rateExercise: (exerciseId, rating) =>
+    request(`/training/exercises/${encodeURIComponent(exerciseId)}/rating`, { method: 'PUT', body: { rating } }),
+  logWorkout: (session) => request('/training/sessions', { method: 'POST', body: session }),
+  getWorkouts: (limit) => request(`/training/sessions?limit=${limit}`),
+  deleteWorkout: (id) => request(`/training/sessions/${id}`, { method: 'DELETE' }),
+  getConsistency: () => request(`/training/consistency?today=${today()}`),
+  recipeOptions: () => request('/recipes/options'),
+  recipePreferences: () => request('/recipes/preferences'),
+  saveRecipeSettings: (settings) => request('/recipes/preferences', { method: 'PUT', body: settings }),
+  recipeSuggestions: (date, mealType) => request(`/recipes/suggestions?${queryString({ date, meal_type: mealType })}`),
+  searchRecipes: (q) => request(`/recipes?${queryString({ limit: RECIPE_SEARCH_LIMIT, q })}`),
+  getRecipe: (id) => request(`/recipes/${encodeURIComponent(id)}`),
+  rateRecipe: (id, rating) => request(`/recipes/${encodeURIComponent(id)}/rating`, { method: 'PUT', body: { rating } }),
+  logRecipe: (id, entry) => request(`/recipes/${encodeURIComponent(id)}/log`, { method: 'POST', body: entry }),
   getGuideline: (key) => request(`/evidence/guidelines/${encodeURIComponent(key)}`),
   getEvidenceStatus: () => request('/evidence/status'),
   getPapers: ({ topic = '', limit = 20, offset = 0 } = {}) =>
     request(`/evidence/papers?topic=${encodeURIComponent(topic)}&limit=${limit}&offset=${offset}`),
 }
+
+// The most the recipe search returns: enough to browse the whole library.
+const RECIPE_SEARCH_LIMIT = 100
+
+/** An id from the recipe data as words: "east_asian" is "East Asian". */
+export const labelOf = (id) => id.split('_').map((word) => word.charAt(0).toUpperCase() + word.slice(1)).join(' ')
 
 export const LB_PER_KG = 2.20462
 export const CM_PER_IN = 2.54
@@ -121,3 +152,18 @@ export function toStoredKg(value, units) {
   const kg = Math.round(toKg(value, units) * 100) / 100
   return Math.min(Math.max(kg, WEIGHT_LIMITS_KG.min), WEIGHT_LIMITS_KG.max)
 }
+
+// Weights lifted: same limit as backend/routers/workout_log.py. The body-weight limits above do not apply.
+const MAX_LIFT_KG = 500
+
+export const liftWeightLimits = (units) => ({ min: 0, max: toDisplayWeight(MAX_LIFT_KG, units) })
+
+/** A typed lifting weight as the kg value to store (0.01 kg), held inside the API's range. */
+export function toStoredLiftKg(value, units) {
+  return Math.min(Math.max(Math.round(toKg(value, units) * 100) / 100, 0), MAX_LIFT_KG)
+}
+
+/** The planner writes its advice in kg ("add 2.5 kg"); show the same weights in the user's units. */
+export const inUserUnits = (text, units) => (units === 'imperial'
+  ? text.replace(/(\d+(?:\.\d+)?) kg/g, (_, kg) => `${toDisplayWeight(Number(kg), units)} lb`)
+  : text)

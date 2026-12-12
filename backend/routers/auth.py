@@ -9,11 +9,13 @@ from sqlalchemy.orm import Session
 
 import auth
 import settings
+import training_plans
 from database import get_db
 from mailer import MailError, get_mailer
 from models import Food, FoodLog, LoginCode, Profile, User, UserSession, WeightEntry, utcnow
 from routers.logs import entry_to_dict
 from routers.profile import profile_response
+from routers.recipes import preferences_of
 from schemas import FoodOut, WeightOut
 
 router = APIRouter(prefix="/api", tags=["auth"])
@@ -210,6 +212,8 @@ def export_account(user: User = Depends(auth.current_user), db: Session = Depend
         "weights": [WeightOut.model_validate(w).model_dump(mode="json") for w in weights],
         "food_log": [entry_to_dict(e) for e in logs],
         "custom_foods": [FoodOut.model_validate(f).model_dump() for f in foods],
+        "training": training_plans.export_of(db, user),
+        "recipes": preferences_of(db, user),
     }
 
 
