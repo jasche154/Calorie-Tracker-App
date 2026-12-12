@@ -1,0 +1,458 @@
+{
+  "source": "NCBI E-utilities esummary (PubMed). Courtesy of the U.S. National Library of Medicine.",
+  "verified_on": "2026-12-11",
+  "papers": {
+    "19204579": {
+      "pmid": "19204579",
+      "title": "American College of Sports Medicine position stand. Progression models in resistance training for healthy adults.",
+      "journal": "Medicine and science in sports and exercise",
+      "year": 2009,
+      "published": "2009-03-01",
+      "publication_types": [
+        "Journal Article",
+        "Practice Guideline",
+        "Review"
+      ],
+      "doi": "10.1249/MSS.0b013e3181915670",
+      "url": "https://pubmed.ncbi.nlm.nih.gov/19204579/",
+      "retracted": false,
+      "expression_of_concern": false
+    },
+    "19620931": {
+      "pmid": "19620931",
+      "title": "Youth resistance training: updated position statement paper from the national strength and conditioning association.",
+      "journal": "Journal of strength and conditioning research",
+      "year": 2009,
+      "published": "2009-08-01",
+      "publication_types": [
+        "Comparative Study",
+        "Journal Article",
+        "Review"
+      ],
+      "doi": "10.1519/JSC.0b013e31819df407",
+      "url": "https://pubmed.ncbi.nlm.nih.gov/19620931/",
+      "retracted": false,
+      "expression_of_concern": false
+    },
+    "24055781": {
+      "pmid": "24055781",
+      "title": "Position statement on youth resistance training: the 2014 International Consensus.",
+      "journal": "British journal of sports medicine",
+      "year": 2014,
+      "published": "2014-04-01",
+      "publication_types": [
+        "Consensus Statement",
+        "Journal Article"
+      ],
+      "doi": "10.1136/bjsports-2013-092952",
+      "url": "https://pubmed.ncbi.nlm.nih.gov/24055781/",
+      "retracted": false,
+      "expression_of_concern": false
+    },
+    "24092765": {
+      "pmid": "24092765",
+      "title": "A systematic review of dietary protein during caloric restriction in resistance trained lean athletes: a case for higher intakes.",
+      "journal": "International journal of sport nutrition and exercise metabolism",
+      "year": 2014,
+      "published": "2014-04-01",
+      "publication_types": [
+        "Journal Article",
+        "Systematic Review"
+      ],
+      "doi": "10.1123/ijsnem.2013-0054",
+      "url": "https://pubmed.ncbi.nlm.nih.gov/24092765/",
+      "retracted": false,
+      "expression_of_concern": false
+    },
+    "24222017": {
+      "pmid": "24222017",
+      "title": "2013 AHA/ACC/TOS guideline for the management of overweight and obesity in adults: a report of the American College of Cardiology/American Heart Association Task Force on Practice Guidelines and The Obesity Society.",
+      "journal": "Circulation",
+      "year": 2014,
+      "published": "2014-06-24",
+      "publication_types": [
+        "Journal Article",
+        "Practice Guideline"
+      ],
+      "doi": "10.1161/01.cir.0000437739.71477.ee",
+      "url": "https://pubmed.ncbi.nlm.nih.gov/24222017/",
+      "retracted": false,
+      "expression_of_concern": false
+    },
+    "24864135": {
+      "pmid": "24864135",
+      "title": "Evidence-based recommendations for natural bodybuilding contest preparation: nutrition and supplementation.",
+      "journal": "Journal of the International Society of Sports Nutrition",
+      "year": 2014,
+      "published": "2014-05-12",
+      "publication_types": [
+        "Journal Article",
+        "Review"
+      ],
+      "doi": "10.1186/1550-2783-11-20",
+      "url": "https://pubmed.ncbi.nlm.nih.gov/24864135/",
+      "retracted": false,
+      "expression_of_concern": false
+    },
+    "26514720": {
+      "pmid": "26514720",
+      "title": "Position of the Academy of Nutrition and Dietetics: Health Implications of Dietary Fiber.",
+      "journal": "Journal of the Academy of Nutrition and Dietetics",
+      "year": 2015,
+      "published": "2015-11-01",
+      "publication_types": [
+        "Journal Article"
+      ],
+      "doi": "10.1016/j.jand.2015.09.003",
+      "url": "https://pubmed.ncbi.nlm.nih.gov/26514720/",
+      "retracted": false,
+      "expression_of_concern": false
+    },
+    "26891166": {
+      "pmid": "26891166",
+      "title": "American College of Sports Medicine Joint Position Statement. Nutrition and Athletic Performance.",
+      "journal": "Medicine and science in sports and exercise",
+      "year": 2016,
+      "published": "2016-03-01",
+      "publication_types": [
+        "Journal Article",
+        "Consensus Statement"
+      ],
+      "doi": "10.1249/MSS.0000000000000852",
+      "url": "https://pubmed.ncbi.nlm.nih.gov/26891166/",
+      "retracted": false,
+      "expression_of_concern": false
+    },
+    "27102172": {
+      "pmid": "27102172",
+      "title": "Effects of Resistance Training Frequency on Measures of Muscle Hypertrophy: A Systematic Review and Meta-Analysis.",
+      "journal": "Sports medicine (Auckland, N.Z.)",
+      "year": 2016,
+      "published": "2016-11-01",
+      "publication_types": [
+        "Journal Article",
+        "Meta-Analysis",
+        "Systematic Review"
+      ],
+      "doi": "10.1007/s40279-016-0543-8",
+      "url": "https://pubmed.ncbi.nlm.nih.gov/27102172/",
+      "retracted": false,
+      "expression_of_concern": false
+    },
+    "27433992": {
+      "pmid": "27433992",
+      "title": "Dose-response relationship between weekly resistance training volume and increases in muscle mass: A systematic review and meta-analysis.",
+      "journal": "Journal of sports sciences",
+      "year": 2017,
+      "published": "2017-06-01",
+      "publication_types": [
+        "Journal Article",
+        "Meta-Analysis",
+        "Systematic Review"
+      ],
+      "doi": "10.1080/02640414.2016.1210197",
+      "url": "https://pubmed.ncbi.nlm.nih.gov/27433992/",
+      "retracted": false,
+      "expression_of_concern": false
+    },
+    "27550979": {
+      "pmid": "27550979",
+      "title": "Preventing Obesity and Eating Disorders in Adolescents.",
+      "journal": "Pediatrics",
+      "year": 2016,
+      "published": "2016-09-01",
+      "publication_types": [
+        "Journal Article",
+        "Practice Guideline",
+        "Review"
+      ],
+      "doi": "10.1542/peds.2016-1649",
+      "url": "https://pubmed.ncbi.nlm.nih.gov/27550979/",
+      "retracted": false,
+      "expression_of_concern": false
+    },
+    "28641044": {
+      "pmid": "28641044",
+      "title": "The effects of short versus long inter-set rest intervals in resistance training on measures of muscle hypertrophy: A systematic review.",
+      "journal": "European journal of sport science",
+      "year": 2017,
+      "published": "2017-09-01",
+      "publication_types": [
+        "Journal Article",
+        "Systematic Review"
+      ],
+      "doi": "10.1080/17461391.2017.1340524",
+      "url": "https://pubmed.ncbi.nlm.nih.gov/28641044/",
+      "retracted": false,
+      "expression_of_concern": false
+    },
+    "28642676": {
+      "pmid": "28642676",
+      "title": "International Society of Sports Nutrition Position Stand: protein and exercise.",
+      "journal": "Journal of the International Society of Sports Nutrition",
+      "year": 2017,
+      "published": "2017-06-20",
+      "publication_types": [
+        "Journal Article",
+        "Review"
+      ],
+      "doi": "10.1186/s12970-017-0177-8",
+      "url": "https://pubmed.ncbi.nlm.nih.gov/28642676/",
+      "retracted": false,
+      "expression_of_concern": false
+    },
+    "28698222": {
+      "pmid": "28698222",
+      "title": "A systematic review, meta-analysis and meta-regression of the effect of protein supplementation on resistance training-induced gains in muscle mass and strength in healthy adults.",
+      "journal": "British journal of sports medicine",
+      "year": 2018,
+      "published": "2018-03-01",
+      "publication_types": [
+        "Journal Article",
+        "Meta-Analysis",
+        "Systematic Review"
+      ],
+      "doi": "10.1136/bjsports-2017-097608",
+      "url": "https://pubmed.ncbi.nlm.nih.gov/28698222/",
+      "retracted": false,
+      "expression_of_concern": false
+    },
+    "28755103": {
+      "pmid": "28755103",
+      "title": "The Effect of Weekly Set Volume on Strength Gain: A Meta-Analysis.",
+      "journal": "Sports medicine (Auckland, N.Z.)",
+      "year": 2017,
+      "published": "2017-12-01",
+      "publication_types": [
+        "Journal Article",
+        "Meta-Analysis",
+        "Review"
+      ],
+      "doi": "10.1007/s40279-017-0762-7",
+      "url": "https://pubmed.ncbi.nlm.nih.gov/28755103/",
+      "retracted": false,
+      "expression_of_concern": false
+    },
+    "28834797": {
+      "pmid": "28834797",
+      "title": "Strength and Hypertrophy Adaptations Between Low- vs. High-Load Resistance Training: A Systematic Review and Meta-analysis.",
+      "journal": "Journal of strength and conditioning research",
+      "year": 2017,
+      "published": "2017-12-01",
+      "publication_types": [
+        "Journal Article",
+        "Meta-Analysis",
+        "Systematic Review"
+      ],
+      "doi": "10.1519/JSC.0000000000002200",
+      "url": "https://pubmed.ncbi.nlm.nih.gov/28834797/",
+      "retracted": false,
+      "expression_of_concern": false
+    },
+    "28933024": {
+      "pmid": "28933024",
+      "title": "Effects of Rest Interval Duration in Resistance Training on Measures of Muscular Strength: A Systematic Review.",
+      "journal": "Sports medicine (Auckland, N.Z.)",
+      "year": 2018,
+      "published": "2018-01-01",
+      "publication_types": [
+        "Journal Article",
+        "Systematic Review"
+      ],
+      "doi": "10.1007/s40279-017-0788-x",
+      "url": "https://pubmed.ncbi.nlm.nih.gov/28933024/",
+      "retracted": false,
+      "expression_of_concern": false
+    },
+    "30558493": {
+      "pmid": "30558493",
+      "title": "How many times per week should a muscle be trained to maximize muscle hypertrophy? A systematic review and meta-analysis of studies examining the effects of resistance training frequency.",
+      "journal": "Journal of sports sciences",
+      "year": 2019,
+      "published": "2019-06-01",
+      "publication_types": [
+        "Journal Article",
+        "Meta-Analysis",
+        "Systematic Review"
+      ],
+      "doi": "10.1080/02640414.2018.1555906",
+      "url": "https://pubmed.ncbi.nlm.nih.gov/30558493/",
+      "retracted": false,
+      "expression_of_concern": false
+    },
+    "30638909": {
+      "pmid": "30638909",
+      "title": "Carbohydrate quality and human health: a series of systematic reviews and meta-analyses.",
+      "journal": "Lancet (London, England)",
+      "year": 2019,
+      "published": "2019-02-02",
+      "publication_types": [
+        "Journal Article",
+        "Meta-Analysis",
+        "Research Support, Non-U.S. Gov't",
+        "Systematic Review"
+      ],
+      "doi": "10.1016/S0140-6736(18)31809-9",
+      "url": "https://pubmed.ncbi.nlm.nih.gov/30638909/",
+      "retracted": false,
+      "expression_of_concern": false
+    },
+    "31247944": {
+      "pmid": "31247944",
+      "title": "Nutrition Recommendations for Bodybuilders in the Off-Season: A Narrative Review.",
+      "journal": "Sports (Basel, Switzerland)",
+      "year": 2019,
+      "published": "2019-06-26",
+      "publication_types": [
+        "Journal Article",
+        "Review"
+      ],
+      "doi": "10.3390/sports7070154",
+      "url": "https://pubmed.ncbi.nlm.nih.gov/31247944/",
+      "retracted": false,
+      "expression_of_concern": false
+    },
+    "31482093": {
+      "pmid": "31482093",
+      "title": "Is an Energy Surplus Required to Maximize Skeletal Muscle Hypertrophy Associated With Resistance Training.",
+      "journal": "Frontiers in nutrition",
+      "year": 2019,
+      "published": "2019-08-20",
+      "publication_types": [
+        "Journal Article",
+        "Review"
+      ],
+      "doi": "10.3389/fnut.2019.00131",
+      "url": "https://pubmed.ncbi.nlm.nih.gov/31482093/",
+      "retracted": false,
+      "expression_of_concern": false
+    },
+    "32457216": {
+      "pmid": "32457216",
+      "title": "Resistance Training for Children and Adolescents.",
+      "journal": "Pediatrics",
+      "year": 2020,
+      "published": "2020-06-01",
+      "publication_types": [
+        "Journal Article",
+        "Review"
+      ],
+      "doi": "10.1542/peds.2020-1011",
+      "url": "https://pubmed.ncbi.nlm.nih.gov/32457216/",
+      "retracted": false,
+      "expression_of_concern": false
+    },
+    "32576318": {
+      "pmid": "32576318",
+      "title": "Effects of gradual weight loss v. rapid weight loss on body composition and RMR: a systematic review and meta-analysis.",
+      "journal": "The British journal of nutrition",
+      "year": 2020,
+      "published": "2020-12-14",
+      "publication_types": [
+        "Journal Article",
+        "Meta-Analysis",
+        "Systematic Review"
+      ],
+      "doi": "10.1017/S000711452000224X",
+      "url": "https://pubmed.ncbi.nlm.nih.gov/32576318/",
+      "retracted": false,
+      "expression_of_concern": false
+    },
+    "33433148": {
+      "pmid": "33433148",
+      "title": "Resistance Training Load Effects on Muscle Hypertrophy and Strength Gain: Systematic Review and Network Meta-analysis.",
+      "journal": "Medicine and science in sports and exercise",
+      "year": 2021,
+      "published": "2021-06-01",
+      "publication_types": [
+        "Journal Article",
+        "Research Support, Non-U.S. Gov't",
+        "Systematic Review",
+        "Network Meta-Analysis"
+      ],
+      "doi": "10.1249/MSS.0000000000002585",
+      "url": "https://pubmed.ncbi.nlm.nih.gov/33433148/",
+      "retracted": false,
+      "expression_of_concern": false
+    },
+    "33671664": {
+      "pmid": "33671664",
+      "title": "Loading Recommendations for Muscle Strength, Hypertrophy, and Local Endurance: A Re-Examination of the Repetition Continuum.",
+      "journal": "Sports (Basel, Switzerland)",
+      "year": 2021,
+      "published": "2021-02-22",
+      "publication_types": [
+        "Journal Article",
+        "Review"
+      ],
+      "doi": "10.3390/sports9020032",
+      "url": "https://pubmed.ncbi.nlm.nih.gov/33671664/",
+      "retracted": false,
+      "expression_of_concern": false
+    },
+    "33741447": {
+      "pmid": "33741447",
+      "title": "Low-fat diets and testosterone in men: Systematic review and meta-analysis of intervention studies.",
+      "journal": "The Journal of steroid biochemistry and molecular biology",
+      "year": 2021,
+      "published": "2021-06-01",
+      "publication_types": [
+        "Journal Article",
+        "Meta-Analysis",
+        "Systematic Review"
+      ],
+      "doi": "10.1016/j.jsbmb.2021.105878",
+      "url": "https://pubmed.ncbi.nlm.nih.gov/33741447/",
+      "retracted": false,
+      "expression_of_concern": false
+    },
+    "34623696": {
+      "pmid": "34623696",
+      "title": "Energy deficiency impairs resistance training gains in lean mass but not strength: A meta-analysis and meta-regression.",
+      "journal": "Scandinavian journal of medicine & science in sports",
+      "year": 2022,
+      "published": "2022-01-01",
+      "publication_types": [
+        "Journal Article",
+        "Meta-Analysis",
+        "Systematic Review"
+      ],
+      "doi": "10.1111/sms.14075",
+      "url": "https://pubmed.ncbi.nlm.nih.gov/34623696/",
+      "retracted": false,
+      "expression_of_concern": false
+    },
+    "35187864": {
+      "pmid": "35187864",
+      "title": "Systematic review and meta-analysis of protein intake to support muscle mass and function in healthy adults.",
+      "journal": "Journal of cachexia, sarcopenia and muscle",
+      "year": 2022,
+      "published": "2022-04-01",
+      "publication_types": [
+        "Journal Article",
+        "Meta-Analysis",
+        "Systematic Review",
+        "Research Support, Non-U.S. Gov't"
+      ],
+      "doi": "10.1002/jcsm.12922",
+      "url": "https://pubmed.ncbi.nlm.nih.gov/35187864/",
+      "retracted": false,
+      "expression_of_concern": false
+    },
+    "39205815": {
+      "pmid": "39205815",
+      "title": "Give it a rest: a systematic review with Bayesian meta-analysis on the effect of inter-set rest interval duration on muscle hypertrophy.",
+      "journal": "Frontiers in sports and active living",
+      "year": 2024,
+      "published": "2024-08-14",
+      "publication_types": [
+        "Journal Article",
+        "Systematic Review"
+      ],
+      "doi": "10.3389/fspor.2024.1429789",
+      "url": "https://pubmed.ncbi.nlm.nih.gov/39205815/",
+      "retracted": false,
+      "expression_of_concern": false
+    }
+  }
+}
