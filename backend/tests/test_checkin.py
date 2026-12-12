@@ -301,8 +301,8 @@ def test_estimate_needs_the_weight_trend():
     assert maintenance_estimate(logged(14), {}, TODAY) is None
 
 
-@pytest.mark.parametrize("calories", [300, 9000])
-def test_an_unbelievable_estimate_is_not_shown(calories):
+@pytest.mark.parametrize("calories", [300, 1100, 5900, 9000])
+def test_an_estimate_whose_range_is_partly_unbelievable_is_not_shown(calories):
     assert maintenance_estimate(logged(14, {"calories": calories, "protein": 150}), STEADY, TODAY) is None
 
 

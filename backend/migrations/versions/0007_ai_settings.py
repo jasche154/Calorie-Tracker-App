@@ -19,6 +19,7 @@ def upgrade() -> None:
     sa.Column('id', sa.Integer(), nullable=False),
     sa.Column('user_id', sa.Integer(), nullable=False),
     sa.Column('consented_at', sa.DateTime(), nullable=True),
+    sa.Column('disclosure_hash', sa.String(length=64), nullable=True),
     sa.Column('usage_date', sa.Date(), nullable=True),
     sa.Column('usage_count', sa.Integer(), nullable=False),
     sa.ForeignKeyConstraint(['user_id'], ['users.id'], name=op.f('fk_ai_settings_user_id_users')),

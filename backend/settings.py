@@ -15,3 +15,5 @@ ADOPT_EXISTING_DATA_FOR = os.getenv("ADOPT_EXISTING_DATA_FOR", "").strip().lower
 AI_FEATURES = os.getenv("AI_FEATURES", "").strip().lower() == "on"
 ANTHROPIC_API_KEY = os.getenv("ANTHROPIC_API_KEY", "").strip()
 AI_MODEL = os.getenv("AI_MODEL", "").strip() or "claude-fable-5-2"
+# Questions a day from everyone together: the ceiling on the operator's bill however many accounts sign up.
+AI_MAX_QUESTIONS_PER_DAY = int(os.getenv("AI_MAX_QUESTIONS_PER_DAY", "").strip() or 500)

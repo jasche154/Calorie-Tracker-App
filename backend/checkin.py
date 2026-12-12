@@ -181,7 +181,8 @@ def maintenance_estimate(days: Mapping[date, dict], weights: Mapping[date, float
     daily_balance = trend["change_kg"] * KCAL_PER_KG_FAT / DAYS_PER_WEEK
     maintenance = _mean([day["calories"] for day in logged]) - daily_balance
     lowest, highest = ESTIMATE_PLAUSIBLE_KCAL
-    if not lowest <= maintenance <= highest:
+    # The whole range that is shown has to be believable, not only its middle.
+    if maintenance - ESTIMATE_MARGIN_KCAL < lowest or maintenance + ESTIMATE_MARGIN_KCAL > highest:
         return None
 
     def rounded(kcal: float) -> int:

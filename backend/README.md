@@ -138,6 +138,7 @@ about AI.
 | `AI_FEATURES` | `on` switches the AI section on. Anything else, or unset, is off. |
 | `ANTHROPIC_API_KEY` | The key for Anthropic's API. Without it the section stays off even with `AI_FEATURES=on` (a warning is logged at startup). Set it in the environment, never in a file that is committed. |
 | `AI_MODEL` | Model id, default `claude-fable-5-2`. Use a current model that accepts `output_config.effort`. |
+| `AI_MAX_QUESTIONS_PER_DAY` | Questions a day from everyone together, default 500. Past it the coach says to come back tomorrow. This is the ceiling on the bill however many accounts sign up; also set a spend limit on the key itself. |
 
 **Before switching it on, know what it does:**
 
@@ -148,11 +149,12 @@ about AI.
   the maintenance estimate when there is one); their training choices (what they use the app for,
   experience, days a week, equipment); and the app's own guideline summaries with source titles. It never
   sends the email address, date of birth, age, body weight, food entries or anything from an earlier
-  question. Sex is not sent as such, but the calorie floor differs between men and women. Check this list against your privacy notice and Anthropic's terms, including their data
+  question. Sex, age, height and weight are not sent as such, but the targets and the calorie floor are
+  worked out from them and could be used to estimate them; the disclosure people agree to says so. Check this list against your privacy notice and Anthropic's terms, including their data
   retention: `claude-fable-5-2` is not available to organizations with zero data retention.
 - It costs money, and the bill is the operator's. Each question is one API call capped at 2,000 output
   tokens; each person can ask 20 questions a day (`ai_access.MAX_QUESTIONS_PER_DAY`), counted whether or
-  not the call succeeds.
+  not the call succeeds, one question at a time, and everyone together `AI_MAX_QUESTIONS_PER_DAY`.
 - It is general information, not medical advice. The fixed rules sent with every question
   (`ai_coach.RULES`) say so, and tell the model to stop coaching and point to a doctor, or to emergency
   services or a crisis line, when a message calls for that. A model can still get things wrong.
@@ -163,7 +165,8 @@ Who can use it, even when it is on (`ai_access.py`):
   answer 404, checked on every request from the account's date of birth.
 - Adults only after opting in to the exact disclosure text (`ai_access.DISCLOSURE`), with
   `PUT /api/ai/consent {"accept": true}`. The time of consent is stored, is part of the account export, and
-  is deleted with the account. `DELETE /api/ai/consent` opts out again at any time.
+  is deleted with the account. A hash of the text is stored with it: change `DISCLOSURE` (which must happen
+  whenever what `ai_coach.py` sends changes) and everyone is asked again before anything more is sent. `DELETE /api/ai/consent` opts out again at any time.
 
 Routes: `GET /api/ai/status` (always answers: `available`, `opted_in`, and the `disclosure` to show),
 `PUT`/`DELETE /api/ai/consent`, and `POST /api/ai/coach {"question": "...", "today": "YYYY-MM-DD"}` which
@@ -173,7 +176,8 @@ replace the rules; an answer that is empty, cut off, refused or longer than 1,50
 and the person gets a calm 502. The same 502 covers every provider failure, with no provider text in it.
 
 `ai_provider.ask_claude(system, content)` is the only code that calls Anthropic (the Messages API over
-`httpx`, 60 second timeout). Routes get it through the `get_ai_provider` dependency, which the tests
+`httpx`, 30 second timeout; `httpx` honours `HTTPS_PROXY`, so with a proxy set the key and the data
+pass through it). Routes get it through the `get_ai_provider` dependency, which the tests
 replace, so no test touches the network. It never logs the key, what was sent or what came back.
 
 ### Food photos and labels: not built

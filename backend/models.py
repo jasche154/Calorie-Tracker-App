@@ -231,6 +231,8 @@ class AiSettings(Base):
     user_id: Mapped[int] = mapped_column(ForeignKey("users.id"), unique=True)
     # When the person agreed to what they enter being sent to Anthropic; None = not opted in.
     consented_at: Mapped[datetime | None] = mapped_column(DateTime)
+    # sha256 of the disclosure text they agreed to; a changed text means asking again.
+    disclosure_hash: Mapped[str | None] = mapped_column(String(64))
     usage_date: Mapped[date | None] = mapped_column(Date)
     usage_count: Mapped[int] = mapped_column(Integer, default=0)
 

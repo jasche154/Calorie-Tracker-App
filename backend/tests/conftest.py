@@ -59,9 +59,12 @@ class FakeCoach:
         self.calls: list[dict] = []
         self.fail = False
         self.reply = "Add a pot of yogurt to breakfast."
+        self.before_answering = None  # called while the question is "at the provider"
 
     def __call__(self, system: str, content: str) -> str:
         self.calls.append({"system": system, "content": content})
+        if self.before_answering:
+            self.before_answering()
         if self.fail:
             raise AIProviderError("down")
         return self.reply

@@ -4,9 +4,12 @@ import { expect, it, vi } from 'vitest'
 import { api } from '../api'
 import AiConsent from './AiConsent'
 
-const DISCLOSURE = "Some of what you enter will be sent to Anthropic's Claude to answer your question: your question, "
-  + "your goal and pace, your targets and calorie minimum (which differs by sex), this week's totals "
-  + 'and weight trend, and your training choices. Not your email or date of birth.'
+const DISCLOSURE = "Some of what you enter will be sent to Anthropic's Claude to answer your question: your question; "
+  + "your goal and pace; your daily targets and calorie minimum; this week's summary (days you logged, "
+  + "average calories and protein, weight trend, workouts done, the app's suggestion and its rough "
+  + 'maintenance estimate); and your training choices. Your targets are worked out from your height, '
+  + 'weight, age, sex and activity level, so they could be used to estimate those. '
+  + 'Not your email or date of birth.'
 const OFFERED = { available: true, opted_in: false, disclosure: DISCLOSURE }
 const ON = { ...OFFERED, opted_in: true }
 

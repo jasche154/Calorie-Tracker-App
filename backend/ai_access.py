@@ -1,10 +1,11 @@
 """Who may use the AI features: the operator's switch, adults only, and each person's own consent."""
 
+import hashlib
 from datetime import date as Date
 from datetime import timezone
 
 from fastapi import Depends, HTTPException
-from sqlalchemy import or_
+from sqlalchemy import func, or_
 from sqlalchemy.orm import Session
 
 import auth
@@ -15,10 +16,15 @@ from models import AiSettings, User, utcnow
 
 # Shown word for word before anyone opts in. Change it only together with what ai_coach.py sends.
 DISCLOSURE = (
-    "Some of what you enter will be sent to Anthropic's Claude to answer your question: your question, "
-    "your goal and pace, your targets and calorie minimum (which differs by sex), this week's totals "
-    "and weight trend, and your training choices. Not your email or date of birth."
+    "Some of what you enter will be sent to Anthropic's Claude to answer your question: your question; "
+    "your goal and pace; your daily targets and calorie minimum; this week's summary (days you logged, "
+    "average calories and protein, weight trend, workouts done, the app's suggestion and its rough "
+    "maintenance estimate); and your training choices. Your targets are worked out from your height, "
+    "weight, age, sex and activity level, so they could be used to estimate those. "
+    "Not your email or date of birth."
 )
+# Stored with each opt-in: an agreement only counts for the wording the person actually saw.
+DISCLOSURE_HASH = hashlib.sha256(DISCLOSURE.encode()).hexdigest()
 NOT_AVAILABLE = "Not available"
 NOT_OPTED_IN = "Turn on the AI coach on the Account tab first."
 # Bounds what one account can cost the operator in a day; a person asking more than this wants a human.
@@ -40,7 +46,7 @@ def settings_of(db: Session, user: User) -> AiSettings | None:
 
 def has_opted_in(db: Session, user: User) -> bool:
     row = settings_of(db, user)
-    return row is not None and row.consented_at is not None
+    return row is not None and row.consented_at is not None and row.disclosure_hash == DISCLOSURE_HASH
 
 
 def status_of(db: Session, user: User) -> dict:
@@ -69,15 +75,25 @@ def opt_in(db: Session, user: User) -> None:
     row = settings_of(db, user)
     if row is None:
         # user_id is unique, so a racing second insert is a conflict, not a second row.
-        db.add(AiSettings(user_id=user.id, consented_at=utcnow()))
-    elif row.consented_at is None:
-        row.consented_at = utcnow()
+        db.add(AiSettings(user_id=user.id, consented_at=utcnow(), disclosure_hash=DISCLOSURE_HASH))
+    elif row.consented_at is None or row.disclosure_hash != DISCLOSURE_HASH:
+        row.consented_at, row.disclosure_hash = utcnow(), DISCLOSURE_HASH
 
 
 def opt_out(db: Session, user: User) -> None:
     row = settings_of(db, user)
     if row is not None:
         row.consented_at = None
+
+
+def day_is_full(db: Session, today: Date) -> bool:
+    """Whether everyone together has used up the operator's allowance for today.
+
+    shortcut: read, then counted separately, so questions sent at the same moment can overshoot by a few;
+    count in one statement if the cap ever has to be exact.
+    """
+    asked = db.query(func.coalesce(func.sum(AiSettings.usage_count), 0)).filter(AiSettings.usage_date == today).scalar()
+    return asked >= settings.AI_MAX_QUESTIONS_PER_DAY
 
 
 def take_question(db: Session, user: User, today: Date) -> bool:

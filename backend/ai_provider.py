@@ -15,7 +15,8 @@ logger = logging.getLogger(__name__)
 
 MESSAGES_URL = "https://api.anthropic.com/v1/messages"
 API_VERSION = "2026-10-21"
-TIMEOUT_SECONDS = 60
+# A short answer at low effort takes seconds; a call still waiting after this is not coming.
+TIMEOUT_SECONDS = 30
 # Hard cap on what one answer can cost. It also covers the model's own thinking, so it is well above
 # the few sentences an answer needs; an answer cut off at the cap is treated as a failure.
 MAX_OUTPUT_TOKENS = 2000

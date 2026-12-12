@@ -106,10 +106,32 @@ def test_the_operator_is_told_when_the_switch_is_on_without_a_key(monkeypatch, c
 
 def test_the_disclosure_is_the_agreed_wording():
     assert ai_access.DISCLOSURE == (
-        "Some of what you enter will be sent to Anthropic's Claude to answer your question: your question, "
-        "your goal and pace, your targets and calorie minimum (which differs by sex), this week's totals "
-        "and weight trend, and your training choices. Not your email or date of birth."
+        "Some of what you enter will be sent to Anthropic's Claude to answer your question: your question; "
+        "your goal and pace; your daily targets and calorie minimum; this week's summary (days you logged, "
+        "average calories and protein, weight trend, workouts done, the app's suggestion and its rough "
+        "maintenance estimate); and your training choices. Your targets are worked out from your height, "
+        "weight, age, sex and activity level, so they could be used to estimate those. "
+        "Not your email or date of birth."
     )
+
+
+def test_an_agreement_to_an_older_wording_no_longer_counts(client, coach, ai_on, session_factory):
+    opted_in(client)
+    with session_factory() as db:
+        row = db.query(AiSettings).one()
+        agreed_before = row.consented_at = row.consented_at - timedelta(days=30)
+        row.disclosure_hash = "the-hash-of-an-older-text"
+        db.commit()
+
+    assert client.get("/api/ai/status").json()["opted_in"] is False
+    assert call(client, "post", "/api/ai/coach", QUESTION) == (403, ai_access.NOT_OPTED_IN)
+    assert coach.calls == []
+
+    assert client.put("/api/ai/consent", json=ACCEPT).json()["opted_in"] is True
+    [row] = rows(session_factory)
+    assert row.disclosure_hash == ai_access.DISCLOSURE_HASH
+    assert row.consented_at > agreed_before
+    assert client.post("/api/ai/coach", json=QUESTION).status_code == 200
 
 
 # --- consent ---
@@ -347,6 +369,30 @@ def test_limit_is_per_person_and_starts_again_the_next_day(client, other_client,
     with session_factory() as db:
         counts = sorted(row.usage_count for row in db.query(AiSettings))
     assert counts == [1, 1]
+
+
+def test_everyone_together_has_a_daily_ceiling(client, other_client, coach, ai_on, monkeypatch):
+    monkeypatch.setattr(settings, "AI_MAX_QUESTIONS_PER_DAY", 1)
+    opted_in(client)
+    opted_in(other_client)
+    assert client.post("/api/ai/coach", json=QUESTION).status_code == 200
+    assert call(other_client, "post", "/api/ai/coach", QUESTION) == (429, ai_routes.DAY_FULL)
+    assert len(coach.calls) == 1
+
+
+def test_a_second_question_while_the_first_is_being_answered_is_turned_away_uncounted(
+    client, coach, ai_on, session_factory
+):
+    opted_in(client)
+    during = []
+    coach.before_answering = lambda: during.append(call(client, "post", "/api/ai/coach", QUESTION))
+
+    assert client.post("/api/ai/coach", json=QUESTION).status_code == 200
+    assert during == [(429, ai_routes.BUSY)]
+    assert rows(session_factory)[0].usage_count == 1
+    # Once the first is answered, the next one goes through.
+    coach.before_answering = None
+    assert client.post("/api/ai/coach", json=QUESTION).status_code == 200
 
 
 def test_a_rejected_question_is_not_counted(client, coach, ai_on, session_factory):

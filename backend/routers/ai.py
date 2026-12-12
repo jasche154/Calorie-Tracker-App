@@ -5,6 +5,9 @@ Questions and answers are not stored: every question stands alone.
 """
 
 import logging
+import threading
+from collections.abc import Iterator
+from contextlib import contextmanager
 from datetime import date as Date
 from typing import Annotated, Literal
 
@@ -38,6 +41,26 @@ LIMIT_REACHED = (
     f"You have asked {ai_access.MAX_QUESTIONS_PER_DAY} questions today, which is the daily limit. "
     "You can ask again tomorrow."
 )
+DAY_FULL = "The coach has answered as many questions as it can today. You can ask again tomorrow."
+BUSY = "Your last question is still being answered. Wait for it, then ask again."
+# People with a question at the provider right now. Each call holds a request thread for up to
+# ai_provider.TIMEOUT_SECONDS, so one person gets one at a time.
+# shortcut: in memory, so per process; move it to the database if the app ever runs several workers.
+_asking: set[int] = set()
+_asking_lock = threading.Lock()
+
+
+@contextmanager
+def one_at_a_time(user_id: int) -> Iterator[None]:
+    with _asking_lock:
+        if user_id in _asking:
+            raise HTTPException(status_code=429, detail=BUSY)
+        _asking.add(user_id)
+    try:
+        yield
+    finally:
+        with _asking_lock:
+            _asking.discard(user_id)
 
 
 def warn_if_half_switched_on() -> None:
@@ -101,13 +124,16 @@ def ask_coach(
         prefs=training_plans.prefs_of(db, user),
         guidelines=evidence_store.current_guidelines(db),
     )
-    # Counted before the call, and whether or not it succeeds: every call costs the operator money.
-    if not ai_access.take_question(db, user, Date.today()):
-        raise HTTPException(status_code=429, detail=LIMIT_REACHED)
-    try:
-        answer = provider(system, body.question).strip()
-    except AIProviderError:
-        raise HTTPException(status_code=502, detail=COACH_UNAVAILABLE) from None
+    if ai_access.day_is_full(db, Date.today()):
+        raise HTTPException(status_code=429, detail=DAY_FULL)
+    with one_at_a_time(user.id):
+        # Counted before the call, and whether or not it succeeds: every call costs the operator money.
+        if not ai_access.take_question(db, user, Date.today()):
+            raise HTTPException(status_code=429, detail=LIMIT_REACHED)
+        try:
+            answer = provider(system, body.question).strip()
+        except AIProviderError:
+            raise HTTPException(status_code=502, detail=COACH_UNAVAILABLE) from None
     if not answer or len(answer) > MAX_ANSWER_CHARS:
         logger.warning("Coach answer discarded: %s", "empty" if not answer else "too long")
         raise HTTPException(status_code=502, detail=COACH_UNAVAILABLE)
