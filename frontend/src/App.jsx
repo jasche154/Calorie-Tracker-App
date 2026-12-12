@@ -3,6 +3,7 @@ import { api, setSignedOutHandler, today } from './api'
 import Account from './components/Account'
 import Charts from './components/Charts'
 import DailyLog from './components/DailyLog'
+import DayNav from './components/DayNav'
 import FoodSearch from './components/FoodSearch'
 import ProfileForm from './components/ProfileForm'
 import SignIn from './components/SignIn'
@@ -32,11 +33,14 @@ export default function App() {
   const [refreshKey, setRefreshKey] = useState(0)
   const [error, setError] = useState('')
   const [targetsWarning, setTargetsWarning] = useState('') // separate from error: a log refresh must not clear it
-  const [date, setDate] = useState(today)
+  const [todayDate, setTodayDate] = useState(today)
+  // null = following today. A day the user picked stays put when the calendar day changes.
+  const [pickedDate, setPickedDate] = useState(null)
+  const date = pickedDate ?? todayDate
 
   // A tab left open overnight must roll over to the new day, or entries land on yesterday.
   useEffect(() => {
-    const syncDate = () => setDate(today())
+    const syncDate = () => setTodayDate(today())
     const timer = setInterval(syncDate, DATE_CHECK_MS)
     document.addEventListener('visibilitychange', syncDate)
     return () => {
@@ -57,10 +61,8 @@ export default function App() {
     setStatus('ready')
   }
 
-  const refreshLog = useCallback(() => {
-    api.getLog(date).then((l) => { setLog(l); setError('') }).catch((err) => setError(err.message))
-    setRefreshKey((k) => k + 1)
-  }, [date])
+  // Bumping the key reloads the log (below).
+  const refreshLog = useCallback(() => setRefreshKey((k) => k + 1), [])
 
   const loadProfile = () => {
     api.getProfile()
@@ -91,15 +93,21 @@ export default function App() {
   }, [])
 
   useEffect(() => {
-    if (status === 'ready') api.getLog(date).then(setLog).catch((err) => setError(err.message))
-  }, [status, date])
+    if (status !== 'ready') return undefined
+    // Stepping through days quickly: an answer for a day the user has left must not be shown.
+    let isCurrent = true
+    api.getLog(date)
+      .then((l) => { if (isCurrent) { setLog(l); setError('') } })
+      .catch((err) => { if (isCurrent) setError(err.message) })
+    return () => { isCurrent = false }
+  }, [status, date, refreshKey])
 
-  const handleWeightLogged = async () => {
-    setRefreshKey((k) => k + 1)
+  // `change` is "saved" or "removed". The charts reload on their own when their tab opens.
+  const handleWeightChanged = async (change) => {
     try {
       applyProfile(await api.getProfile())
     } catch (err) {
-      setTargetsWarning(`Weigh-in saved, but your targets could not be refreshed: ${err.message}`)
+      setTargetsWarning(`Weigh-in ${change}, but your targets could not be refreshed: ${err.message}`)
     }
   }
 
@@ -139,11 +147,12 @@ export default function App() {
       {status === 'ready' && tab === 'today' && (
         <div className="today">
           <div className="today__main">
-            {log && <DailyLog log={log} targets={targets} onChanged={refreshLog} />}
-            <FoodSearch date={date} onLogged={refreshLog} />
+            <DayNav date={date} today={todayDate} onChange={(d) => setPickedDate(d === todayDate ? null : d)} />
+            {log && <DailyLog log={log} today={todayDate} targets={targets} onChanged={refreshLog} />}
+            <FoodSearch date={date} today={todayDate} onLogged={refreshLog} />
           </div>
           <aside className="today__side">
-            <WeightLog units={units} onLogged={handleWeightLogged} />
+            <WeightLog units={units} onChanged={handleWeightChanged} />
             <Targets targets={targets} units={units} />
           </aside>
         </div>

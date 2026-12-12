@@ -1,6 +1,6 @@
-import { render, screen } from '@testing-library/react'
+import { act, render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { beforeEach, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { api } from './api'
 import App from './App'
 
@@ -19,8 +19,12 @@ const signedOut = () => Object.assign(new Error('Sign in to continue'), { status
 
 beforeEach(() => {
   vi.spyOn(api, 'me').mockResolvedValue(ME)
-  vi.spyOn(api, 'getLog').mockResolvedValue(EMPTY_LOG)
+  // Like the API, the log says which day it is for.
+  vi.spyOn(api, 'getLog').mockImplementation(async (date) => ({ ...EMPTY_LOG, date }))
+  vi.spyOn(api, 'getWeights').mockResolvedValue([])
+  vi.spyOn(api, 'recentFoods').mockResolvedValue([])
 })
+afterEach(() => vi.useRealTimers())
 
 it('shows the sign-in screen when there is no session, then the app once signed in', async () => {
   const user = userEvent.setup()
@@ -86,7 +90,7 @@ it('does not bring the old outage message back after signing up', async () => {
 it('keeps the stale-targets warning through a later successful log refresh', async () => {
   const user = userEvent.setup()
   const entry = { id: 3, grams: 200, calories: 330, protein: 62, food: { id: 1, name: 'Chicken breast' } }
-  api.getLog.mockResolvedValue({ ...EMPTY_LOG, entries: [entry] })
+  api.getLog.mockImplementation(async (date) => ({ ...EMPTY_LOG, date, entries: [entry] }))
   vi.spyOn(api, 'getProfile').mockResolvedValueOnce(READY).mockRejectedValue(offline())
   vi.spyOn(api, 'addWeight').mockResolvedValue({ id: 1 })
   vi.spyOn(api, 'deleteLog').mockResolvedValue(null)
@@ -102,4 +106,113 @@ it('keeps the stale-targets warning through a later successful log refresh', asy
   await user.click(screen.getByRole('button', { name: 'Remove Chicken breast' }))
   await vi.waitFor(() => expect(api.getLog.mock.calls.length).toBeGreaterThan(logLoads))
   expect(screen.getByRole('alert')).toHaveTextContent(warning)
+})
+
+const YOGURT = { id: 7, name: 'Greek Yogurt', brand: 'Fage', calories: 97, protein: 9, carbs: 3.9, fat: 5, last_grams: 150 }
+// Only the clock is faked, so timers and user events keep working.
+const setClock = (...localTime) => {
+  vi.useFakeTimers({ toFake: ['Date'] })
+  vi.setSystemTime(new Date(...localTime))
+}
+// The section tabs have a "Today" button as well.
+const backToToday = () => within(screen.getByRole('group', { name: 'Day shown' })).getByRole('button', { name: 'Today' })
+const comeBackToTheTab = () => act(() => { document.dispatchEvent(new Event('visibilitychange')) })
+
+it('shows another day and logs food to it', async () => {
+  const user = userEvent.setup()
+  setClock(2026, 11, 11, 12)
+  vi.spyOn(api, 'getProfile').mockResolvedValue(READY)
+  api.recentFoods.mockResolvedValue([YOGURT])
+  vi.spyOn(api, 'addLog').mockResolvedValue({})
+  render(<App />)
+  await screen.findByRole('heading', { name: "Today's log" })
+
+  await user.click(screen.getByRole('button', { name: 'Previous day' }))
+  await user.click(screen.getByRole('button', { name: 'Previous day' }))
+  expect(await screen.findByRole('heading', { name: 'Wed 9 Dec' })).toBeInTheDocument()
+  expect(screen.getByLabelText('Day to show')).toHaveValue('2026-12-09')
+
+  const logLoads = api.getLog.mock.calls.length
+  await user.click(screen.getByRole('button', { name: 'Add again' }))
+  expect(api.addLog).toHaveBeenCalledWith({ date: '2026-12-09', food_id: 7, grams: 150 })
+  expect(await screen.findByText('✓ Added 150 g to Wed 9 Dec')).toBeInTheDocument()
+  await vi.waitFor(() => expect(api.getLog.mock.calls.length).toBeGreaterThan(logLoads))
+  expect(api.getLog).toHaveBeenLastCalledWith('2026-12-09')
+
+  await user.click(backToToday())
+  expect(await screen.findByRole('heading', { name: "Today's log" })).toBeInTheDocument()
+  expect(api.getLog).toHaveBeenLastCalledWith('2026-12-11')
+})
+
+it('removes an entry from the day that is shown', async () => {
+  const user = userEvent.setup()
+  setClock(2026, 11, 11, 12)
+  const entry = { id: 3, grams: 200, calories: 330, protein: 62, food: { id: 1, name: 'Chicken breast' } }
+  api.getLog.mockImplementation(async (date) => ({ ...EMPTY_LOG, date, entries: [entry] }))
+  vi.spyOn(api, 'getProfile').mockResolvedValue(READY)
+  vi.spyOn(api, 'deleteLog').mockResolvedValue(null)
+  render(<App />)
+  await user.click(await screen.findByRole('button', { name: 'Previous day' }))
+  await screen.findByRole('heading', { name: 'Thu 10 Dec' })
+
+  const logLoads = api.getLog.mock.calls.length
+  await user.click(screen.getByRole('button', { name: 'Remove Chicken breast' }))
+  expect(api.deleteLog).toHaveBeenCalledWith(3)
+  await vi.waitFor(() => expect(api.getLog.mock.calls.length).toBeGreaterThan(logLoads))
+  expect(api.getLog).toHaveBeenLastCalledWith('2026-12-10')
+})
+
+it('rolls over to the new day overnight, but never away from a past day the user chose', async () => {
+  const user = userEvent.setup()
+  setClock(2026, 11, 11, 23, 50)
+  vi.spyOn(api, 'getProfile').mockResolvedValue(READY)
+  render(<App />)
+  await screen.findByRole('heading', { name: "Today's log" })
+  expect(api.getLog).toHaveBeenLastCalledWith('2026-12-11')
+
+  vi.setSystemTime(new Date(2026, 11, 12, 0, 5))
+  comeBackToTheTab()
+  await vi.waitFor(() => expect(api.getLog).toHaveBeenLastCalledWith('2026-12-12'))
+  expect(await screen.findByRole('heading', { name: "Today's log" })).toBeInTheDocument()
+
+  await user.click(screen.getByRole('button', { name: 'Previous day' }))
+  expect(await screen.findByRole('heading', { name: 'Fri 11 Dec' })).toBeInTheDocument()
+  const logLoads = api.getLog.mock.calls.length
+  vi.setSystemTime(new Date(2026, 11, 13, 0, 5))
+  comeBackToTheTab()
+  expect(screen.getByLabelText('Day to show')).toHaveValue('2026-12-11')
+  expect(screen.getByRole('heading', { name: 'Fri 11 Dec' })).toBeInTheDocument()
+  expect(api.getLog.mock.calls.length).toBe(logLoads)
+
+  // "Today" now means the day it has become.
+  await user.click(backToToday())
+  await vi.waitFor(() => expect(api.getLog).toHaveBeenLastCalledWith('2026-12-13'))
+})
+
+it('does not show a slow answer for a day the user has already left', async () => {
+  const user = userEvent.setup()
+  setClock(2026, 11, 11, 12)
+  vi.spyOn(api, 'getProfile').mockResolvedValue(READY)
+  render(<App />)
+  await screen.findByRole('heading', { name: "Today's log" })
+
+  let answerYesterday
+  api.getLog.mockImplementationOnce(() => new Promise((resolve) => { answerYesterday = resolve }))
+  await user.click(screen.getByRole('button', { name: 'Previous day' }))
+  await user.click(screen.getByRole('button', { name: 'Previous day' }))
+  expect(await screen.findByRole('heading', { name: 'Wed 9 Dec' })).toBeInTheDocument()
+
+  await act(async () => answerYesterday({ ...EMPTY_LOG, date: '2026-12-10' }))
+  expect(screen.getByRole('heading', { name: 'Wed 9 Dec' })).toBeInTheDocument()
+})
+
+it('refreshes the targets after a weigh-in is removed', async () => {
+  const user = userEvent.setup()
+  api.getWeights.mockResolvedValue([{ id: 2, date: '2026-12-09', weight_kg: 80 }])
+  vi.spyOn(api, 'getProfile').mockResolvedValueOnce(READY).mockRejectedValue(offline())
+  vi.spyOn(api, 'deleteWeight').mockResolvedValue(null)
+  render(<App />)
+  await user.click(await screen.findByRole('button', { name: /^Remove weigh-in from/ }))
+  expect(await screen.findByRole('alert')).toHaveTextContent('Weigh-in removed, but your targets could not be refreshed')
+  expect(api.getProfile).toHaveBeenCalledTimes(2)
 })

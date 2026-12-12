@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest'
-import { api, setSignedOutHandler, toDisplayWeight, toStoredKg, weightLimits } from './api'
+import { api, formatDay, setSignedOutHandler, shiftDate, toDisplayWeight, toStoredKg, weightLimits } from './api'
 
 describe('weight limits', () => {
   it.each(['imperial', 'metric'])('every value the %s form accepts is stored inside the API range', (units) => {
@@ -61,5 +61,42 @@ describe('a session that has ended', () => {
     respond401()
     await expect(api.me()).rejects.toMatchObject({ status: 401 })
     expect(onSignedOut).not.toHaveBeenCalled()
+  })
+})
+
+describe('days', () => {
+  it('steps across month, year and leap-day boundaries', () => {
+    expect(shiftDate('2026-12-01', -1)).toBe('2026-11-30')
+    expect(shiftDate('2026-12-31', 1)).toBe('2027-01-01')
+    expect(shiftDate('2024-03-01', -1)).toBe('2024-02-29')
+  })
+
+  it('names a day briefly, adding the year only when it is not this year', () => {
+    expect(formatDay('2026-12-09', '2026-12-11')).toBe('Wed 9 Dec')
+    expect(formatDay('2025-12-31', '2026-01-01')).toBe('Wed 31 Dec 2025')
+  })
+})
+
+describe('new calls', () => {
+  const answer = (body) => vi.spyOn(globalThis, 'fetch').mockResolvedValue(new Response(JSON.stringify(body)))
+
+  it('edits a log entry with PATCH', async () => {
+    answer({})
+    await api.editLog(3, { grams: 250 })
+    expect(fetch).toHaveBeenCalledWith('/api/log/3', expect.objectContaining({ method: 'PATCH', body: '{"grams":250}' }))
+  })
+
+  it('only limits the weigh-in list when asked to', async () => {
+    answer([])
+    await api.getWeights(7)
+    await api.getWeights()
+    expect(fetch.mock.calls.map(([url]) => url)).toEqual(['/api/weights?limit=7', '/api/weights'])
+  })
+
+  it('asks for recent foods and for a barcode', async () => {
+    answer([])
+    await api.recentFoods()
+    await api.findBarcode('5449000000996')
+    expect(fetch.mock.calls.map(([url]) => url)).toEqual(['/api/foods/recent?limit=10', '/api/foods/barcode/5449000000996'])
   })
 })
