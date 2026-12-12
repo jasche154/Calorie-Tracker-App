@@ -83,8 +83,15 @@ describe('ProfileForm pace labels', () => {
     expect(screen.getByRole('option', { name: 'Moderate (about 0.4 kg a week)' })).toBeInTheDocument()
   })
 
-  it('falls back to the percentage when there is no weight or the amount would read 0.0', () => {
+  it('falls back to the percentage when there is no weight', () => {
     render(<Harness profile={null} />)
     expect(screen.getByRole('option', { name: 'Moderate (0.5% of body weight a week)' })).toBeInTheDocument()
+  })
+
+  it('falls back to the percentage when the amount would read 0.0', () => {
+    // Slow bulk at 40 kg is 0.04 kg a week.
+    render(<Harness profile={{ ...PROFILE, weight_kg: 40, goal: 'bulk' }} initialUnits="metric" />)
+    expect(screen.getByRole('option', { name: 'Slow (0.1% of body weight a week)' })).toBeInTheDocument()
+    expect(screen.getByRole('option', { name: 'Moderate (about 0.1 kg a week)' })).toBeInTheDocument()
   })
 })

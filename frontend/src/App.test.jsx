@@ -30,22 +30,44 @@ it('recovers with Try again once the server is back', async () => {
   expect(screen.queryByRole('alert')).not.toBeInTheDocument()
 })
 
-it('goes to sign-up without a leftover error when the server comes back with no profile', async () => {
+it('does not bring the old outage message back after signing up', async () => {
+  const user = userEvent.setup()
   vi.spyOn(api, 'getProfile').mockRejectedValueOnce(offline()).mockRejectedValue(Object.assign(new Error('No profile yet'), { status: 404 }))
+  vi.spyOn(api, 'calculate').mockResolvedValue(TARGETS)
+  vi.spyOn(api, 'saveProfile').mockResolvedValue(READY)
   render(<App />)
-  await userEvent.click(await screen.findByRole('button', { name: 'Try again' }))
+  await user.click(await screen.findByRole('button', { name: 'Try again' }))
 
+  // Sign-up never shows the banner, so finish it: the stale error would reappear on the ready screen.
   expect(await screen.findByRole('heading', { name: "Let's estimate your targets" })).toBeInTheDocument()
+  await user.type(screen.getByLabelText('Age'), '30')
+  await user.type(screen.getByLabelText('Height (ft)'), '5')
+  await user.type(screen.getByLabelText('(in)'), '10')
+  await user.type(screen.getByLabelText('Weight (lb)'), '176')
+  await user.click(screen.getByRole('button', { name: 'Calculate' }))
+  await user.click(await screen.findByRole('button', { name: 'Save & start tracking' }))
+
+  expect(await screen.findByRole('heading', { name: "Today's log" })).toBeInTheDocument()
   expect(screen.queryByRole('alert')).not.toBeInTheDocument()
 })
 
-it('says the weigh-in was saved when only the targets refresh fails', async () => {
+it('keeps the stale-targets warning through a later successful log refresh', async () => {
+  const user = userEvent.setup()
+  const entry = { id: 3, grams: 200, calories: 330, protein: 62, food: { id: 1, name: 'Chicken breast' } }
+  api.getLog.mockResolvedValue({ ...EMPTY_LOG, entries: [entry] })
   vi.spyOn(api, 'getProfile').mockResolvedValueOnce(READY).mockRejectedValue(offline())
   vi.spyOn(api, 'addWeight').mockResolvedValue({ id: 1 })
+  vi.spyOn(api, 'deleteLog').mockResolvedValue(null)
   render(<App />)
-  await userEvent.type(await screen.findByLabelText('Weight in lb'), '176')
-  await userEvent.click(screen.getByRole('button', { name: 'Log weight' }))
+  await user.type(await screen.findByLabelText('Weight in lb'), '176')
+  await user.click(screen.getByRole('button', { name: 'Log weight' }))
+  const warning = 'Weigh-in saved, but your targets could not be refreshed'
+  expect(await screen.findByRole('alert')).toHaveTextContent(warning)
 
-  expect(await screen.findByRole('alert')).toHaveTextContent('Weigh-in saved, but your targets could not be refreshed')
-  expect(screen.getByRole('heading', { name: "Today's log" })).toBeInTheDocument()
+  // Removing an entry reloads the log, which clears ordinary errors. The targets are still
+  // stale, so this warning has to survive it.
+  const logLoads = api.getLog.mock.calls.length
+  await user.click(screen.getByRole('button', { name: 'Remove Chicken breast' }))
+  await vi.waitFor(() => expect(api.getLog.mock.calls.length).toBeGreaterThan(logLoads))
+  expect(screen.getByRole('alert')).toHaveTextContent(warning)
 })

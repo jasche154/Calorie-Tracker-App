@@ -23,6 +23,16 @@ it('keeps the entry and says why when a delete fails', async () => {
   expect(screen.getByText('Chicken breast')).toBeInTheDocument()
 })
 
+it('drops the delete error once the log has been reloaded', async () => {
+  vi.spyOn(api, 'deleteLog').mockRejectedValue(new Error('Failed to fetch'))
+  const { rerender } = render(<DailyLog log={LOG} targets={TARGETS} onChanged={() => {}} />)
+  await userEvent.click(screen.getByRole('button', { name: 'Remove Chicken breast' }))
+  expect(await screen.findByRole('alert')).toBeInTheDocument()
+
+  rerender(<DailyLog log={{ ...LOG }} targets={TARGETS} onChanged={() => {}} />)
+  expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+})
+
 it('refreshes the log after a successful delete', async () => {
   vi.spyOn(api, 'deleteLog').mockResolvedValue(null)
   const onChanged = vi.fn()
