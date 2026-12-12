@@ -11,8 +11,11 @@ function ResultRow({ food, onAdd }) {
   const [grams, setGrams] = useState(100)
   const [status, setStatus] = useState({ state: 'idle' }) // idle | adding | added | error
 
+  const isAdding = status.state === 'adding'
+
   async function handleSubmit(e) {
     e.preventDefault()
+    if (isAdding) return
     setStatus({ state: 'adding' })
     try {
       await onAdd(food, Number(grams))
@@ -32,16 +35,18 @@ function ResultRow({ food, onAdd }) {
           <span className="muted"> per 100 g</span>
         </div>
         {/* Feedback sits in the row: on a phone the log it changes is off-screen. */}
-        {status.state === 'added' && <div className="food-row__status" role="status">{status.text}</div>}
+        {/* Always mounted: screen readers skip a live region that appears with its text already in it. */}
+        <div className="food-row__status" role="status">{status.state === 'added' ? status.text : ''}</div>
         {status.state === 'error' && <div className="food-row__status error" role="alert">{status.text}</div>}
       </div>
       <form className="food-row__add" onSubmit={handleSubmit}>
         <input
           type="number" min="1" max="5000" step="any" required value={grams} aria-label={`Grams of ${food.name}`}
-          onChange={(e) => setGrams(e.target.value)}
+          onChange={(e) => { setGrams(e.target.value); setStatus({ state: 'idle' }) }}
         />
         <span>g</span>
-        <button type="submit" disabled={status.state === 'adding'}>{status.state === 'adding' ? 'Adding…' : 'Add'}</button>
+        {/* aria-disabled, not disabled: a disabled button drops keyboard focus mid-request. */}
+        <button type="submit" aria-disabled={isAdding}>{isAdding ? 'Adding…' : 'Add'}</button>
       </form>
     </li>
   )
@@ -113,7 +118,8 @@ export default function FoodSearch({ date, onLogged }) {
       {result && result.results.length === 0 && <p className="muted">No foods found. Try a simpler term or add it yourself.</p>}
       {result && (
         <ul className="food-list">
-          {result.results.map((f) => <ResultRow key={f.id} food={f} onAdd={handleAdd} />)}
+          {/* Keyed by query too, so an "Added" note does not carry over to the next search. */}
+          {result.results.map((f) => <ResultRow key={`${result.query}:${f.id}`} food={f} onAdd={handleAdd} />)}
         </ul>
       )}
 
