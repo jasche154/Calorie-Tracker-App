@@ -59,7 +59,13 @@ Review the generated file in `migrations/versions/` and commit it with the model
   set means the defaults (everything, beginner, 3 days, bodyweight only), so onboarding can be skipped.
 - `GET /plan`: the stored plan with each exercise's display data, the person's thumb, and the next
   targets from their own log. It is rebuilt when what it was built from changes (preferences, profile
-  goal, turning 18) or on `POST /plan/rebuild`, which also undoes swaps.
-- `POST /plan/slots/{slot_id}/swap`: the next exercise that slot has not shown yet; 409 when none is left.
+  goal, turning 18). A rebuild keeps each swap where the new plan has the same day and pattern and the
+  exercise still fits; when it cannot, or the days change, `rebuilt_because` says why in one line
+  (`built_at` identifies the build, so a screen can show it once). `POST /plan/rebuild` starts over.
+  If every lift that fits was thumbed down, the plan is built with some of them back and a note says so.
+- `POST /plan/slots/{slot_id}/swap` with `{"exercise_id": <the one being replaced>}`: the next exercise
+  that slot has not shown yet; 409 when none is left or the plan no longer has that exercise there.
 - `PUT /exercises/{id}/rating`: `up`, `down` or `null`. A thumbs-down swaps the exercise out of the plan.
+  `GET /ratings` lists every thumb, so one can be cleared without the exercise being in the plan.
 - `POST/GET /sessions`, `DELETE /sessions/{id}`, `GET /consistency`: the workout log. Weights are kg.
+  At most 10 workouts a day and 5,000 in all per person (409 beyond that).
