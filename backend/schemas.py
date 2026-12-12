@@ -164,9 +164,11 @@ class EvidenceStatus(BaseModel):
     # The last refresh in which everything worked. The last attempt is reported separately,
     # so a library that keeps failing to update does not look up to date.
     last_refreshed_at: datetime | None
+    # The last attempt that has ended, so its findings stay up while a retry runs.
     last_attempt_at: datetime | None
-    last_attempt_status: Literal["running", "ok", "partial", "failed"] | None
-    failing_topics: list[str]
+    last_attempt_status: Literal["ok", "partial", "failed"] | None
+    failing_topics: list[str]  # could not be searched
+    capped_topics: list[str]  # searched, but there were more results than one search reads
     papers: int
     topics: list[TopicCount]
     turned_away: TurnedAway

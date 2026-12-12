@@ -32,7 +32,7 @@ BASELINE = "0001"
 LOCK_WAIT_MS = 60_000
 
 
-def _database_file(engine: Engine) -> Path | None:
+def database_file(engine: Engine) -> Path | None:
     """The SQLite file behind the engine, or None for in-memory and other databases."""
     name = engine.url.database
     if engine.dialect.name != "sqlite" or not name or name == ":memory:":
@@ -134,7 +134,7 @@ def upgrade(engine: Engine) -> None:
     """Bring the database to the latest schema. Safe to call on every start."""
     config = Config()
     config.set_main_option("script_location", str(MIGRATIONS_DIR))
-    db_file = _database_file(engine)
+    db_file = database_file(engine)
 
     with engine.connect() as connection:
         if not _is_behind(connection, config):

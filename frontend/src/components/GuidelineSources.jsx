@@ -39,9 +39,11 @@ function Guideline({ guideline }) {
 export default function GuidelineSources({ label, guidelineKeys, onClose }) {
   const headingId = useId()
   const headingRef = useRef(null)
-  const [guidelines, setGuidelines] = useState(null) // the ones that loaded; null while loading
-  const [failures, setFailures] = useState([])
+  const [answer, setAnswer] = useState(null) // { wanted, guidelines: the ones that loaded, failures }
   const wanted = guidelineKeys.join(',')
+  // An answer belongs to the keys it was asked for. When the keys change (new targets, same number)
+  // the old guidelines and any alert go at once, not when the new answer arrives.
+  const { guidelines, failures } = answer?.wanted === wanted ? answer : { guidelines: null, failures: [] }
 
   // Opened by a button further up the page: move there, so keyboard and screen reader users land on it.
   useEffect(() => { headingRef.current?.focus() }, [])
@@ -51,8 +53,11 @@ export default function GuidelineSources({ label, guidelineKeys, onClose }) {
     // allSettled: one guideline that fails to load must not hide the others behind the same number.
     Promise.allSettled(wanted.split(',').map((key) => api.getGuideline(key))).then((results) => {
       if (!isCurrent) return
-      setGuidelines(results.filter((r) => r.status === 'fulfilled').map((r) => r.value))
-      setFailures(results.filter((r) => r.status === 'rejected').map((r) => r.reason.message))
+      setAnswer({
+        wanted,
+        guidelines: results.filter((r) => r.status === 'fulfilled').map((r) => r.value),
+        failures: results.filter((r) => r.status === 'rejected').map((r) => r.reason.message),
+      })
     })
     return () => { isCurrent = false }
   }, [wanted])

@@ -5,15 +5,20 @@ or judges findings, and nothing here changes a number the app gives people (that
 guideline_audit.py). Only metadata and links are stored, never abstract text.
 """
 
-from collections.abc import Callable, Iterable
+import sqlite3
+import threading
+from collections.abc import Callable, Iterable, Iterator
+from contextlib import ExitStack, closing, contextmanager
 from dataclasses import dataclass, field
-from datetime import date, datetime, timedelta
+from datetime import date, datetime
+from pathlib import Path
 
-from sqlalchemy import func, or_, true, update
+from sqlalchemy import func, true, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 import evidence
+import migrate
 from models import Paper, PaperTopic, RefreshRun, utcnow
 
 # NLM can add the publication type days after a record appears, so a weekly run looks back 30 days.
@@ -25,9 +30,6 @@ RECHECK_BATCH_SIZE = 200
 # Oldest-checked first, so a large library is re-checked over several runs instead of one endless one.
 RECHECK_LIMIT_PER_RUN = 1000
 MISSING_RUNS_BEFORE_GONE = 3
-# Request deadlines and the paging and re-check caps keep a real run far under this, so a row
-# still "running" after it belongs to a process that died.
-STALE_RUN_AFTER = timedelta(hours=2)
 # SQLite does not enforce column lengths, and these strings come from outside.
 MAX_TITLE_LENGTH = 1000
 MAX_JOURNAL_LENGTH = 300
@@ -87,7 +89,7 @@ def _published(record: dict) -> date | None:
 def _status(screening: dict, previous: str | None) -> str:
     if screening["accepted"]:
         return ACCEPTED
-    was_in_library = previous in (ACCEPTED, RETRACTED)
+    was_in_library = previous in (ACCEPTED, RETRACTED, GONE)
     return RETRACTED if was_in_library and _WITHDRAWN_REASONS & set(screening["reasons"]) else REJECTED
 
 
@@ -178,21 +180,26 @@ def _search_topics(db: Session, search: Search, now: datetime, tally: _Tally) ->
 
 
 def _mark_missing(paper: Paper, now: datetime) -> None:
-    paper.missing_runs += 1
     paper.last_checked_at = now
+    if paper.status == GONE:
+        return
+    paper.missing_runs += 1
     if paper.missing_runs >= MISSING_RUNS_BEFORE_GONE:
         paper.status, paper.tier, paper.reasons = GONE, None, [REASON_GONE]
 
 
 def _recheck_accepted(db: Session, fetch: Fetch, now: datetime, tally: _Tally) -> None:
-    """Look up accepted papers again: one may have been retracted or flagged since it was stored.
+    """Look up stored papers again: one may have been retracted or flagged since it was stored.
 
-    Papers this run's searches already refreshed are skipped. A paper PubMed does not return
-    several runs in a row is no longer available and leaves the library.
+    Papers this run's searches already refreshed are skipped. A paper PubMed does not return,
+    several runs in a row, leaves the library as "gone". It is still looked up after that, so a
+    paper that was only out of reach comes back by itself, with no need to tell a passing fault
+    from a deleted record. A lookup that fails as a whole raises (see evidence.fetch_papers) and is
+    an error here, counting towards nothing.
     """
     stale = (
         db.query(Paper.pmid)
-        .filter(Paper.status == ACCEPTED, Paper.last_checked_at < now)
+        .filter(Paper.status.in_((ACCEPTED, GONE)), Paper.last_checked_at < now)
         .order_by(Paper.last_checked_at, Paper.id)
         .limit(RECHECK_LIMIT_PER_RUN)
     )
@@ -204,8 +211,8 @@ def _recheck_accepted(db: Session, fetch: Fetch, now: datetime, tally: _Tally) -
             rechecked = retracted = not_found = 0
             for paper in db.query(Paper).filter(Paper.pmid.in_(batch)):
                 if paper.pmid not in records:
+                    not_found += paper.status == ACCEPTED  # one already gone is not news again
                     _mark_missing(paper, now)
-                    not_found += 1
                     continue
                 rechecked += 1
                 if _update(paper, records[paper.pmid], now):
@@ -220,27 +227,63 @@ def _recheck_accepted(db: Session, fetch: Fetch, now: datetime, tally: _Tally) -
         tally.not_found += not_found
 
 
-def _claim_run(db: Session, now: datetime, is_due: IsDue | None) -> RefreshRun:
-    """Start a run, unless one is live or (when `is_due` is given) none is due.
+_in_this_process = threading.Lock()
 
-    The UPDATE comes first on purpose: it takes SQLite's write lock, so a second process waits
-    here and then sees the row inserted below. Only one refresh runs at a time, whatever starts it.
-    shortcut: relies on SQLite's single writer; another database needs a row or advisory lock.
+
+def lock_file(db_file: Path) -> Path:
+    return db_file.with_name(f"{db_file.stem}.refresh-lock{db_file.suffix}")
+
+
+@contextmanager
+def _only_one_refresh(db: Session) -> Iterator[None]:
+    """Held for the whole run, so "is a refresh running?" is a fact, not a guess from timestamps.
+
+    Next to a SQLite database file the lock is an exclusive transaction on a small database of its
+    own: every process sees it, and the operating system drops it the moment its holder dies,
+    however it dies. A database with no file (the tests' in-memory one) cannot be shared between
+    processes, so a lock inside this one is enough.
+    shortcut: a server database gets only the in-process lock; give it an advisory lock before running several workers.
     """
-    # A run nobody finished (the process died), or one "started" in the future (the clock was set back).
-    dead = or_(RefreshRun.started_at < now - STALE_RUN_AFTER, RefreshRun.started_at > now)
+    db_file = migrate.database_file(db.get_bind().engine)
+    with ExitStack() as held:
+        if db_file is None:
+            if not _in_this_process.acquire(blocking=False):
+                raise RefreshSkipped(IN_PROGRESS)
+            held.callback(_in_this_process.release)
+        else:
+            lock = held.enter_context(closing(sqlite3.connect(lock_file(db_file), timeout=0, isolation_level=None)))
+            try:
+                lock.execute("BEGIN EXCLUSIVE")
+            except sqlite3.OperationalError as exc:
+                if "locked" not in str(exc):
+                    raise
+                raise RefreshSkipped(IN_PROGRESS) from None
+        yield
+
+
+def _start_run(db: Session, now: datetime, is_due: IsDue | None) -> int:
+    """Record the start of a run and return its id, unless `is_due` is given and says no."""
+    # We hold the refresh lock, so a row still "running" was left by a process that died.
     db.execute(
         update(RefreshRun)
-        .where(RefreshRun.status == RUN_RUNNING, dead)
+        .where(RefreshRun.status == RUN_RUNNING)
         .values(status=RUN_FAILED, finished_at=now, errors=[DIED])
     )
-    is_live = db.query(RefreshRun.id).filter(RefreshRun.status == RUN_RUNNING).first() is not None
-    reason = IN_PROGRESS if is_live else NOT_DUE if is_due is not None and not is_due(db, now) else None
-    if reason:
-        db.commit()  # gives the lock back, and keeps any dead run closed above
-        raise RefreshSkipped(reason)
+    if is_due is not None and not is_due(db, now):
+        db.commit()  # keeps any dead run closed above
+        raise RefreshSkipped(NOT_DUE)
     run = RefreshRun(started_at=now, status=RUN_RUNNING, topics={}, errors=[], capped=[])
     db.add(run)
+    db.commit()
+    return run.id
+
+
+def _finish(db: Session, run_id: int, tally: _Tally, status: str) -> RefreshRun:
+    db.rollback()  # whatever was half done when the run ended is not part of it
+    run = db.get(RefreshRun, run_id)
+    run.topics, run.errors, run.capped = tally.topics, tally.errors, tally.capped
+    run.rechecked, run.retracted, run.not_found = tally.rechecked, tally.retracted, tally.not_found
+    run.status, run.finished_at = status, utcnow()
     db.commit()
     return run
 
@@ -255,28 +298,30 @@ def refresh_library(
     """Search every topic, screen and store what is new, and re-check what was accepted before.
 
     Raises RefreshSkipped when another refresh is live, or when `is_due` is given and says no.
-    Otherwise it always returns a finished run: a topic that fails is recorded in it and the others
-    carry on, and anything unexpected ends the run as failed with the error. Each topic is committed
-    on its own, so the database is never locked while waiting for the network. Running it twice in
-    a row adds nothing.
+    Otherwise the run's row is closed on every way out: a topic that fails is recorded in it and the
+    others carry on, a search cut short by the result cap makes the run partial, and anything
+    unexpected ends it as failed with the error (Ctrl-C too, which is then raised again). Each topic
+    is committed on its own, so the database is never locked while waiting for the network.
+    Running it twice in a row adds nothing.
     """
-    now = utcnow()
-    run = _claim_run(db, now, is_due)
-    tally = _Tally()
-    try:
-        _search_topics(db, search, now, tally)
-        _recheck_accepted(db, fetch, now, tally)
-        status = RUN_FAILED if not tally.topics else RUN_PARTIAL if tally.errors else RUN_OK
-    except Exception as exc:
-        # The row must not stay "running", and what was stored before this still gets its counts.
-        db.rollback()
-        tally.errors.append(f"refresh: {_describe(exc)}")
-        status = RUN_FAILED
-    run.topics, run.errors, run.capped = tally.topics, tally.errors, tally.capped
-    run.rechecked, run.retracted, run.not_found = tally.rechecked, tally.retracted, tally.not_found
-    run.status, run.finished_at = status, utcnow()
-    db.commit()
-    return run
+    with _only_one_refresh(db):
+        now = utcnow()  # read with the lock held: no run that started before this one is still going
+        run_id = _start_run(db, now, is_due)
+        tally = _Tally()
+        try:
+            _search_topics(db, search, now, tally)
+            _recheck_accepted(db, fetch, now, tally)
+            # A search that stopped at the result cap is still a finished search: it is reported
+            # (run.capped, the status page) but not retried, because retrying reads the same first
+            # 1,000 results again, every 6 hours, for as long as the topic is that busy.
+            status = RUN_FAILED if not tally.topics else RUN_PARTIAL if tally.errors else RUN_OK
+            return _finish(db, run_id, tally, status)
+        except BaseException as exc:
+            tally.errors.append(f"refresh: {_describe(exc)}")
+            run = _finish(db, run_id, tally, RUN_FAILED)
+            if isinstance(exc, Exception):
+                return run
+            raise
 
 
 # --- reading the library -------------------------------------------------------------------------
@@ -307,10 +352,11 @@ def _common_reasons(db: Session, limit: int) -> list[tuple[str, int]]:
 
 
 def library_status(db: Session, *, max_reasons: int = 5) -> dict:
-    """`last_refreshed_at` is the last run in which everything worked; the last attempt, with the
-    topics it could not check, is reported next to it so a topic that keeps failing is visible."""
-    last = db.query(RefreshRun).order_by(RefreshRun.started_at.desc(), RefreshRun.id.desc()).first()
-    did_not_finish_everything = last is not None and last.status in (RUN_PARTIAL, RUN_FAILED)
+    """`last_refreshed_at` is the last run in which everything worked. The last attempt that has
+    ended is reported next to it, with the topics it could not check or could not read to the end,
+    so a topic that keeps failing is visible (and stays visible while a retry is running)."""
+    finished = db.query(RefreshRun).filter(RefreshRun.status != RUN_RUNNING)
+    last = finished.order_by(RefreshRun.started_at.desc(), RefreshRun.id.desc()).first()
     by_topic = dict(
         db.query(PaperTopic.topic, func.count())
         .join(Paper)
@@ -322,7 +368,8 @@ def library_status(db: Session, *, max_reasons: int = 5) -> dict:
         "last_refreshed_at": db.query(func.max(RefreshRun.finished_at)).filter(RefreshRun.status == RUN_OK).scalar(),
         "last_attempt_at": last.started_at if last else None,
         "last_attempt_status": last.status if last else None,
-        "failing_topics": [t for t in evidence.TOPICS if t not in last.topics] if did_not_finish_everything else [],
+        "failing_topics": [t for t in evidence.TOPICS if t not in last.topics] if last else [],
+        "capped_topics": list(last.capped) if last else [],
         "accepted": db.query(Paper).filter(Paper.status == ACCEPTED).count(),
         "by_topic": {topic: by_topic.get(topic, 0) for topic in evidence.TOPICS},
         "turned_away": db.query(Paper).filter(Paper.status != ACCEPTED).count(),

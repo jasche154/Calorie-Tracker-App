@@ -1,4 +1,7 @@
+import subprocess
+import sys
 from datetime import date, datetime, timedelta
+from pathlib import Path
 
 import pytest
 from sqlalchemy import create_engine, event
@@ -6,6 +9,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import sessionmaker
 
 import evidence
+import evidence_scheduler
 import evidence_store
 from database import Base, enable_foreign_keys
 from evidence import EvidenceSourceError
@@ -248,14 +252,39 @@ def test_a_paper_pubmed_stops_returning_leaves_the_library_after_three_runs_with
     gone = stored(db, 1)
     assert (gone.status, gone.tier, gone.reasons) == (GONE, None, [evidence_store.REASON_GONE])
     assert [p.pmid for p in evidence_store.list_papers(db, topic=None, limit=10, offset=0)[1]] == ["2"]
-    # It is not asked for again, week after week.
+    # It is still asked for, though no longer counted as news: a paper that was only out of reach
+    # for a while (a fault at PubMed, not a deleted record) must be able to come back by itself.
     pubmed.fetches = []
     assert refresh(db, pubmed).not_found == 0
-    assert pubmed.fetches == [["2"]]
-    # Unless a search finds it again: then it is a paper like any other.
+    assert sorted(pubmed.fetches[0]) == ["1", "2"]
+    assert stored(db, 1).status == GONE
+    pubmed.current["1"] = record(1)
+    assert refresh(db, pubmed).rechecked == 2
+    assert (stored(db, 1).status, stored(db, 1).missing_runs) == (ACCEPTED, 0)
+
+
+def test_a_search_that_finds_a_gone_paper_again_takes_it_back(db):
+    pubmed = FakePubMed({FIRST: [record(1)]})
+    refresh(db, pubmed)
+    pubmed.by_topic = {}
+    for _ in range(3):
+        refresh(db, pubmed)
+    assert stored(db, 1).status == GONE
     pubmed.by_topic = {FIRST: [record(1)]}
     refresh(db, pubmed)
     assert (stored(db, 1).status, stored(db, 1).missing_runs) == (ACCEPTED, 0)
+
+
+def test_a_paper_that_left_and_comes_back_retracted_is_recorded_as_retracted(db):
+    pubmed = FakePubMed({FIRST: [record(1)]})
+    refresh(db, pubmed)
+    pubmed.by_topic = {}
+    for _ in range(evidence_store.MISSING_RUNS_BEFORE_GONE):
+        refresh(db, pubmed)
+    assert stored(db, 1).status == GONE
+    pubmed.by_topic = {FIRST: [record(1, retracted=True)]}
+    refresh(db, pubmed)
+    assert (stored(db, 1).status, stored(db, 1).reasons) == (RETRACTED, [evidence.REASON_RETRACTED])
 
 
 def test_one_answer_starts_the_count_of_missing_runs_again(db):
@@ -409,12 +438,133 @@ def test_a_run_started_in_the_future_is_a_clock_change_not_a_live_run(db):
 
 # --- one refresh at a time, whoever starts it --------------------------------------------------------
 def test_no_refresh_starts_while_another_is_live_even_when_forced(db):
-    add_run(db, started_ago=timedelta(minutes=10), status=evidence_store.RUN_RUNNING)
-    pubmed = FakePubMed({FIRST: [record(1)]})
-    with pytest.raises(RefreshSkipped) as skipped:
-        refresh(db, pubmed)  # no is_due: this is what --force does
-    assert skipped.value.reason == evidence_store.IN_PROGRESS
-    assert pubmed.searches == [] and db.query(RefreshRun).count() == 1 and db.query(Paper).count() == 0
+    second = FakePubMed({FIRST: [record(9)]})
+    reasons = []
+
+    def search(topic, *, days):
+        if topic == FIRST:  # mid-run
+            with pytest.raises(RefreshSkipped) as skipped:
+                refresh(db, second)  # no is_due: this is what --force does
+            reasons.append(skipped.value.reason)
+        return []
+
+    assert refresh_library(db, search=search, fetch=lambda pmids: []).status == evidence_store.RUN_OK
+    assert reasons == [evidence_store.IN_PROGRESS] and second.searches == []
+    assert db.query(RefreshRun).count() == 1 and db.query(Paper).count() == 0
+
+
+def test_a_row_left_running_minutes_ago_does_not_hold_the_next_refresh_off(db):
+    # Nobody holds the refresh lock, so nobody is running, whatever the row says and however recent it is.
+    left = add_run(db, started_ago=timedelta(minutes=10), status=evidence_store.RUN_RUNNING)
+    run = refresh(db, FakePubMed({FIRST: [record(1)]}))
+    db.refresh(left)
+    assert (run.status, left.status, left.errors) == (evidence_store.RUN_OK, evidence_store.RUN_FAILED, [evidence_store.DIED])
+
+
+def test_a_live_run_is_never_taken_for_dead_because_two_clocks_disagree(two_sessions, monkeypatch):
+    # The other caller read the time before we did: to it, our run "started in the future".
+    ours, theirs = two_sessions
+    time_now = [START + timedelta(hours=1)]
+    monkeypatch.setattr(evidence_store, "utcnow", lambda: time_now[0])
+    seen = []
+
+    def search(topic, *, days):
+        if topic == FIRST:
+            time_now[0] = START
+            with pytest.raises(RefreshSkipped) as skipped:
+                refresh(theirs, FakePubMed())
+            seen.append((skipped.value.reason, [r.status for r in theirs.query(RefreshRun)]))
+        return []
+
+    run = refresh_library(ours, search=search, fetch=lambda pmids: [])
+    assert seen == [(evidence_store.IN_PROGRESS, [evidence_store.RUN_RUNNING])]
+    assert (run.status, ours.query(RefreshRun).count()) == (evidence_store.RUN_OK, 1)
+
+
+HOLD_THE_LOCK = (
+    "import sqlite3, sys, time; lock = sqlite3.connect(sys.argv[1], isolation_level=None); "
+    "lock.execute('BEGIN EXCLUSIVE'); print('held', flush=True); time.sleep(120)"
+)
+
+
+def test_a_refresh_in_another_process_holds_us_off_until_that_process_ends_however_it_ends(two_sessions):
+    ours, _ = two_sessions
+    lock = evidence_store.lock_file(Path(ours.get_bind().url.database))
+    left = add_run(ours, started_ago=timedelta(minutes=1), status=evidence_store.RUN_RUNNING)
+    other = subprocess.Popen([sys.executable, "-c", HOLD_THE_LOCK, str(lock)], stdout=subprocess.PIPE, text=True)
+    try:
+        assert other.stdout.readline().strip() == "held"
+        with pytest.raises(RefreshSkipped) as skipped:
+            refresh(ours, FakePubMed())
+        ours.refresh(left)
+        assert (skipped.value.reason, left.status) == (evidence_store.IN_PROGRESS, evidence_store.RUN_RUNNING)
+    finally:
+        other.kill()  # no chance to tidy up: the operating system gives the lock back
+        other.wait()
+        other.stdout.close()
+    assert refresh(ours, FakePubMed()).status == evidence_store.RUN_OK
+    ours.refresh(left)
+    assert left.status == evidence_store.RUN_FAILED
+
+
+def test_a_broken_lock_file_is_an_error_not_a_refresh_in_progress(two_sessions, monkeypatch):
+    ours, _ = two_sessions
+
+    class Broken:
+        def execute(self, sql):
+            raise evidence_store.sqlite3.OperationalError("disk I/O error")
+
+        def close(self):
+            pass
+
+    monkeypatch.setattr(evidence_store.sqlite3, "connect", lambda *args, **kwargs: Broken())
+    with pytest.raises(evidence_store.sqlite3.OperationalError, match="disk I/O error"):
+        refresh(ours, FakePubMed())
+
+
+# --- the run's row is closed on every way out --------------------------------------------------------
+def test_ctrl_c_closes_the_run_as_failed_keeps_its_counts_and_still_stops_the_program(db):
+    def search(topic, *, days):
+        if topic == SECOND:
+            raise KeyboardInterrupt
+        return [record(1)] if topic == FIRST else []
+
+    with pytest.raises(KeyboardInterrupt):
+        refresh_library(db, search=search, fetch=lambda pmids: [])
+    run = db.query(RefreshRun).one()
+    assert (run.status, run.errors, run.finished_at is not None) == (evidence_store.RUN_FAILED, ["refresh: KeyboardInterrupt: "], True)
+    assert run.topics == {FIRST: {"found": 1, "accepted": 1, "rejected": 0}}
+    # The lock went back too: the next refresh is not held off.
+    assert refresh(db, FakePubMed()).status == evidence_store.RUN_OK
+
+
+def test_a_failure_while_closing_the_run_still_closes_it(db, monkeypatch):
+    finish, calls = evidence_store._finish, []
+
+    def failing_once(db, run_id, tally, status):
+        calls.append(status)
+        if len(calls) == 1:
+            raise RuntimeError("database is locked")
+        return finish(db, run_id, tally, status)
+
+    monkeypatch.setattr(evidence_store, "_finish", failing_once)
+    run = refresh(db, FakePubMed({FIRST: [record(1)]}))
+    assert calls == [evidence_store.RUN_OK, evidence_store.RUN_FAILED]
+    assert (run.status, run.errors) == (evidence_store.RUN_FAILED, ["refresh: RuntimeError: database is locked"])
+    assert run.finished_at is not None and run.topics[FIRST]["accepted"] == 1
+
+
+def test_a_run_that_could_not_be_closed_at_all_does_not_block_the_next(db, monkeypatch):
+    def cannot_write(*args):
+        raise RuntimeError("database is locked")
+
+    with monkeypatch.context() as broken:
+        broken.setattr(evidence_store, "_finish", cannot_write)
+        with pytest.raises(RuntimeError):
+            refresh(db, FakePubMed())
+    assert db.query(RefreshRun).one().status == evidence_store.RUN_RUNNING
+    assert refresh(db, FakePubMed()).status == evidence_store.RUN_OK
+    assert [r.status for r in db.query(RefreshRun).order_by(RefreshRun.id)] == [evidence_store.RUN_FAILED, evidence_store.RUN_OK]
 
 
 def test_a_refresh_that_is_not_due_does_not_start_but_still_closes_dead_runs(db):
@@ -498,7 +648,29 @@ def test_a_search_cut_short_by_the_result_cap_is_recorded_in_the_run(db):
     cut_short = evidence.SearchResults([record(1)])
     cut_short.truncated = True
     run = refresh_library(db, search=lambda topic, *, days: cut_short if topic == SECOND else [], fetch=lambda pmids: [])
+    # Reported, but a finished run: trying again would only read the same first results again.
     assert (run.capped, run.status, run.errors) == ([SECOND], evidence_store.RUN_OK, [])
+    status = evidence_store.library_status(db)
+    assert (status["capped_topics"], status["failing_topics"]) == ([SECOND], [])
+    assert status["last_refreshed_at"] == run.finished_at
+    assert stored(db, 1).status == ACCEPTED  # what was read is kept
+
+
+def test_a_topic_that_is_always_cut_short_neither_widens_the_search_nor_brings_the_next_run_forward(db, clock):
+    cut_short = evidence.SearchResults([record(1)])
+    cut_short.truncated = True
+    windows = []
+
+    def search(topic, *, days):
+        windows.append(days)
+        return cut_short if topic == SECOND else []
+
+    for _ in range(3):
+        run = refresh_library(db, search=search, fetch=lambda pmids: [record(1)])
+        assert (run.status, run.capped) == (evidence_store.RUN_OK, [SECOND])
+        clock.now += timedelta(days=7)
+    assert set(windows) == {30}
+    assert not evidence_scheduler.is_due(db, run.started_at + timedelta(hours=7))
 
 
 # --- what is stored is ours, not whatever the source sent --------------------------------------------
@@ -527,7 +699,7 @@ def test_status_counts_everything_no_longer_accepted_and_only_the_commonest_reas
     assert dict(evidence_store.library_status(db)["reasons"])[evidence.REASON_RETRACTED] == 1
 
 
-def test_status_reports_the_last_attempt_next_to_the_last_complete_refresh(db):
+def test_status_reports_the_last_attempt_next_to_the_last_complete_refresh(db, clock):
     assert evidence_store.library_status(db)["last_attempt_at"] is None
     complete = refresh(db, FakePubMed({FIRST: [record(1)]}))
     pubmed = FakePubMed({SECOND: EvidenceSourceError("timeout"), THIRD: RuntimeError("odd")})
@@ -536,5 +708,10 @@ def test_status_reports_the_last_attempt_next_to_the_last_complete_refresh(db):
     assert status["last_refreshed_at"] == complete.finished_at  # the partial run is not "last updated"
     assert (status["last_attempt_at"], status["last_attempt_status"]) == (partial.started_at, evidence_store.RUN_PARTIAL)
     assert status["failing_topics"] == [SECOND, THIRD]
+    # A retry that is still running says nothing yet: what the last finished run found stays up.
+    add_run(db, started_ago=START - clock.now - timedelta(seconds=30), status=evidence_store.RUN_RUNNING)
+    during_retry = evidence_store.library_status(db)
+    assert (during_retry["last_attempt_status"], during_retry["failing_topics"]) == (evidence_store.RUN_PARTIAL, [SECOND, THIRD])
+    assert during_retry["last_attempt_at"] == partial.started_at
     refresh(db, FakePubMed())
     assert evidence_store.library_status(db)["failing_topics"] == []

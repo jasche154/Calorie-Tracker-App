@@ -25,7 +25,7 @@ def find_problems(records: list[dict], papers: dict[str, dict]) -> list[str]:
             where = f"{record['key']} / PMID {source['pmid']}"
             paper = papers.get(source["pmid"])
             if paper is None:
-                problems.append(f"{where}: NCBI has no such record")
+                problems.append(f"{where}: NCBI returned no record")
                 continue
             if paper["retracted"] or paper["expression_of_concern"]:
                 problems.append(f"{where}: retracted or under an expression of concern")

@@ -9,10 +9,13 @@ Needs network access. Exits 1 when no topic could be searched.
 """
 
 import argparse
+import sqlite3
 import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+
+from sqlalchemy.exc import OperationalError
 
 import database
 import evidence_scheduler
@@ -36,6 +39,14 @@ def main(argv: list[str] | None = None) -> int:
         except evidence_store.RefreshSkipped as skipped:
             print(SKIPPED[skipped.reason])
             return 0
+        except (OperationalError, sqlite3.Error) as exc:
+            # Typically "database is locked": the app was writing at that moment. sqlite3.Error is
+            # what the refresh lock's own file raises (for example a folder that cannot be written to).
+            reason = str(getattr(exc, "orig", exc))
+            # Only a lock passes by itself; a folder that cannot be written to does not.
+            retry = " Try again in a moment." if "locked" in reason else ""
+            print(f"The database could not be written to, so nothing was refreshed ({reason}).{retry}")
+            return 1
         for topic, counts in run.topics.items():
             capped = " (stopped at the result cap)" if topic in run.capped else ""
             print(f"{topic}: {counts['found']} found, {counts['accepted']} accepted, {counts['rejected']} turned away{capped}")
