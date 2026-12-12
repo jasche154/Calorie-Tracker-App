@@ -8,15 +8,15 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 from sqlalchemy.exc import IntegrityError
 
-import models  # noqa: F401  (registers tables on Base.metadata)
-from database import Base, engine
+import migrate
+from database import engine
 from routers import foods, logs, profile
 
 logger = logging.getLogger(__name__)
 
 FRONTEND_ORIGINS = os.getenv("FRONTEND_ORIGINS", "http://localhost:5173,http://127.0.0.1:5173").split(",")
 
-Base.metadata.create_all(bind=engine)
+migrate.upgrade(engine)
 
 app = FastAPI(title="Calorie Tracker API")
 app.add_middleware(
