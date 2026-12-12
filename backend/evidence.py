@@ -55,7 +55,10 @@ DEFAULT_EMAIL = "noreply@example.com"
 REQUESTS_PER_SECOND = 3
 REQUESTS_PER_SECOND_WITH_KEY = 10
 DEFAULT_DAYS = 7
-MAX_RESULTS = 100  # per topic per search; a weekly window is far below this
+MAX_RESULTS = 100  # ids per esearch page
+# Hard stop for one topic search. A 30-day window is far below this; a query that matches more
+# is too broad to be useful, and paging without a limit would hammer NCBI.
+MAX_TOTAL_RESULTS = 1000
 UNKNOWN_ID_MESSAGE = "Invalid uid"
 SUMMARY_BATCH_SIZE = 200  # ids per esummary GET, keeps the URL well under server limits
 
@@ -176,17 +179,17 @@ def _request(endpoint: str, params: dict) -> dict:
 def _iso_date(sort_date: str | None) -> str | None:
     """'2018/03/01 00:00' -> '2018-03-01'."""
     day = (sort_date or "").split(" ")[0].replace("/", "-")
-    return day if len(day) == len("YYYY-MM-DD") and day.replace("-", "").isdigit() else None
+    return day if len(day) == len("YYYY-MM-DD") and _is_ascii_digits(day.replace("-", "")) else None
 
 
-def _is_pmid(value: str) -> bool:
-    # isdigit() alone also accepts characters such as "²" and Arabic-Indic digits.
+def _is_ascii_digits(value: str) -> bool:
+    # isdigit() alone also accepts characters such as "²" (which int() rejects) and Arabic-Indic digits.
     return value.isascii() and value.isdigit()
 
 
 def _parse_summary(doc: dict) -> dict:
     pmid = str(doc["uid"])
-    if not _is_pmid(pmid):
+    if not _is_ascii_digits(pmid):
         raise EvidenceSourceError(f"NCBI esummary returned a record with a malformed id: {pmid!r}")
     published = _iso_date(doc.get("sortpubdate"))
     year_text = (doc.get("pubdate") or published or "")[:4]
@@ -197,7 +200,7 @@ def _parse_summary(doc: dict) -> dict:
         "pmid": pmid,
         "title": html.unescape(doc.get("title") or "").strip(),
         "journal": (doc.get("fulljournalname") or doc.get("source") or "").strip() or None,
-        "year": int(year_text) if year_text.isdigit() else None,
+        "year": int(year_text) if _is_ascii_digits(year_text) else None,
         "published": published,
         "publication_types": publication_types,
         "doi": doi or None,
@@ -209,7 +212,7 @@ def _parse_summary(doc: dict) -> dict:
 
 def _clean_pmids(pmids: Iterable[str | int]) -> list[str]:
     ids = list(dict.fromkeys(str(p).strip() for p in pmids))
-    bad = [p for p in ids if not _is_pmid(p)]
+    bad = [p for p in ids if not _is_ascii_digits(p)]
     if bad:
         raise ValueError(f"PMIDs must be numeric, got {bad[:5]}")
     return ids
@@ -252,33 +255,55 @@ def build_search_term(topic: str) -> str:
     return f"({TOPICS[topic]}) AND {PUBLICATION_TYPE_FILTER} AND {LANGUAGE_FILTER} {HUMAN_FILTER}"
 
 
-def search_new_papers(topic: str, *, days: int = DEFAULT_DAYS) -> list[dict]:
-    """Guidelines, meta-analyses and systematic reviews on a topic that entered PubMed in the last `days` days.
-
-    Returns unscreened paper records; pass them through screen() or rank(). NLM can add the publication
-    type some days after a record appears, so a weekly job should search a wider window than its
-    interval (e.g. days=30) and de-duplicate by pmid. Raises EvidenceSourceError when NCBI cannot be
-    reached or answers with something unexpected, ValueError on an unknown topic or days < 1.
-    """
-    term = build_search_term(topic)
-    if days < 1:
-        raise ValueError("days must be at least 1")
+def _search_page(topic: str, term: str, days: int, retstart: int) -> tuple[list[str], int]:
+    """One page of matching PMIDs and the total number of matches NCBI reports."""
     payload = _request(
-        "esearch.fcgi", {"term": term, "datetype": "edat", "reldate": days, "retmax": MAX_RESULTS}
+        "esearch.fcgi",
+        {"term": term, "datetype": "edat", "reldate": days, "retmax": MAX_RESULTS, "retstart": retstart},
     )
     try:
         result = payload["esearchresult"]
         ids = [str(pmid) for pmid in result["idlist"]]
         not_understood = result.get("errorlist") or {}
         problems = {kind: terms for kind, terms in not_understood.items() if terms}
+        count = str(result.get("count", len(ids)))
     except (KeyError, TypeError, AttributeError) as exc:
         raise EvidenceSourceError(f"NCBI esearch response had an unexpected shape: {exc!r}") from exc
     if problems:
         # NCBI still answers 200 with fewer (or no) ids when it cannot parse part of the query.
         # Treating that as "nothing new" would hide a broken topic query for good.
         raise EvidenceSourceError(f"NCBI did not understand part of the {topic!r} query: {problems}")
-    if len(ids) >= MAX_RESULTS:
-        logger.warning("Search for %r hit the %d result cap; some papers were left out", topic, MAX_RESULTS)
+    if not _is_ascii_digits(count):
+        raise EvidenceSourceError(f"NCBI esearch reported a malformed result count: {count!r}")
+    return ids, int(count)
+
+
+def search_new_papers(topic: str, *, days: int = DEFAULT_DAYS) -> list[dict]:
+    """Guidelines, meta-analyses and systematic reviews on a topic that entered PubMed in the last `days` days.
+
+    Returns unscreened paper records; pass them through screen() or rank(). NLM can add the publication
+    type some days after a record appears, so a weekly job should search a wider window than its
+    interval (e.g. days=30) and de-duplicate by pmid. Pages through the results until every match
+    NCBI reports is read, up to MAX_TOTAL_RESULTS. Raises EvidenceSourceError when NCBI cannot be
+    reached or answers with something unexpected, ValueError on an unknown topic or days < 1.
+    """
+    term = build_search_term(topic)
+    if days < 1:
+        raise ValueError("days must be at least 1")
+    ids: list[str] = []
+    for retstart in range(0, MAX_TOTAL_RESULTS, MAX_RESULTS):
+        page, count = _search_page(topic, term, days, retstart)
+        ids.extend(page)
+        # An empty page ends it too: the count can shrink between requests.
+        if not page or retstart + MAX_RESULTS >= count:
+            break
+    else:
+        logger.warning(
+            "Search for %r matched %d papers, over the %d result cap; the rest were left out",
+            topic, count, MAX_TOTAL_RESULTS,
+        )
+    # The same id can show up on two pages when the result set shifts between requests.
+    ids = list(dict.fromkeys(ids))
     return fetch_papers(ids) if ids else []
 
 
@@ -322,7 +347,7 @@ def screen(paper: dict) -> dict:
 def _rank_key(paper: dict) -> tuple[int, int, int]:
     published = paper.get("published") or f"{paper.get('year') or 0:04d}-00-00"
     pmid = str(paper.get("pmid") or "")
-    return (TIERS.index(paper["tier"]), -int(published.replace("-", "")), -(int(pmid) if pmid.isdigit() else 0))
+    return (TIERS.index(paper["tier"]), -int(published.replace("-", "")), -(int(pmid) if _is_ascii_digits(pmid) else 0))
 
 
 def rank(papers: Iterable[dict]) -> list[dict]:

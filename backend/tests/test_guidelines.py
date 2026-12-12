@@ -207,6 +207,41 @@ def test_propose_update_refuses_values_outside_the_safe_range(key, new_value):
     assert guideline == before
 
 
+def test_every_ordered_group_names_real_guidelines_that_are_in_order_today():
+    values = {g["key"]: g["value"] for g in GUIDELINES}
+    for group in guidelines.ORDERED_GROUPS:
+        in_order = [values[key] for key in group]
+        assert in_order == sorted(set(in_order))
+
+
+@pytest.mark.parametrize("key, new_value", [
+    ("cut_pace_slow", 0.005),  # inside its own safe range, but equal to the moderate pace
+    ("cut_pace_moderate", 0.0025),  # equal to slow
+    ("bulk_pace_moderate", 0.005),  # equal to aggressive
+    ("bulk_pace_aggressive", 0.0025),  # equal to moderate
+    ("weekly_hard_sets_per_muscle_beginner", 12),  # equal to intermediate
+    ("weekly_hard_sets_per_muscle_advanced", 10),  # below intermediate
+])
+def test_propose_update_refuses_a_value_that_breaks_an_ordered_group(key, new_value):
+    guideline = get(key)
+    assert guideline["safe_min"] <= new_value <= guideline["safe_max"]
+    with pytest.raises(ValueError, match="order"):
+        propose_update(guideline, new_value)
+
+
+def test_propose_update_allows_a_change_that_keeps_the_group_in_order():
+    assert propose_update(get("cut_pace_slow"), 0.003)["value"] == 0.003
+    assert propose_update(get("bulk_pace_moderate"), 0.003)["value"] == 0.003
+
+
+def test_the_order_is_checked_against_the_current_values_passed_in():
+    # Once moderate has moved up to 0.007, slow may go to 0.005, and aggressive may not drop to 0.006.
+    current = [{**g, "value": 0.007} if g["key"] == "cut_pace_moderate" else g for g in GUIDELINES]
+    assert propose_update(get("cut_pace_slow"), 0.005, others=current)["value"] == 0.005
+    with pytest.raises(ValueError, match="order"):
+        propose_update(get("cut_pace_aggressive"), 0.006, others=current)
+
+
 def test_automatic_updates_can_never_lower_a_calorie_floor():
     for key in ("min_calories_male", "min_calories_female"):
         floor = get(key)

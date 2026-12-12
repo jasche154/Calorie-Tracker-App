@@ -84,7 +84,10 @@ class FakeNcbi:
         request = httpx.Request("GET", url, params=kwargs["params"])
         if self.text is not None:
             return httpx.Response(self.status, text=self.text, request=request)
-        return httpx.Response(self.status, json=self.payloads[endpoint], request=request)
+        payload = self.payloads[endpoint]
+        # A function answers by request, e.g. a different page of ids for each retstart.
+        payload = payload(kwargs["params"]) if callable(payload) else payload
+        return httpx.Response(self.status, json=payload, request=request)
 
     def params(self, endpoint):
         return [params for name, params in self.calls if name == endpoint]
@@ -165,12 +168,57 @@ def test_every_advice_area_has_a_topic():
     }
 
 
-def test_search_warns_when_the_result_cap_is_hit(monkeypatch, caplog):
+def paged_search(all_ids):
+    """Answers esearch like NCBI: the page at `retstart`, plus the total count."""
+    def answer(params):
+        page = all_ids[params["retstart"] : params["retstart"] + params["retmax"]]
+        return {"esearchresult": {"count": str(len(all_ids)), "idlist": page}}
+    return answer
+
+
+def summaries_for_any_id(params):
+    return esummary(*({**MORTON, "uid": uid} for uid in params["id"].split(",")))
+
+
+def test_search_pages_until_every_reported_match_is_read(monkeypatch, caplog):
     monkeypatch.setattr(evidence, "MAX_RESULTS", 2)
-    use(monkeypatch, search=ESEARCH, summary=esummary(MORTON, RETRACTED))
+    all_ids = [str(n) for n in range(1, 6)]
+    fake = use(monkeypatch, search=paged_search(all_ids), summary=summaries_for_any_id)
     with caplog.at_level("WARNING", logger="evidence"):
-        search_new_papers("protein_intake")
+        papers = search_new_papers("protein_intake")
+    assert [p["pmid"] for p in papers] == all_ids
+    assert [s["retstart"] for s in fake.params("esearch.fcgi")] == [0, 2, 4]
+    assert "result cap" not in caplog.text
+
+
+def test_search_does_not_ask_for_a_page_past_the_last_one(monkeypatch):
+    monkeypatch.setattr(evidence, "MAX_RESULTS", 2)
+    fake = use(monkeypatch, search=paged_search(["1", "2", "3", "4"]), summary=summaries_for_any_id)
+    assert len(search_new_papers("protein_intake")) == 4
+    assert [s["retstart"] for s in fake.params("esearch.fcgi")] == [0, 2]
+
+
+def test_search_stops_at_the_hard_cap_and_says_so(monkeypatch, caplog):
+    monkeypatch.setattr(evidence, "MAX_RESULTS", 2)
+    monkeypatch.setattr(evidence, "MAX_TOTAL_RESULTS", 4)
+    fake = use(monkeypatch, search=paged_search([str(n) for n in range(1, 10)]), summary=summaries_for_any_id)
+    with caplog.at_level("WARNING", logger="evidence"):
+        papers = search_new_papers("protein_intake")
+    assert [p["pmid"] for p in papers] == ["1", "2", "3", "4"]
+    assert len(fake.params("esearch.fcgi")) == 2
     assert "result cap" in caplog.text
+
+
+def test_search_stops_on_an_empty_page_and_drops_ids_repeated_across_pages(monkeypatch):
+    monkeypatch.setattr(evidence, "MAX_RESULTS", 2)
+    pages = {0: ["1", "2"], 2: ["2", "3"], 4: []}  # the result set shifted, then shrank
+
+    def search(params):
+        return {"esearchresult": {"count": "9", "idlist": pages[params["retstart"]]}}
+
+    fake = use(monkeypatch, search=search, summary=summaries_for_any_id)
+    assert [p["pmid"] for p in search_new_papers("protein_intake")] == ["1", "2", "3"]
+    assert len(fake.params("esearch.fcgi")) == 3
 
 
 @pytest.mark.parametrize("kwargs", [{"topic": "astrology"}, {"topic": "fibre", "days": 0}])
@@ -220,6 +268,14 @@ def test_sparse_summary_still_parses(monkeypatch):
     }]
 
 
+@pytest.mark.parametrize("field", ["pubdate", "sortpubdate"])
+def test_digits_that_are_not_ascii_are_not_read_as_a_date(monkeypatch, field):
+    # "²⁰²⁴".isdigit() is True but int("²⁰²⁴") raises.
+    use(monkeypatch, summary=esummary({"uid": "1", field: "²⁰²⁴/01/01 00:00"}))
+    (parsed,) = fetch_papers(["1"])
+    assert parsed["year"] is None and parsed["published"] is None
+
+
 def test_ids_ncbi_does_not_know_are_left_out_with_a_warning(monkeypatch, caplog):
     use(monkeypatch, summary=esummary(MORTON, UNKNOWN_ID))
     with caplog.at_level("WARNING", logger="evidence"):
@@ -260,6 +316,8 @@ def test_fetch_rejects_non_numeric_ids(monkeypatch):
     {"search": {"error": "API rate limit exceeded"}},
     {"search": {"esearchresult": {"ERROR": "Invalid db name"}}},
     {"search": {"esearchresult": None}},
+    {"search": {"esearchresult": {"count": "many", "idlist": ["1"]}}},
+    {"search": {"esearchresult": {"count": "²", "idlist": ["1"]}}},
     # 200 with a reduced id list because part of the query was not understood:
     {"search": {"esearchresult": {"idlist": [], "errorlist": {"phrasesnotfound": ["protien"], "fieldsnotfound": []}}}},
     {"search": {"esearchresult": {"idlist": ["1"], "errorlist": {"phrasesnotfound": [], "fieldsnotfound": ["ptt"]}}}},
