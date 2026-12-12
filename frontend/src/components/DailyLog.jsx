@@ -1,3 +1,4 @@
+import { useState } from 'react'
 import { api } from '../api'
 
 const BARS = [
@@ -24,9 +25,16 @@ function ProgressBar({ label, value, target, unit }) {
 }
 
 export default function DailyLog({ log, targets, onChanged }) {
+  const [error, setError] = useState('')
+
   async function handleDelete(id) {
-    await api.deleteLog(id)
-    onChanged()
+    setError('')
+    try {
+      await api.deleteLog(id)
+      onChanged()
+    } catch (err) {
+      setError(`Could not remove that entry: ${err.message}`)
+    }
   }
   const remaining = Math.round(targets.calories.value - log.totals.calories)
 
@@ -54,6 +62,7 @@ export default function DailyLog({ log, targets, onChanged }) {
           ))}
         </ul>
       )}
+      {error && <p className="error" role="alert">{error}</p>}
     </section>
   )
 }

@@ -41,33 +41,41 @@ export default function App() {
   }
 
   const refreshLog = useCallback(() => {
-    api.getLog(date).then(setLog).catch((err) => setError(err.message))
+    api.getLog(date).then((l) => { setLog(l); setError('') }).catch((err) => setError(err.message))
     setRefreshKey((k) => k + 1)
   }, [date])
 
-  useEffect(() => {
+  const loadProfile = () => {
     api.getProfile()
-      .then(applyProfile)
+      .then((data) => { setError(''); applyProfile(data) })
       .catch((err) => {
         if (err.status === 404) setStatus('onboarding')
         else { setError(err.message); setStatus('error') }
       })
-  }, [])
+  }
+  useEffect(loadProfile, [])
 
   useEffect(() => {
     if (status === 'ready') api.getLog(date).then(setLog).catch((err) => setError(err.message))
   }, [status, date])
 
   const handleWeightLogged = async () => {
-    applyProfile(await api.getProfile())
     setRefreshKey((k) => k + 1)
+    try {
+      applyProfile(await api.getProfile())
+    } catch (err) {
+      setError(`Weigh-in saved, but your targets could not be refreshed: ${err.message}`)
+    }
   }
 
   if (status === 'loading') return <main className="shell"><p className="muted">Loading…</p></main>
   if (status === 'error') {
     return (
       <main className="shell">
-        <p className="error" role="alert">Can't reach the API: {error}. Is the backend running on port 8000?</p>
+        <p className="error" role="alert">Can't reach the app's server right now.</p>
+        <p className="muted">Your data is safe. Make sure the server is running, then try again.</p>
+        <button type="button" onClick={() => { setStatus('loading'); loadProfile() }}>Try again</button>
+        <p className="muted small">Details: {error}</p>
       </main>
     )
   }
