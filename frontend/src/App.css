@@ -20,7 +20,7 @@ button:disabled { opacity: 0.5; cursor: progress; }
 button:focus-visible, input:focus-visible, select:focus-visible, .metric:focus-visible {
   outline: 3px solid var(--accent); outline-offset: 2px;
 }
-button.primary { background: var(--accent); border-color: var(--accent); }
+button.primary { background: var(--accent-strong); border-color: var(--accent-strong); }
 button.ghost { background: transparent; color: var(--ink); border-color: transparent; padding: 6px 10px; }
 button.ghost:hover { background: var(--grid); }
 
@@ -34,11 +34,12 @@ button.ghost:hover { background: var(--grid); }
 
 /* Inputs */
 input, select {
-  border: 1.5px solid var(--line); background: var(--surface); border-radius: var(--radius-sm);
+  border: 1.5px solid var(--line-strong); background: var(--surface); border-radius: var(--radius-sm);
   padding: 8px 10px; color: var(--ink); min-width: 0;
+  font-size: 1rem; /* iOS zooms the page when a focused field is under 16px */
 }
 label { display: grid; gap: 4px; font-size: 0.8rem; font-weight: 600; color: var(--muted); text-transform: uppercase; letter-spacing: 0.06em; }
-label input, label select { text-transform: none; letter-spacing: normal; font-weight: 400; color: var(--ink); font-size: 15px; }
+label input, label select { text-transform: none; letter-spacing: normal; font-weight: 400; color: var(--ink); }
 
 /* Cards */
 .card {
@@ -82,9 +83,9 @@ label input, label select { text-transform: none; letter-spacing: normal; font-w
 .metric--headline .metric__label { color: #cfc9bc; }
 .metric--headline .metric__value { font-size: 2.4rem; letter-spacing: -0.03em; line-height: 1.05; }
 .metric--headline .metric__value small { color: #cfc9bc; font-size: 1rem; }
-.metric--headline[data-metric='calories'] { background: var(--cal); border-color: var(--cal); }
+.metric--headline[data-metric='calories'] { background: var(--accent-strong); border-color: var(--accent-strong); }
 .metric--headline[data-metric='protein'] { background: var(--protein); border-color: var(--protein); }
-.metric--headline[data-metric] .metric__label, .metric--headline[data-metric] small { color: rgba(255, 253, 248, 0.82); }
+.metric--headline[data-metric] .metric__label, .metric--headline[data-metric] small { color: var(--surface); }
 
 .metric__tip {
   position: absolute; left: 0; bottom: calc(100% + 8px); z-index: 20; width: max(100%, 240px);
