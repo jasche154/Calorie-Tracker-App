@@ -245,6 +245,8 @@ def test_fetch_rejects_non_numeric_ids(monkeypatch):
     fake = use(monkeypatch)
     with pytest.raises(ValueError):
         fetch_papers(["123", "12 OR 1=1"])
+    with pytest.raises(ValueError):
+        fetch_papers(["²"])  # str.isdigit() says yes; NCBI and int() say no
     assert fake.calls == []
 
 
@@ -258,6 +260,10 @@ def test_fetch_rejects_non_numeric_ids(monkeypatch):
     {"search": {"error": "API rate limit exceeded"}},
     {"search": {"esearchresult": {"ERROR": "Invalid db name"}}},
     {"search": {"esearchresult": None}},
+    # 200 with a reduced id list because part of the query was not understood:
+    {"search": {"esearchresult": {"idlist": [], "errorlist": {"phrasesnotfound": ["protien"], "fieldsnotfound": []}}}},
+    {"search": {"esearchresult": {"idlist": ["1"], "errorlist": {"phrasesnotfound": [], "fieldsnotfound": ["ptt"]}}}},
+    {"search": ESEARCH, "summary": {"result": {"uids": ["²"], "²": {"uid": "²"}}}},
     {"search": ESEARCH, "summary": {"header": {}}},
     {"search": ESEARCH, "summary": {"result": {"uids": ["1"]}}},
     {"search": ESEARCH, "summary": {"result": {"uids": ["1"], "1": {"title": "no uid"}}}},
@@ -267,6 +273,31 @@ def test_network_and_malformed_responses_raise_evidence_source_error(monkeypatch
     use(monkeypatch, **kwargs)
     with pytest.raises(EvidenceSourceError):
         search_new_papers("protein_intake")
+
+
+def test_an_empty_errorlist_is_not_an_error(monkeypatch):
+    clean = {"esearchresult": {"idlist": [], "errorlist": {"phrasesnotfound": [], "fieldsnotfound": []}}}
+    use(monkeypatch, search=clean)
+    assert search_new_papers("protein_intake") == []
+
+
+def test_ncbi_error_text_is_passed_on(monkeypatch):
+    use(monkeypatch, search={"error": "API rate limit exceeded"})
+    with pytest.raises(EvidenceSourceError, match="API rate limit exceeded"):
+        search_new_papers("protein_intake")
+
+
+def test_a_batch_of_ids_ncbi_does_not_know_is_left_out(monkeypatch, caplog):
+    use(monkeypatch, summary={"esummaryresult": ["Invalid uid 1 at position=0"]})
+    with caplog.at_level("WARNING", logger="evidence"):
+        assert fetch_papers(["1"]) == []
+    assert "no summary" in caplog.text
+
+
+def test_the_request_log_that_would_show_the_api_key_is_switched_off():
+    import logging
+
+    assert logging.getLogger("httpx").getEffectiveLevel() >= logging.WARNING
 
 
 def test_errors_never_carry_the_api_key(monkeypatch, caplog):

@@ -14,13 +14,20 @@ import evidence
 
 def main() -> int:
     days = int(sys.argv[1]) if len(sys.argv) > 1 else evidence.DEFAULT_DAYS
+    failed = 0
     for topic in evidence.TOPICS:
-        found = evidence.search_new_papers(topic, days=days)
+        try:
+            found = evidence.search_new_papers(topic, days=days)
+        except evidence.EvidenceSourceError as exc:
+            # One topic failing (a timeout, a rate limit) should not hide the others.
+            print(f"{topic}: FAILED: {exc}")
+            failed += 1
+            continue
         accepted = evidence.rank(found)
         print(f"\n{topic}: {len(found)} found in the last {days} days, {len(accepted)} accepted")
         for paper in accepted:
             print(f"  [{paper['tier']}] {paper['published']} {paper['title'][:100]} {paper['url']}")
-    return 0
+    return 1 if failed else 0
 
 
 if __name__ == "__main__":

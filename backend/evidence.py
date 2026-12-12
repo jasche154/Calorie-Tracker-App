@@ -24,6 +24,8 @@ from collections.abc import Iterable
 import httpx
 
 logger = logging.getLogger(__name__)
+# httpx logs every request URL at INFO, and the NCBI api_key travels in the query string.
+logging.getLogger("httpx").setLevel(logging.WARNING)
 
 EUTILS_URL = "https://eutils.ncbi.nlm.nih.gov/entrez/eutils"
 PUBMED_URL = "https://pubmed.ncbi.nlm.nih.gov/{pmid}/"
@@ -139,10 +141,15 @@ def _request(endpoint: str, params: dict) -> dict:
         status = getattr(getattr(exc, "response", None), "status_code", None)
         detail = f"{type(exc).__name__}" + (f" (HTTP {status})" if status else "")
         logger.warning("NCBI %s failed: %s", endpoint, detail)
-        # `from None` and no str(exc): httpx puts the full URL, api_key included, in its messages.
+        # `from None` and no str(exc): httpx puts the full URL, api_key included, in its messages
+        # (its own request log is silenced at the top of this module for the same reason).
         raise EvidenceSourceError(f"NCBI {endpoint} failed: {detail}") from None
-    if not isinstance(payload, dict) or "error" in payload:
+    if not isinstance(payload, dict):
         raise EvidenceSourceError(f"NCBI {endpoint} returned an unexpected response")
+    if "error" in payload:
+        # NCBI's own message (e.g. "API rate limit exceeded"); it never contains the key.
+        logger.warning("NCBI %s answered with an error: %s", endpoint, payload["error"])
+        raise EvidenceSourceError(f"NCBI {endpoint} answered with an error: {payload['error']}")
     return payload
 
 
@@ -152,8 +159,15 @@ def _iso_date(sort_date: str | None) -> str | None:
     return day if len(day) == len("YYYY-MM-DD") and day.replace("-", "").isdigit() else None
 
 
+def _is_pmid(value: str) -> bool:
+    # isdigit() alone also accepts characters such as "²" and Arabic-Indic digits.
+    return value.isascii() and value.isdigit()
+
+
 def _parse_summary(doc: dict) -> dict:
     pmid = str(doc["uid"])
+    if not _is_pmid(pmid):
+        raise EvidenceSourceError(f"NCBI esummary returned a record with a malformed id: {pmid!r}")
     published = _iso_date(doc.get("sortpubdate"))
     year_text = (doc.get("pubdate") or published or "")[:4]
     publication_types = [str(t) for t in doc.get("pubtype") or []]
@@ -175,7 +189,7 @@ def _parse_summary(doc: dict) -> dict:
 
 def _clean_pmids(pmids: Iterable[str | int]) -> list[str]:
     ids = list(dict.fromkeys(str(p).strip() for p in pmids))
-    bad = [p for p in ids if not p.isdigit()]
+    bad = [p for p in ids if not _is_pmid(p)]
     if bad:
         raise ValueError(f"PMIDs must be numeric, got {bad[:5]}")
     return ids
@@ -191,6 +205,10 @@ def fetch_papers(pmids: Iterable[str | int]) -> list[dict]:
     papers = []
     for start in range(0, len(ids), SUMMARY_BATCH_SIZE):
         payload = _request("esummary.fcgi", {"id": ",".join(ids[start : start + SUMMARY_BATCH_SIZE])})
+        if "result" not in payload and "esummaryresult" in payload:
+            # How NCBI answers when none of the ids in the batch exists.
+            logger.warning("NCBI has no summary for PMIDs %s", ids[start : start + SUMMARY_BATCH_SIZE])
+            continue
         try:
             result = payload["result"]
             docs = [result[uid] for uid in result["uids"]]
@@ -224,9 +242,16 @@ def search_new_papers(topic: str, *, days: int = DEFAULT_DAYS) -> list[dict]:
         "esearch.fcgi", {"term": term, "datetype": "edat", "reldate": days, "retmax": MAX_RESULTS}
     )
     try:
-        ids = [str(pmid) for pmid in payload["esearchresult"]["idlist"]]
-    except (KeyError, TypeError) as exc:
+        result = payload["esearchresult"]
+        ids = [str(pmid) for pmid in result["idlist"]]
+        not_understood = result.get("errorlist") or {}
+    except (KeyError, TypeError, AttributeError) as exc:
         raise EvidenceSourceError(f"NCBI esearch response had an unexpected shape: {exc!r}") from exc
+    problems = {kind: terms for kind, terms in not_understood.items() if terms}
+    if problems:
+        # NCBI still answers 200 with fewer (or no) ids when it cannot parse part of the query.
+        # Treating that as "nothing new" would hide a broken topic query for good.
+        raise EvidenceSourceError(f"NCBI did not understand part of the {topic!r} query: {problems}")
     if len(ids) >= MAX_RESULTS:
         logger.warning("Search for %r hit the %d result cap; some papers were left out", topic, MAX_RESULTS)
     return fetch_papers(ids) if ids else []
