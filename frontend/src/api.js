@@ -62,6 +62,10 @@ export const api = {
   addWeight: (entry) => request('/weights', { method: 'POST', body: entry }),
   deleteWeight: (id) => request(`/weights/${id}`, { method: 'DELETE' }),
   getProgress: (days) => request(`/progress?days=${days}&end=${today()}`),
+  getGuideline: (key) => request(`/evidence/guidelines/${encodeURIComponent(key)}`),
+  getEvidenceStatus: () => request('/evidence/status'),
+  getPapers: ({ topic = '', limit = 20, offset = 0 } = {}) =>
+    request(`/evidence/papers?topic=${encodeURIComponent(topic)}&limit=${limit}&offset=${offset}`),
 }
 
 export const LB_PER_KG = 2.20462

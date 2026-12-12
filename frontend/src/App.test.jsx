@@ -295,3 +295,33 @@ it("does not leave one day's log on screen when another day fails to load", asyn
   // Today's entries must not pass for yesterday's.
   expect(screen.queryByText('Chicken breast')).not.toBeInTheDocument()
 })
+
+it('reaches the evidence library from the footer, not from a main tab', async () => {
+  const user = userEvent.setup()
+  vi.spyOn(api, 'getProfile').mockResolvedValue(READY)
+  vi.spyOn(api, 'getEvidenceStatus').mockResolvedValue({
+    last_refreshed_at: null, papers: 0, topics: [], turned_away: { total: 0, reasons: [] },
+    screening: 'Screened means checked by rule.', credit: 'Citations from PubMed, U.S. National Library of Medicine',
+  })
+  vi.spyOn(api, 'getPapers').mockResolvedValue({ total: 0, limit: 20, offset: 0, papers: [] })
+  render(<App />)
+  await screen.findByRole('heading', { name: "Today's log" })
+  const tabs = screen.getByRole('navigation', { name: 'Sections' })
+  expect(within(tabs).queryByRole('button', { name: /numbers come from|evidence|research/i })).not.toBeInTheDocument()
+
+  await user.click(screen.getByRole('button', { name: /Where the numbers come from/ }))
+
+  expect(await screen.findByRole('heading', { name: 'Where the numbers come from' })).toHaveFocus()
+  expect(await screen.findByText('Screened means checked by rule.')).toBeInTheDocument()
+  expect(screen.queryByRole('heading', { name: "Today's log" })).not.toBeInTheDocument()
+  // Back to the app through any main tab.
+  await user.click(within(tabs).getByRole('button', { name: 'Today' }))
+  expect(await screen.findByRole('heading', { name: "Today's log" })).toBeInTheDocument()
+})
+
+it('does not offer the evidence library to someone who is not signed in', async () => {
+  api.me.mockRejectedValue(signedOut())
+  render(<App />)
+  await screen.findByRole('heading', { name: 'Welcome' })
+  expect(screen.queryByRole('button', { name: /Where the numbers come from/ })).not.toBeInTheDocument()
+})
