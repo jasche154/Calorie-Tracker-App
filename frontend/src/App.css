@@ -87,6 +87,19 @@ label input, label select { text-transform: none; letter-spacing: normal; font-w
 .metric--headline[data-metric='protein'] { background: var(--protein); border-color: var(--protein); }
 .metric--headline[data-metric] .metric__label, .metric--headline[data-metric] small { color: var(--surface); }
 
+/* The slot holds the card and, for numbers with sources, a small button laid over the card's
+   bottom edge: it looks part of the card but is its sibling, since the card is itself a button. */
+.metric-slot { position: relative; display: grid; }
+.metric--sourced { padding-bottom: 34px; }
+.metric__sources {
+  position: absolute; left: 8px; bottom: 5px; min-height: 24px; padding: 2px 6px;
+  background: none; border: 0; border-radius: var(--radius-sm);
+  color: var(--muted); font-size: 0.75rem; font-weight: 600; text-decoration: underline; text-underline-offset: 2px;
+}
+.metric__sources:hover:not(:disabled) { transform: none; color: var(--ink); }
+.metric--headline + .metric__sources { left: 12px; bottom: 8px; }
+.metric--headline + .metric__sources, .metric--headline + .metric__sources:hover:not(:disabled) { color: var(--surface); }
+
 .metric__tip {
   position: absolute; left: 0; bottom: calc(100% + 8px); z-index: 20; width: max(100%, 240px);
   background: var(--ink); color: var(--surface); font-size: 0.82rem; line-height: 1.45; font-weight: 400;
@@ -96,8 +109,8 @@ label input, label select { text-transform: none; letter-spacing: normal; font-w
 }
 .metric:hover .metric__tip, .metric:focus .metric__tip { opacity: 1; transform: translateY(0); }
 /* Right-column cards open their tooltip leftward so it never overflows the page. */
-.targets__headline .metric:nth-child(2) .metric__tip,
-.today__side .targets__grid .metric:nth-child(even) .metric__tip { left: auto; right: 0; }
+.targets__headline .metric-slot:nth-child(2) .metric__tip,
+.today__side .targets__grid .metric-slot:nth-child(even) .metric__tip { left: auto; right: 0; }
 .shell { overflow-x: clip; }
 /* Touch and narrow screens: there is no hover and a floating tooltip gets clipped,
    so the card itself is the toggle: tap, click or Enter widens it to the full row
@@ -109,7 +122,7 @@ label input, label select { text-transform: none; letter-spacing: normal; font-w
     position: static; display: none; width: auto; opacity: 1; transform: none;
     background: none; color: inherit; padding: 4px 0 0; box-shadow: none;
   }
-  .metric.is-open { grid-column: 1 / -1; }
+  .metric-slot.is-open { grid-column: 1 / -1; }
   .metric.is-open .metric__tip { display: block; }
 }
 
@@ -242,6 +255,22 @@ button.danger { background: var(--danger); border-color: var(--danger); }
 .exercise__actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; }
 .exercise__actions a { color: var(--ink); font-weight: 600; }
 .workout__save { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
+
+/* Sources and the evidence library */
+button.link { background: none; border: 0; border-radius: 2px; padding: 0; color: inherit; font-weight: 400; text-decoration: underline; text-align: left; }
+button.link:hover:not(:disabled) { transform: none; }
+.visually-hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+.sources { margin: 16px 0 0; }
+.sources h3:focus-visible, .evidence h2:focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
+.guideline { border-top: 1px solid var(--line); padding: 12px 0 4px; }
+.guideline h4 { font-family: var(--font-display); font-size: 1rem; margin: 0 0 4px; }
+.guideline p { margin: 0 0 8px; }
+.papers { list-style: none; padding: 0; margin: 8px 0 12px; }
+.papers li { display: grid; gap: 2px; padding: 8px 0; border-top: 1px solid var(--line); overflow-wrap: anywhere; }
+.papers a { color: inherit; font-weight: 600; }
+.evidence h3 { margin-top: 20px; }
+.evidence label { max-width: 360px; margin-bottom: 12px; }
+.evidence select { width: 100%; }
 
 /* Charts */
 .charts .range { margin-bottom: 16px; }

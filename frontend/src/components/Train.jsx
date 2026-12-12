@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { api, formatDay } from '../api'
 import WorkoutDay from './WorkoutDay'
 
@@ -25,6 +25,8 @@ function ratingNotice(name, rating) {
   return `Cleared your rating of ${name}.`
 }
 
+const NOT_LOADED = Symbol('not loaded')
+
 /** The Train tab: the next workout first, the rest of the week below, and the recent log. */
 export default function Train({ units }) {
   const [plan, setPlan] = useState(null)
@@ -34,26 +36,34 @@ export default function Train({ units }) {
   const [notice, setNotice] = useState('')
   const [busy, setBusy] = useState(false)
   const [version, setVersion] = useState(0) // bump to reload everything
+  const [extrasFailed, setExtrasFailed] = useState(false)
+  const hasPlan = useRef(false)
 
   useEffect(() => {
     let isCurrent = true
     // The plan is the page; the streak line and the recent log are extras that may be missing.
     Promise.all([
       api.getPlan(),
-      api.getConsistency().catch(() => null),
-      api.getWorkouts(RECENT_WORKOUTS).catch(() => []),
+      api.getConsistency().catch(() => NOT_LOADED),
+      api.getWorkouts(RECENT_WORKOUTS).catch(() => NOT_LOADED),
     ])
       .then(([loadedPlan, loadedConsistency, loadedWorkouts]) => {
         if (!isCurrent) return
         setPlan(loadedPlan)
-        setConsistency(loadedConsistency)
-        setWorkouts(loadedWorkouts)
+        hasPlan.current = true
+        // An extra that failed keeps what was shown before and says so. Emptying it would make
+        // a workout that was just saved look lost.
+        if (loadedConsistency !== NOT_LOADED) setConsistency(loadedConsistency)
+        if (loadedWorkouts !== NOT_LOADED) setWorkouts(loadedWorkouts)
+        setExtrasFailed(loadedConsistency === NOT_LOADED || loadedWorkouts === NOT_LOADED)
         setError('')
         if (loadedPlan.rebuilt_because && isNewBuild(loadedPlan)) setNotice(loadedPlan.rebuilt_because)
       })
       // A 401 is not an error to show: the sign-in screen is already up.
       .catch((err) => {
-        if (isCurrent && err.status !== 401) setError(`This page could not be refreshed, so it may be out of date: ${err.message}`)
+        if (!isCurrent || err.status === 401) return
+        // "Out of date" only makes sense when there is something on the page already.
+        setError(hasPlan.current ? `This page could not be refreshed, so it may be out of date: ${err.message}` : err.message)
       })
       // Buttons stay off until the screen shows the result of the last change: a second tap on
       // a card that is about to be replaced would act on what is no longer there.
@@ -86,8 +96,8 @@ export default function Train({ units }) {
 
   const handleSwap = (slot) => run(async () => {
     const swapped = await api.swapExercise(slot.slot_id, slot.exercise.id)
+    const now = swapped.days?.flatMap((day) => day.slots).find((s) => s.slot_id === slot.slot_id)
     reload()
-    const now = swapped.days.flatMap((day) => day.slots).find((s) => s.slot_id === slot.slot_id)
     return now ? `Swapped ${slot.exercise.name} for ${now.exercise.name}.` : `Swapped ${slot.exercise.name}.`
   })
 
@@ -162,6 +172,11 @@ export default function Train({ units }) {
         <p className="muted small">Rebuilding starts over from your preferences and ratings, and undoes your swaps.</p>
       </section>
 
+      {extrasFailed && (
+        <p className="muted small" role="status">
+          Your weekly count and recent workouts could not be refreshed just now. Anything you saved is safe.
+        </p>
+      )}
       {workouts.length > 0 && (
         <section className="card" aria-labelledby="recent-workouts-heading">
           <h2 id="recent-workouts-heading">Recent workouts</h2>

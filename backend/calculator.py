@@ -74,7 +74,10 @@ def calculate_targets(
     goal: str,
     pace: str = "moderate",
 ) -> dict:
-    """Return calorie/macro targets. Each metric is {value, unit, why}."""
+    """Return calorie/macro targets. Each metric is {value, unit, why, guidelines}.
+
+    `guidelines` lists the keys in data/guidelines.json behind the number, so the app can show its sources.
+    """
     # Under 18 the body is still growing: never a deficit, and only the gentlest surplus.
     is_minor = age < ADULT_AGE
     asked_for_cut = goal == "cut"
@@ -146,8 +149,29 @@ def calculate_targets(
         elif goal == "bulk" and asked_for_faster_pace:
             notes["calories"] = notes.get("calories", "") + " Under 18 the app always uses the gentlest pace."
 
+    # After the under-18 rules, so the sources shown are for the goal and pace actually used.
+    has_pace = goal in GOAL_PACE_PCT_PER_WEEK
+    pace_keys = [f"{goal}_pace_{pace}", "kcal_per_kg_fat"] if has_pace else []
+    guideline_keys = {
+        "calories": [
+            *pace_keys,
+            *([f"min_calories_{sex}"] if goal == "cut" else []),
+            *(["min_age_for_calorie_deficit_years"] if is_minor else []),
+        ],
+        "protein": [f"protein_g_per_kg_{goal}"],
+        "fat": ["fat_pct_of_calories"],
+        "fiber": ["fiber_g_per_1000_kcal"],
+        "water": ["water_ml_per_kg"],
+        "weekly_change_kg": pace_keys,
+    }
+
     def metric(key: str, value: float, unit: str, digits: int = 0) -> dict:
-        return {"value": round(value, digits), "unit": unit, "why": WHY[key] + notes.get(key, "")}
+        return {
+            "value": round(value, digits),
+            "unit": unit,
+            "why": WHY[key] + notes.get(key, ""),
+            "guidelines": guideline_keys.get(key, []),
+        }
 
     return {
         "calories": metric("calories", calories, "kcal"),

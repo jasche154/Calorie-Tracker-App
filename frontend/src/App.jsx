@@ -4,6 +4,7 @@ import Account from './components/Account'
 import Charts from './components/Charts'
 import DailyLog from './components/DailyLog'
 import DayNav from './components/DayNav'
+import Evidence from './components/Evidence'
 import ExerciseRatings from './components/ExerciseRatings'
 import FoodSearch from './components/FoodSearch'
 import ProfileForm from './components/ProfileForm'
@@ -221,6 +222,8 @@ export default function App() {
           <ExerciseRatings />
         </>
       )}
+      {/* Not a main tab: most people never open it. The link is in the footer. */}
+      {status === 'ready' && tab === 'evidence' && <Evidence />}
       {error && status === 'ready' && <p className="error" role="alert">{error}</p>}
       {targetsWarning && status === 'ready' && <p className="error" role="alert">{targetsWarning}</p>}
       <footer className="fineprint">
@@ -232,6 +235,13 @@ export default function App() {
           Food data from <a href="https://world.openfoodfacts.org" target="_blank" rel="noreferrer">Open Food Facts</a>,
           available under the <a href="https://opendatacommons.org/licenses/odbl/1-0/" target="_blank" rel="noreferrer">Open Database License</a>.
         </p>
+        {status === 'ready' && (
+          <p>
+            <button type="button" className="link" onClick={() => setTab('evidence')}>
+              Where the numbers come from: the research library
+            </button>
+          </p>
+        )}
       </footer>
     </main>
   )

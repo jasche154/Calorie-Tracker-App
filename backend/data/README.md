@@ -61,10 +61,13 @@ this along with ingredient references, calorie/macro consistency and variety cou
 
 The evidence library keeps the numbers the app gives people (protein per kg, calorie floors, weekly sets and so on) next to the research they rest on, and finds new high-level research on the same topics.
 
-- `guidelines.json`: one record per number, with the value the code uses, hard safety bounds (`safe_min`, `safe_max`), a short plain-language summary and its sources. It is hand-curated. A test fails if a value drifts from the matching constant in `calculator.py`.
+- `guidelines.json`: one record per number, with the value the code uses, hard safety bounds (`safe_min`, `safe_max`), a short plain-language summary and its sources. It is hand-curated. Each record's `constant` names where its number lives in code (`calculator.py` or `workouts.py`; the notation is described at the top of `../guidelines.py`), and a test fails if the file and the code disagree.
 - `guideline_sources_verified.json`: what NCBI returned for every cited PMID (title, journal, year, publication types, DOI, link) on the date in `verified_on`. A test fails if a cited title, year or tier does not match this file.
 - `../evidence.py`: searches PubMed for new guidelines, meta-analyses and systematic reviews per topic, and screens them by rule.
-- `../guidelines.py`: loads the records. `propose_update()` is the only gate for changing a value and refuses anything outside the safe bounds.
+- `../guidelines.py`: loads the records. `propose_update()` is the only gate for changing a value. It refuses anything outside the safe bounds and anything that would put an ordered group out of order (slow < moderate < aggressive pace, beginner < intermediate < advanced sets, isolation rest never longer than compound rest).
+- `../evidence_store.py`: stores screened papers in the database (`papers`, `paper_topics`) and records every refresh (`refresh_runs`).
+- `../guideline_audit.py`: `apply_guideline_update()`, the one function that passes a change through the gate and writes the audit trail (`guideline_changes`), and `current_guidelines()`, the values in force. Nothing calls the first yet. It refuses every number that code still holds as its own constant, and needs sources that are accepted papers on the guideline's own topic. When `guidelines.json` is edited by hand, the file wins over older audited changes.
+- `../evidence_scheduler.py`: runs the refresh about once a week in the background (see `../README.md`).
 
 ### What this is not
 
@@ -73,7 +76,7 @@ The evidence library keeps the numbers the app gives people (protein per kg, cal
 - **Not a copy of PubMed.** Only metadata and links are stored (PMID, title, journal, year, publication types, DOI, URL). Abstract text is never stored or returned, because abstracts can be publisher copyright.
 - **Not medical advice.** The summaries are general guidance for healthy adults unless a record says otherwise. Records with `"evidence": "convention"` are rules of thumb with no cited source.
 
-Known limits: animal studies are spotted from title words only; the search is limited to English-language records; NLM can add a publication type some days after a record appears, so a weekly job should search a wider window (for example 30 days) and de-duplicate by PMID; records with `"constant": null` (the under-18 no-deficit rule and every training number) are not used or enforced by any code yet; in particular `calculator.py` does not yet refuse a deficit for someone under 18.
+Known limits: animal studies are spotted from title words only; the search is limited to English-language records; NLM can add a publication type some days after a record appears, so the weekly refresh searches at least the last 30 days and recognises stored papers by PMID; one topic search reads at most 1000 matches; the sources cited in `guidelines.json` are only re-checked for retraction when `verify_guideline_sources.py` is run by hand; records with `"constant": null` (training frequency, the load step, and the two youth training rules) are not read by any code as a named constant.
 
 ### Credit
 
@@ -89,7 +92,7 @@ Requests are limited to 3 per second (10 with a key) and identify themselves wit
 
 ### Re-running the scripts
 
-Both need network access and are run from `backend/` with the project venv.
+All need network access and are run from `backend/` with the project venv.
 
 ```bash
 # Re-check every cited PMID against NCBI and rewrite guideline_sources_verified.json.
@@ -98,6 +101,9 @@ venv/Scripts/python scripts/verify_guideline_sources.py
 
 # Dry run of the weekly refresh: search every topic and print what screening would accept. Stores nothing.
 venv/Scripts/python scripts/preview_new_papers.py 30   # 30 = days to look back, default 7
+
+# The real refresh, which the app also runs by itself about once a week: stores new papers, re-checks stored ones.
+venv/Scripts/python scripts/refresh_evidence.py --force   # without --force it runs only when one is due
 ```
 
 Run the first script after editing the sources in `guidelines.json`, then commit both JSON files together.

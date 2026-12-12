@@ -1,3 +1,4 @@
+import contextlib
 import copy
 
 import httpx
@@ -69,14 +70,17 @@ def esummary(*docs):
 
 
 class FakeNcbi:
-    """Stands in for httpx.get: answers by endpoint and records every call."""
+    """Stands in for httpx.stream: answers by endpoint and records every call."""
 
     def __init__(self, search=None, summary=None, status=200, exc=None, text=None):
         self.payloads = {"esearch.fcgi": search, "esummary.fcgi": summary}
         self.status, self.exc, self.text = status, exc, text
         self.calls: list[tuple[str, dict]] = []
 
-    def __call__(self, url, **kwargs):
+    def __call__(self, method, url, **kwargs):
+        return contextlib.nullcontext(self.respond(url, **kwargs))
+
+    def respond(self, url, **kwargs):
         endpoint = url.rsplit("/", 1)[-1]
         self.calls.append((endpoint, kwargs["params"]))
         if self.exc:
@@ -84,7 +88,10 @@ class FakeNcbi:
         request = httpx.Request("GET", url, params=kwargs["params"])
         if self.text is not None:
             return httpx.Response(self.status, text=self.text, request=request)
-        return httpx.Response(self.status, json=self.payloads[endpoint], request=request)
+        payload = self.payloads[endpoint]
+        # A function answers by request, e.g. a different page of ids for each retstart.
+        payload = payload(kwargs["params"]) if callable(payload) else payload
+        return httpx.Response(self.status, json=payload, request=request)
 
     def params(self, endpoint):
         return [params for name, params in self.calls if name == endpoint]
@@ -118,7 +125,7 @@ def clock(monkeypatch):
 
 def use(monkeypatch, **kwargs) -> FakeNcbi:
     fake = FakeNcbi(**kwargs)
-    monkeypatch.setattr(evidence.httpx, "get", fake)
+    monkeypatch.setattr(evidence.httpx, "stream", fake)
     return fake
 
 
@@ -165,12 +172,63 @@ def test_every_advice_area_has_a_topic():
     }
 
 
-def test_search_warns_when_the_result_cap_is_hit(monkeypatch, caplog):
+def paged_search(all_ids):
+    """Answers esearch like NCBI: the page at `retstart`, plus the total count."""
+    def answer(params):
+        page = all_ids[params["retstart"] : params["retstart"] + params["retmax"]]
+        return {"esearchresult": {"count": str(len(all_ids)), "idlist": page}}
+    return answer
+
+
+def summaries_for_any_id(params):
+    return esummary(*({**MORTON, "uid": uid} for uid in params["id"].split(",")))
+
+
+def test_search_pages_until_every_reported_match_is_read(monkeypatch, caplog):
     monkeypatch.setattr(evidence, "MAX_RESULTS", 2)
-    use(monkeypatch, search=ESEARCH, summary=esummary(MORTON, RETRACTED))
+    all_ids = [str(n) for n in range(1, 6)]
+    fake = use(monkeypatch, search=paged_search(all_ids), summary=summaries_for_any_id)
     with caplog.at_level("WARNING", logger="evidence"):
-        search_new_papers("protein_intake")
+        papers = search_new_papers("protein_intake")
+    assert [p["pmid"] for p in papers] == all_ids
+    assert [s["retstart"] for s in fake.params("esearch.fcgi")] == [0, 2, 4]
+    assert "result cap" not in caplog.text
+
+
+def test_search_does_not_ask_for_a_page_past_the_last_one(monkeypatch):
+    monkeypatch.setattr(evidence, "MAX_RESULTS", 2)
+    fake = use(monkeypatch, search=paged_search(["1", "2", "3", "4"]), summary=summaries_for_any_id)
+    assert len(search_new_papers("protein_intake")) == 4
+    assert [s["retstart"] for s in fake.params("esearch.fcgi")] == [0, 2]
+
+
+def test_a_search_that_read_everything_is_not_marked_truncated(monkeypatch):
+    use(monkeypatch, search=ESEARCH, summary=esummary(MORTON, RETRACTED))
+    assert search_new_papers("protein_intake").truncated is False
+
+
+def test_search_stops_at_the_hard_cap_and_says_so(monkeypatch, caplog):
+    monkeypatch.setattr(evidence, "MAX_RESULTS", 2)
+    monkeypatch.setattr(evidence, "MAX_TOTAL_RESULTS", 4)
+    fake = use(monkeypatch, search=paged_search([str(n) for n in range(1, 10)]), summary=summaries_for_any_id)
+    with caplog.at_level("WARNING", logger="evidence"):
+        papers = search_new_papers("protein_intake")
+    assert [p["pmid"] for p in papers] == ["1", "2", "3", "4"]
+    assert len(fake.params("esearch.fcgi")) == 2
     assert "result cap" in caplog.text
+    assert papers.truncated is True  # the caller can record it; a log line alone is easy to miss
+
+
+def test_search_stops_on_an_empty_page_and_drops_ids_repeated_across_pages(monkeypatch):
+    monkeypatch.setattr(evidence, "MAX_RESULTS", 2)
+    pages = {0: ["1", "2"], 2: ["2", "3"], 4: []}  # the result set shifted, then shrank
+
+    def search(params):
+        return {"esearchresult": {"count": "9", "idlist": pages[params["retstart"]]}}
+
+    fake = use(monkeypatch, search=search, summary=summaries_for_any_id)
+    assert [p["pmid"] for p in search_new_papers("protein_intake")] == ["1", "2", "3"]
+    assert len(fake.params("esearch.fcgi")) == 3
 
 
 @pytest.mark.parametrize("kwargs", [{"topic": "astrology"}, {"topic": "fibre", "days": 0}])
@@ -220,6 +278,14 @@ def test_sparse_summary_still_parses(monkeypatch):
     }]
 
 
+@pytest.mark.parametrize("field", ["pubdate", "sortpubdate"])
+def test_digits_that_are_not_ascii_are_not_read_as_a_date(monkeypatch, field):
+    # "²⁰²⁴".isdigit() is True but int("²⁰²⁴") raises.
+    use(monkeypatch, summary=esummary({"uid": "1", field: "²⁰²⁴/01/01 00:00"}))
+    (parsed,) = fetch_papers(["1"])
+    assert parsed["year"] is None and parsed["published"] is None
+
+
 def test_ids_ncbi_does_not_know_are_left_out_with_a_warning(monkeypatch, caplog):
     use(monkeypatch, summary=esummary(MORTON, UNKNOWN_ID))
     with caplog.at_level("WARNING", logger="evidence"):
@@ -260,6 +326,11 @@ def test_fetch_rejects_non_numeric_ids(monkeypatch):
     {"search": {"error": "API rate limit exceeded"}},
     {"search": {"esearchresult": {"ERROR": "Invalid db name"}}},
     {"search": {"esearchresult": None}},
+    {"search": {"esearchresult": {"count": "many", "idlist": ["1"]}}},
+    {"search": {"esearchresult": {"count": "²", "idlist": ["1"]}}},
+    # A malformed id is the source's failure, not a ValueError from our own id check:
+    {"search": {"esearchresult": {"count": "2", "idlist": ["28698222", "12ab"]}}},
+    {"search": {"esearchresult": {"count": "1", "idlist": ["1" * 17]}}},
     # 200 with a reduced id list because part of the query was not understood:
     {"search": {"esearchresult": {"idlist": [], "errorlist": {"phrasesnotfound": ["protien"], "fieldsnotfound": []}}}},
     {"search": {"esearchresult": {"idlist": ["1"], "errorlist": {"phrasesnotfound": [], "fieldsnotfound": ["ptt"]}}}},
@@ -274,6 +345,32 @@ def test_network_and_malformed_responses_raise_evidence_source_error(monkeypatch
     use(monkeypatch, **kwargs)
     with pytest.raises(EvidenceSourceError):
         search_new_papers("protein_intake")
+
+
+class SlowBody(httpx.SyncByteStream):
+    """A body that arrives a little at a time, each piece inside the per-read timeout."""
+
+    def __init__(self, clock, seconds_per_chunk):
+        self.clock, self.seconds_per_chunk = clock, seconds_per_chunk
+
+    def __iter__(self):
+        for piece in (b'{"esearchresult": ', b'{"count": "0", ', b'"idlist": []}}'):
+            self.clock.now += self.seconds_per_chunk
+            yield piece
+
+
+@pytest.mark.parametrize("seconds_per_chunk, gives_up", [(1, False), (evidence.REQUEST_DEADLINE_SECONDS, True)])
+def test_a_response_that_trickles_in_is_given_up_on_at_the_overall_deadline(monkeypatch, clock, seconds_per_chunk, gives_up):
+    def stream(method, url, **kwargs):
+        request = httpx.Request("GET", url, params=kwargs["params"])
+        return contextlib.nullcontext(httpx.Response(200, stream=SlowBody(clock, seconds_per_chunk), request=request))
+
+    monkeypatch.setattr(evidence.httpx, "stream", stream)
+    if gives_up:
+        with pytest.raises(EvidenceSourceError, match="ReadTimeout"):
+            search_new_papers("fibre")
+    else:
+        assert search_new_papers("fibre") == []
 
 
 def test_an_empty_errorlist_is_not_an_error(monkeypatch):

@@ -90,6 +90,10 @@ export const api = {
   getRecipe: (id) => request(`/recipes/${encodeURIComponent(id)}`),
   rateRecipe: (id, rating) => request(`/recipes/${encodeURIComponent(id)}/rating`, { method: 'PUT', body: { rating } }),
   logRecipe: (id, entry) => request(`/recipes/${encodeURIComponent(id)}/log`, { method: 'POST', body: entry }),
+  getGuideline: (key) => request(`/evidence/guidelines/${encodeURIComponent(key)}`),
+  getEvidenceStatus: () => request('/evidence/status'),
+  getPapers: ({ topic = '', limit = 20, offset = 0 } = {}) =>
+    request(`/evidence/papers?topic=${encodeURIComponent(topic)}&limit=${limit}&offset=${offset}`),
 }
 
 // The most the recipe search returns: enough to browse the whole library.

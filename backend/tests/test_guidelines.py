@@ -3,6 +3,7 @@ import json
 import re
 
 import pytest
+from conftest import agrees_with_code, code_constant
 
 import calculator
 import evidence
@@ -19,8 +20,19 @@ RECORD_KEYS = {
 # calculator.py fails test_every_calculator_constant_has_a_guideline until it gets a guideline.
 CALCULATOR_CONSTANTS = (
     "PROTEIN_G_PER_KG", "FAT_PCT_OF_CALORIES", "FIBER_G_PER_1000_KCAL", "WATER_ML_PER_KG",
-    "GOAL_PACE_PCT_PER_WEEK", "MIN_CALORIES", "KCAL_PER_KG_FAT",
+    "GOAL_PACE_PCT_PER_WEEK", "MIN_CALORIES", "KCAL_PER_KG_FAT", "ADULT_AGE",
 )
+# Planner numbers that are guidelines. One added to workouts.py without a guideline is not caught
+# here; one of these losing its link, or drifting from the file, is.
+WORKOUT_CONSTANTS = {
+    "weekly_hard_sets_per_muscle_beginner": "workouts.WEEKLY_SETS_RANGE.beginner",
+    "weekly_hard_sets_per_muscle_intermediate": "workouts.WEEKLY_SETS_RANGE.intermediate",
+    "weekly_hard_sets_per_muscle_advanced": "workouts.WEEKLY_SETS_RANGE.advanced",
+    "hypertrophy_reps_min": "workouts.COMPOUND_REPS.intermediate.0",
+    "hypertrophy_reps_max": "workouts.COMPOUND_REPS.beginner.1",
+    "rest_seconds_compound": "workouts.REST_SECONDS_COMPOUND",
+    "rest_seconds_isolation": "workouts.REST_SECONDS_ISOLATION",
+}
 PLANNER_KEYS = {
     "weekly_hard_sets_per_muscle_beginner", "weekly_hard_sets_per_muscle_intermediate",
     "weekly_hard_sets_per_muscle_advanced", "hypertrophy_reps_min", "hypertrophy_reps_max",
@@ -85,15 +97,49 @@ def test_keys_are_unique():
     assert len(keys) == len(set(keys))
 
 
+def in_calculator(guideline) -> bool:
+    return bool(guideline["constant"]) and not guideline["constant"].split(".")[0].islower()
+
+
 def test_values_equal_the_calculator_constants():
     expected = calculator_values()
-    linked = {g["constant"]: g["value"] for g in GUIDELINES if g["constant"]}
+    linked = {g["constant"]: g["value"] for g in GUIDELINES if in_calculator(g)}
     assert linked == expected
 
 
 def test_every_calculator_constant_has_a_guideline():
-    linked = [g["constant"] for g in GUIDELINES if g["constant"]]
+    linked = [g["constant"] for g in GUIDELINES if in_calculator(g)]
     assert sorted(linked) == sorted(calculator_values())
+
+
+def test_every_planner_number_that_is_a_guideline_names_its_constant():
+    linked = {g["key"]: g["constant"] for g in GUIDELINES if g["constant"] and not in_calculator(g)}
+    assert linked == WORKOUT_CONSTANTS
+
+
+@pytest.mark.parametrize("guideline", [g for g in GUIDELINES if g["constant"]], ids=lambda g: g["key"])
+def test_every_value_agrees_with_the_constant_in_code_wherever_it_lives(guideline):
+    assert agrees_with_code(guideline["value"], code_constant(guideline["constant"]))
+
+
+def test_the_planner_holds_the_numbers_the_file_says_it_does():
+    import workouts
+
+    assert get("rest_seconds_compound")["value"] == workouts.REST_SECONDS_COMPOUND == 150
+    assert get("rest_seconds_isolation")["value"] == workouts.REST_SECONDS_ISOLATION == 90
+    assert get("hypertrophy_reps_min")["value"] == min(low for low, _ in workouts.COMPOUND_REPS.values())
+    assert get("hypertrophy_reps_max")["value"] == max(high for _, high in workouts.COMPOUND_REPS.values())
+    low, high = workouts.WEEKLY_SETS_RANGE["intermediate"]
+    assert low <= get("weekly_hard_sets_per_muscle_intermediate")["value"] <= high
+
+
+def test_a_planner_constant_drifting_from_the_file_is_caught(monkeypatch):
+    import workouts
+
+    monkeypatch.setattr(workouts, "REST_SECONDS_ISOLATION", 75)
+    assert not agrees_with_code(get("rest_seconds_isolation")["value"], code_constant("workouts.REST_SECONDS_ISOLATION"))
+    monkeypatch.setattr(workouts, "WEEKLY_SETS_RANGE", {**workouts.WEEKLY_SETS_RANGE, "beginner": (9, 12)})
+    assert not agrees_with_code(8, code_constant("workouts.WEEKLY_SETS_RANGE.beginner"))
 
 
 def test_the_training_and_youth_numbers_a_planner_needs_are_present():
@@ -198,6 +244,8 @@ def test_propose_update_allows_the_bounds_themselves(bound):
     ("protein_g_per_kg_cut", "2.4"),
     ("protein_g_per_kg_cut", None),
     ("protein_g_per_kg_cut", True),
+    ("protein_g_per_kg_cut", 10**400),  # too large for a float: still a refusal, not an OverflowError
+    ("protein_g_per_kg_cut", -(10**400)),
 ])
 def test_propose_update_refuses_values_outside_the_safe_range(key, new_value):
     guideline = get(key)
@@ -205,6 +253,59 @@ def test_propose_update_refuses_values_outside_the_safe_range(key, new_value):
     with pytest.raises(ValueError):
         propose_update(guideline, new_value)
     assert guideline == before
+
+
+def test_every_ordered_group_names_real_guidelines_that_are_in_order_today():
+    values = {g["key"]: g["value"] for g in GUIDELINES}
+    for group in guidelines.ORDERED_GROUPS:
+        in_order = [values[key] for key in group]
+        assert in_order == sorted(set(in_order))
+
+
+@pytest.mark.parametrize("key, new_value", [
+    ("cut_pace_slow", 0.005),  # inside its own safe range, but equal to the moderate pace
+    ("cut_pace_moderate", 0.0025),  # equal to slow
+    ("bulk_pace_moderate", 0.005),  # equal to aggressive
+    ("bulk_pace_aggressive", 0.0025),  # equal to moderate
+    ("weekly_hard_sets_per_muscle_beginner", 12),  # equal to intermediate
+    ("weekly_hard_sets_per_muscle_advanced", 10),  # below intermediate
+])
+def test_propose_update_refuses_a_value_that_breaks_an_ordered_group(key, new_value):
+    guideline = get(key)
+    assert guideline["safe_min"] <= new_value <= guideline["safe_max"]
+    with pytest.raises(ValueError, match="order"):
+        propose_update(guideline, new_value)
+
+
+def test_every_not_above_pair_names_real_guidelines_that_are_in_order_today():
+    values = {g["key"]: g["value"] for g in GUIDELINES}
+    for lower, higher in guidelines.NOT_ABOVE_GROUPS:
+        assert values[lower] <= values[higher]
+
+
+def test_isolation_rest_may_equal_compound_rest_but_never_exceed_it():
+    assert get("rest_seconds_isolation")["value"] == 90 and get("rest_seconds_compound")["value"] == 150
+    # 160 and 100 are inside their own safe ranges (60-180 and 90-300).
+    with pytest.raises(ValueError, match="order"):
+        propose_update(get("rest_seconds_isolation"), 160)
+    assert propose_update(get("rest_seconds_isolation"), 150)["value"] == 150  # equal is allowed
+    current = [{**g, "value": 120} if g["key"] == "rest_seconds_isolation" else g for g in GUIDELINES]
+    with pytest.raises(ValueError, match="order"):
+        propose_update(get("rest_seconds_compound"), 100, others=current)
+    assert propose_update(get("rest_seconds_compound"), 120, others=current)["value"] == 120
+
+
+def test_propose_update_allows_a_change_that_keeps_the_group_in_order():
+    assert propose_update(get("cut_pace_slow"), 0.003)["value"] == 0.003
+    assert propose_update(get("bulk_pace_moderate"), 0.003)["value"] == 0.003
+
+
+def test_the_order_is_checked_against_the_current_values_passed_in():
+    # Once moderate has moved up to 0.007, slow may go to 0.005, and aggressive may not drop to 0.006.
+    current = [{**g, "value": 0.007} if g["key"] == "cut_pace_moderate" else g for g in GUIDELINES]
+    assert propose_update(get("cut_pace_slow"), 0.005, others=current)["value"] == 0.005
+    with pytest.raises(ValueError, match="order"):
+        propose_update(get("cut_pace_aggressive"), 0.006, others=current)
 
 
 def test_automatic_updates_can_never_lower_a_calorie_floor():

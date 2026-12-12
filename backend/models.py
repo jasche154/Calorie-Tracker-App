@@ -11,6 +11,7 @@ from sqlalchemy import (
     Integer,
     String,
     Table,
+    Text,
     UniqueConstraint,
 )
 from sqlalchemy.orm import Mapped, mapped_column, relationship
@@ -215,3 +216,82 @@ class RecipeSettings(Base):
     diet: Mapped[list] = mapped_column(JSON, default=list)
     exclude_ingredients: Mapped[list] = mapped_column(JSON, default=list)
     styles: Mapped[list] = mapped_column(JSON, default=list)
+
+
+# --- evidence library: shared by everyone, nothing here belongs to a user -------------------------
+
+
+class PaperTopic(Base):
+    """A topic search that found the paper. One paper can turn up under several topics."""
+
+    __tablename__ = "paper_topics"
+
+    paper_id: Mapped[int] = mapped_column(ForeignKey("papers.id"), primary_key=True)
+    topic: Mapped[str] = mapped_column(String(40), primary_key=True, index=True)
+
+
+class Paper(Base):
+    """A PubMed record the weekly refresh found. Metadata and links only: abstracts can be
+    publisher copyright and are never stored."""
+
+    __tablename__ = "papers"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    pmid: Mapped[str] = mapped_column(String(16), unique=True, index=True)
+    title: Mapped[str] = mapped_column(Text)
+    journal: Mapped[str | None] = mapped_column(String(300))
+    year: Mapped[int | None] = mapped_column(Integer)
+    published: Mapped[date | None] = mapped_column(Date, index=True)
+    publication_types: Mapped[list] = mapped_column(JSON)
+    doi: Mapped[str | None] = mapped_column(String(200))
+    url: Mapped[str] = mapped_column(String(100))
+    # From evidence.screen(): guideline | meta_analysis | systematic_review, or None when turned away.
+    tier: Mapped[str | None] = mapped_column(String(20))
+    # accepted | rejected (never passed screening) | retracted (was accepted, since retracted or flagged)
+    # | gone (was accepted, PubMed stopped returning it)
+    status: Mapped[str] = mapped_column(String(10), index=True)
+    reasons: Mapped[list] = mapped_column(JSON)  # evidence.REASON_* codes; empty when accepted
+    first_seen_at: Mapped[datetime] = mapped_column(DateTime)
+    last_checked_at: Mapped[datetime] = mapped_column(DateTime)
+    # Re-checks in a row that PubMed did not answer for this paper; back to 0 as soon as it does.
+    missing_runs: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
+    topic_links: Mapped[list[PaperTopic]] = relationship(cascade="all, delete-orphan", lazy="selectin")
+
+    @property
+    def topics(self) -> list[str]:
+        return sorted(link.topic for link in self.topic_links)
+
+
+class RefreshRun(Base):
+    """One run of the library refresh and everything it did."""
+
+    __tablename__ = "refresh_runs"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    started_at: Mapped[datetime] = mapped_column(DateTime, index=True)
+    finished_at: Mapped[datetime | None] = mapped_column(DateTime)
+    # running | ok | partial (something failed, e.g. a topic or the re-check) | failed (nothing could be searched)
+    status: Mapped[str] = mapped_column(String(10))
+    topics: Mapped[dict] = mapped_column(JSON)  # {topic: {"found": n, "accepted": n, "rejected": n}}
+    errors: Mapped[list] = mapped_column(JSON)
+    rechecked: Mapped[int] = mapped_column(Integer, default=0)
+    retracted: Mapped[int] = mapped_column(Integer, default=0)
+    # Accepted papers PubMed did not return when re-checked.
+    not_found: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
+    # Topics whose search stopped at the paging cap, so some matches were never read.
+    capped: Mapped[list] = mapped_column(JSON, default=list, server_default="[]")
+
+
+class GuidelineChange(Base):
+    """Audit trail: every change to a number the app gives people. Written only by
+    guideline_audit.apply_guideline_update, after guidelines.propose_update allowed it."""
+
+    __tablename__ = "guideline_changes"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    key: Mapped[str] = mapped_column(String(80), index=True)
+    old_value: Mapped[float] = mapped_column(Float)
+    new_value: Mapped[float] = mapped_column(Float)
+    changed_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
+    why: Mapped[str] = mapped_column(Text)
+    source_pmids: Mapped[list] = mapped_column(JSON)

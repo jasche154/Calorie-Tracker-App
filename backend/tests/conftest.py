@@ -1,3 +1,4 @@
+import importlib
 import os
 import sys
 from datetime import date, timedelta
@@ -12,6 +13,8 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(__file__)))
 os.environ.setdefault("DATABASE_URL", "sqlite://")
 # Tests talk plain http to the app, like local development.
 os.environ.setdefault("DEV_MODE", "1")
+# No background thread and no calls to PubMed while testing.
+os.environ["EVIDENCE_REFRESH"] = "off"
 
 from database import Base, enable_foreign_keys, get_db
 from food_provider import FoodProviderError, get_barcode_lookup, get_food_provider
@@ -145,3 +148,19 @@ PROFILE = {
     "sex": "male", "age": 30, "height_cm": 180, "weight_kg": 80,
     "activity": "moderate", "goal": "cut", "pace": "moderate",
 }
+
+
+def code_constant(path: str):
+    """The value in code that a guideline's `constant` names (the notation is in guidelines.py)."""
+    parts = path.split(".")
+    module = importlib.import_module(parts.pop(0) if parts[0].islower() else "calculator")
+    value = getattr(module, parts.pop(0))
+    for part in parts:
+        value = value[int(part)] if isinstance(value, tuple) else value[part]
+    return value
+
+
+def agrees_with_code(value: float, constant) -> bool:
+    """Equal to the constant, or inside it when the code holds a (low, high) pair."""
+    low, high = constant if isinstance(constant, tuple) else (constant, constant)
+    return low <= value <= high
