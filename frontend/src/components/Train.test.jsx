@@ -302,6 +302,20 @@ it('still shows the plan when the streak line and the recent log cannot be loade
   render(<Train units="metric" />)
   expect(await screen.findByRole('heading', { name: 'Next workout: Full Body A' })).toBeInTheDocument()
   expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+  expect(screen.getByText(/could not be refreshed just now/)).toBeInTheDocument()
+})
+
+it('keeps the recent workouts on screen when their refresh fails after a save', async () => {
+  vi.spyOn(api, 'rebuildPlan').mockResolvedValue(PLAN)
+  render(<Train units="metric" />)
+  expect(await screen.findByRole('heading', { name: 'Recent workouts' })).toBeInTheDocument()
+  api.getWorkouts.mockRejectedValue(new Error('Failed to fetch'))
+
+  await user.click(screen.getByRole('button', { name: 'Rebuild my plan' }))
+
+  expect(await screen.findByText(/could not be refreshed just now/)).toBeInTheDocument()
+  // Still listed: an empty list here would make the last workout look lost.
+  expect(screen.getByRole('heading', { name: 'Recent workouts' })).toBeInTheDocument()
 })
 
 it('says the page may be out of date when a reload fails, and clears that once one works', async () => {
