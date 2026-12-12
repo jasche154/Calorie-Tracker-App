@@ -7,6 +7,7 @@ from types import SimpleNamespace
 import pytest
 from conftest import ADULT_BIRTH_DATE, PROFILE, USER_EMAIL, sign_in
 from fastapi import HTTPException
+from sqlalchemy.exc import OperationalError
 from starlette.requests import Request
 
 import ai_access
@@ -136,7 +137,7 @@ def test_reading_stops_at_the_limit_instead_of_taking_in_the_rest():
     headers = [(b"content-type", b"image/jpeg"), (b"content-length", b"10")]
     request = Request({"type": "http", "method": "POST", "headers": headers}, receive)
     with pytest.raises(HTTPException) as refused:
-        asyncio.run(food_routes.read_photo(request, user=SimpleNamespace(id=1)))
+        asyncio.run(food_routes.read_photo(request, kind="label", user=SimpleNamespace(id=1)))
     assert (refused.value.status_code, refused.value.detail) == (413, food_routes.PHOTO_TOO_BIG)
     assert len(received) == 5
 
@@ -474,7 +475,7 @@ def test_a_content_length_that_is_not_a_plain_number_is_ignored_not_a_crash():
 
     headers = [(b"content-type", b"image/jpeg"), (b"content-length", "\u00b2".encode("latin-1"))]
     request = Request({"type": "http", "method": "POST", "headers": headers}, receive)
-    assert asyncio.run(food_routes.read_photo(request, user=SimpleNamespace(id=1))) == ("image/jpeg", JPEG)
+    assert asyncio.run(food_routes.read_photo(request, kind="label", user=SimpleNamespace(id=1))) == ("image/jpeg", JPEG)
 
 
 def test_long_text_on_a_label_is_cut_to_fit_not_a_reason_to_drop_the_reading(reader, coach):
@@ -523,12 +524,58 @@ def test_one_photo_arrives_at_a_time_per_person_and_a_second_is_not_charged(read
     assert used(session_factory) == 0
 
 
-def test_a_photo_that_takes_too_long_to_arrive_is_refused_uncharged(reader, coach, session_factory, monkeypatch):
-    monkeypatch.setattr(food_routes, "MAX_UPLOAD_SECONDS", -1)
-    assert refusal(reader) == (408, food_routes.PHOTO_TOO_SLOW)
+def test_a_sender_that_goes_quiet_is_cut_off_and_its_place_given_back(monkeypatch):
+    monkeypatch.setattr(food_routes, "MAX_UPLOAD_SECONDS", 0.05)
+    sent = []
+
+    async def receive():
+        if not sent:
+            sent.append(1)
+            return {"type": "http.request", "body": JPEG, "more_body": True}
+        await asyncio.Event().wait()  # the first bytes, then nothing, for ever
+
+    request = Request({"type": "http", "method": "POST", "headers": [(b"content-type", b"image/jpeg")]}, receive)
+    with pytest.raises(HTTPException) as refused:
+        asyncio.run(food_routes.read_photo(request, kind="label", user=SimpleNamespace(id=1)))
+    assert (refused.value.status_code, refused.value.detail) == (408, food_routes.PHOTO_TOO_SLOW)
+    assert food_routes._arriving == set()
+
+
+def test_ai_switched_off_while_the_photo_was_arriving_means_nothing_is_sent(reader, coach, session_factory, monkeypatch):
+    def arrives_after_the_switch_went_off():
+        monkeypatch.setattr(settings, "AI_FEATURES", False)
+        return "image/jpeg", bytearray(JPEG)
+
+    app.dependency_overrides[food_routes.read_photo] = arrives_after_the_switch_went_off
+    assert refusal(reader) == (403, ai_access.NOT_OPTED_IN)
     assert coach.calls == []
     assert used(session_factory) == 0
-    assert food_routes._arriving == set()  # the slot is given back on a refusal too
+
+
+def test_a_database_error_looking_up_one_food_does_not_lose_the_others(reader, coach, provider, monkeypatch):
+    look_up, asked = food_routes.search_foods, []
+
+    def fails_the_first_time(**kwargs):
+        asked.append(kwargs["q"])
+        if len(asked) == 1:
+            raise OperationalError("INSERT INTO search_cache", {}, Exception("database is locked"))
+        return look_up(**kwargs)
+
+    monkeypatch.setattr(food_routes, "search_foods", fails_the_first_time)
+    coach.reply = json.dumps(PLATE)
+    status, body = send(reader, kind="food")
+    assert status == 200
+    first, second = body["items"]
+    assert (first["candidates"], first["lookup_failed"]) == ([], True)
+    # The session still works after the rollback: the next food is looked up as usual.
+    assert second["lookup_failed"] is False and second["candidates"]
+
+
+def test_a_request_without_a_valid_kind_is_refused_before_its_photo_is_read(reader, coach):
+    # Had the body been read, bytes that are no JPEG would have been a 415.
+    r = reader.post(URL, params={"kind": "barcode"}, content=b"not even a photo", headers={"content-type": "image/jpeg"})
+    assert r.status_code == 422
+    assert coach.calls == []
 
 
 def test_five_foods_are_the_most(reader, coach, provider):

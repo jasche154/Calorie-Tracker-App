@@ -1,3 +1,4 @@
+import asyncio
 import logging
 import re
 import threading
@@ -45,8 +46,8 @@ NOT_A_PHOTO = "That file is not a JPEG, PNG or WebP photo."
 PHOTO_TOO_BIG = f"That photo is too large. The limit is {food_photo.MAX_IMAGE_BYTES // (1024 * 1024)} MB."
 NO_PHOTO = "No photo arrived. Choose it again."
 PHOTO_TOO_SLOW = "That photo took too long to arrive. Try again on a better connection."
-# A scaled-down photo is a few hundred kB; one still arriving after this is on a connection too poor to finish.
-# shortcut: only checked as data arrives, so a connection that goes silent waits for the server's own timeout.
+# A scaled-down photo is a few hundred kB; one still arriving after this is on a connection too poor
+# to finish, or one that has gone silent while holding a place others are waiting for.
 MAX_UPLOAD_SECONDS = 30
 # People whose photo is arriving right now: one each and a few in all (see one_at_a_time), so that
 # photos in transit cannot fill the server's memory or hold all its database connections.
@@ -243,6 +244,7 @@ def room_for_a_photo(user: User = Depends(ai_access.require_opted_in), db: Sessi
 
 async def read_photo(
     request: Request,
+    kind: food_photo.Kind,  # named here too, so a request without a valid kind is refused before its photo is read
     user: User = Depends(ai_access.require_opted_in),
     _room: None = Depends(room_for_a_photo),
 ) -> tuple[str, bytearray]:
@@ -259,15 +261,17 @@ async def read_photo(
     if declared.isascii() and declared.isdigit() and int(declared) > food_photo.MAX_IMAGE_BYTES:
         raise HTTPException(status_code=413, detail=PHOTO_TOO_BIG)
     photo = bytearray()
-    deadline = time.monotonic() + MAX_UPLOAD_SECONDS
-    with one_at_a_time(user.id, _arriving):
-        # The declared length can be missing or untrue, so the reading itself stops at the limit too.
-        async for chunk in request.stream():
-            photo += chunk
-            if len(photo) > food_photo.MAX_IMAGE_BYTES:
-                raise HTTPException(status_code=413, detail=PHOTO_TOO_BIG)
-            if time.monotonic() > deadline:
-                raise HTTPException(status_code=408, detail=PHOTO_TOO_SLOW)
+    try:
+        # The time limit covers waiting as well as reading: a sender that goes quiet is cut off too.
+        with one_at_a_time(user.id, _arriving):
+            async with asyncio.timeout(MAX_UPLOAD_SECONDS):
+                # The declared length can be missing or untrue, so the reading itself stops at the limit too.
+                async for chunk in request.stream():
+                    photo += chunk
+                    if len(photo) > food_photo.MAX_IMAGE_BYTES:
+                        raise HTTPException(status_code=413, detail=PHOTO_TOO_BIG)
+    except TimeoutError:
+        raise HTTPException(status_code=408, detail=PHOTO_TOO_SLOW) from None
     if not photo:
         raise HTTPException(status_code=400, detail=NO_PHOTO)
     if not has_signature(photo):
