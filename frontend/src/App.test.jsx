@@ -15,6 +15,22 @@ const READY = {
 const EMPTY_LOG = { entries: [], totals: { calories: 0, protein: 0, carbs: 0, fat: 0 } }
 const ME = { id: 1, email: 'user@example.com', age: 30, is_minor: false }
 const TRAINING = { focus: 'everything', experience: 'beginner', days_per_week: 3, equipment: ['bodyweight'], is_set: true }
+const AI_OFF = { available: false, opted_in: false, disclosure: null }
+const AI_OFFERED = { available: true, opted_in: false, disclosure: 'Some of what you enter will be sent to Anthropic\'s Claude.' }
+const WEEK = {
+  start: '2026-12-05', end: '2026-12-11',
+  summary: {
+    days: 7, days_logged: 0, calories: { average: null, target: 2000 }, protein: { average: null, target: 150 },
+    weight_change_kg: null, workouts: null,
+  },
+  suggestion: { kind: 'log_more', text: 'Log your food on a few more days.', reason: 'Nothing is logged so far.', guidelines: [] },
+  estimate: null,
+}
+/** What the Progress tab loads. */
+function serveProgress() {
+  vi.spyOn(api, 'getCheckin').mockResolvedValue(WEEK)
+  vi.spyOn(api, 'getProgress').mockResolvedValue({ start: WEEK.start, end: WEEK.end, days: [], targets: null })
+}
 const NO_PROFILE = () => Object.assign(new Error('No profile yet'), { status: 404 })
 const offline = () => new Error('Failed to fetch')
 const signedOut = () => Object.assign(new Error('Sign in to continue'), { status: 401 })
@@ -27,6 +43,8 @@ beforeEach(() => {
   vi.spyOn(api, 'recentFoods').mockResolvedValue([])
   vi.spyOn(api, 'getTrainingPrefs').mockResolvedValue(TRAINING)
   vi.spyOn(api, 'getRatings').mockResolvedValue([])
+  // As shipped: the server has no AI section.
+  vi.spyOn(api, 'getAiStatus').mockResolvedValue(AI_OFF)
 })
 afterEach(() => vi.useRealTimers())
 
@@ -412,4 +430,127 @@ it('opens recipe ideas from their own tab, and logging one there reloads the day
   expect(await screen.findByText("✓ Added 1 serving to today's log")).toBeInTheDocument()
   expect(api.logRecipe).toHaveBeenCalledWith('tacos', { date: expect.stringMatching(/^\d{4}-\d{2}-\d{2}$/), servings: 1 })
   expect(api.getLog).toHaveBeenCalledTimes(2)
+})
+
+it('shows this week at the top of the Progress tab, above the charts', async () => {
+  const user = userEvent.setup()
+  vi.spyOn(api, 'getProfile').mockResolvedValue(READY)
+  serveProgress()
+  render(<App />)
+  await user.click(await screen.findByRole('button', { name: 'Progress' }))
+
+  const card = await screen.findByRole('region', { name: 'This week' })
+  const charts = await screen.findByRole('region', { name: 'Progress charts' })
+  expect(card.compareDocumentPosition(charts) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+  expect(within(card).getByText('Log your food on a few more days.')).toBeInTheDocument()
+  // Not a tab of its own.
+  expect(within(screen.getByRole('navigation', { name: 'Sections' })).queryByRole('button', { name: /week|check/i })).not.toBeInTheDocument()
+})
+
+it('keeps the charts when the weekly summary cannot be loaded', async () => {
+  const user = userEvent.setup()
+  vi.spyOn(api, 'getProfile').mockResolvedValue(READY)
+  serveProgress()
+  api.getCheckin.mockRejectedValue(offline())
+  render(<App />)
+  await user.click(await screen.findByRole('button', { name: 'Progress' }))
+  expect(await screen.findByText(/This week's summary could not be loaded/)).toBeInTheDocument()
+  expect(await screen.findByRole('region', { name: 'Progress charts' })).toBeInTheDocument()
+})
+
+it.each([
+  ['the server has no AI section', () => api.getAiStatus.mockResolvedValue(AI_OFF)],
+  ['the AI status cannot be loaded', () => api.getAiStatus.mockRejectedValue(offline())],
+])('shows nothing about AI anywhere when %s', async (_, arrange) => {
+  const user = userEvent.setup()
+  vi.spyOn(api, 'getProfile').mockResolvedValue(READY)
+  serveProgress()
+  arrange()
+  render(<App />)
+
+  await user.click(await screen.findByRole('button', { name: 'Account' }))
+  expect(await screen.findByRole('heading', { name: 'Account' })).toBeInTheDocument()
+  expect(screen.queryByText(/\bAI\b|Anthropic|Claude|coach/i)).not.toBeInTheDocument()
+
+  await user.click(screen.getByRole('button', { name: 'Progress' }))
+  await screen.findByRole('region', { name: 'This week' })
+  expect(screen.queryByText(/\bAI\b|Anthropic|Claude|coach/i)).not.toBeInTheDocument()
+  expect(screen.queryByRole('textbox')).not.toBeInTheDocument()
+
+  await user.click(screen.getByRole('button', { name: 'Today' }))
+  await screen.findByRole('heading', { name: "Today's log" })
+  expect(screen.queryByText(/\bAI\b|Anthropic|Claude|coach/i)).not.toBeInTheDocument()
+})
+
+it('offers the AI coach on the Account tab, and the question box only after opting in', async () => {
+  const user = userEvent.setup()
+  vi.spyOn(api, 'getProfile').mockResolvedValue(READY)
+  serveProgress()
+  api.getAiStatus.mockResolvedValue(AI_OFFERED)
+  vi.spyOn(api, 'aiOptIn').mockResolvedValue({ ...AI_OFFERED, opted_in: true })
+  vi.spyOn(api, 'aiOptOut').mockResolvedValue(AI_OFFERED)
+  vi.spyOn(api, 'askCoach').mockResolvedValue({ answer: 'Add a pot of yogurt to breakfast.', notice: '' })
+  render(<App />)
+
+  // Offered, but off: no question box yet.
+  await user.click(await screen.findByRole('button', { name: 'Progress' }))
+  await screen.findByRole('region', { name: 'This week' })
+  expect(screen.queryByRole('region', { name: 'Ask the coach' })).not.toBeInTheDocument()
+
+  await user.click(screen.getByRole('button', { name: 'Account' }))
+  await user.click(await screen.findByRole('checkbox', { name: AI_OFFERED.disclosure }))
+  await user.click(screen.getByRole('button', { name: 'Turn the AI coach on' }))
+  expect(await screen.findByRole('button', { name: 'Turn the AI coach off' })).toBeInTheDocument()
+
+  // The box sits under the week card and above the charts.
+  await user.click(screen.getByRole('button', { name: 'Progress' }))
+  const week = await screen.findByRole('region', { name: 'This week' })
+  const box = screen.getByRole('region', { name: 'Ask the coach' })
+  const charts = await screen.findByRole('region', { name: 'Progress charts' })
+  expect(week.compareDocumentPosition(box) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+  expect(box.compareDocumentPosition(charts) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+  expect(within(box).getByText('AI-generated, general information, not medical advice.')).toBeInTheDocument()
+
+  await user.type(within(box).getByLabelText('Your question'), 'More protein at breakfast?')
+  await user.click(within(box).getByRole('button', { name: 'Ask' }))
+  expect(await screen.findByText('Add a pot of yogurt to breakfast.')).toBeInTheDocument()
+
+  // Nothing is kept once the tab is left: neither the answer nor the question.
+  await user.click(screen.getByRole('button', { name: 'Today' }))
+  await user.click(screen.getByRole('button', { name: 'Progress' }))
+  await screen.findByRole('region', { name: 'Ask the coach' })
+  expect(screen.queryByText('Add a pot of yogurt to breakfast.')).not.toBeInTheDocument()
+  expect(screen.getByLabelText('Your question')).toHaveValue('')
+
+  // Opting out takes the box away again.
+  await user.click(screen.getByRole('button', { name: 'Account' }))
+  await user.click(await screen.findByRole('button', { name: 'Turn the AI coach off' }))
+  await user.click(screen.getByRole('button', { name: 'Progress' }))
+  await screen.findByRole('region', { name: 'This week' })
+  expect(screen.queryByRole('region', { name: 'Ask the coach' })).not.toBeInTheDocument()
+})
+
+it('does not show one person\'s AI choice to the next person who signs in', async () => {
+  const user = userEvent.setup()
+  vi.spyOn(api, 'getProfile').mockResolvedValue(READY)
+  serveProgress()
+  api.getAiStatus.mockResolvedValueOnce({ ...AI_OFFERED, opted_in: true }).mockResolvedValue(AI_OFF)
+  vi.spyOn(api, 'signOut').mockResolvedValue(null)
+  vi.spyOn(api, 'requestCode').mockResolvedValue({})
+  vi.spyOn(api, 'verifyCode').mockResolvedValue({ ...ME, id: 2, email: 'other@example.com' })
+  render(<App />)
+  await user.click(await screen.findByRole('button', { name: 'Progress' }))
+  expect(await screen.findByRole('region', { name: 'Ask the coach' })).toBeInTheDocument()
+
+  await user.click(screen.getByRole('button', { name: 'Account' }))
+  await user.click(screen.getByRole('button', { name: 'Sign out' }))
+  await user.click(await screen.findByRole('button', { name: 'Sign in' }))
+  await user.type(screen.getByLabelText('Email'), 'other@example.com')
+  await user.click(screen.getByRole('button', { name: 'Email me a code' }))
+  await user.type(await screen.findByLabelText('6-digit code'), '123456')
+  await user.click(screen.getByRole('button', { name: 'Sign in' }))
+
+  await user.click(await screen.findByRole('button', { name: 'Progress' }))
+  await screen.findByRole('region', { name: 'This week' })
+  expect(screen.queryByRole('region', { name: 'Ask the coach' })).not.toBeInTheDocument()
 })
