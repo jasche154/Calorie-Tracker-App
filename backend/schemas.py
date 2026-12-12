@@ -10,6 +10,9 @@ Goal = Literal["cut", "maintain", "bulk"]
 Pace = Literal["slow", "moderate", "aggressive"]
 
 EARLIEST_DATE = Date(2000, 1, 1)
+MAX_LOG_GRAMS = 5000
+MAX_SERVING_G = 2000
+SERVING_LABEL_LENGTH = 100
 
 
 def _check_date(value: Date) -> Date:
@@ -46,12 +49,19 @@ class FoodIn(BaseModel):
     carbs: float = Field(ge=0, le=100)
     fat: float = Field(ge=0, le=100)
     fiber: float = Field(default=0, ge=0, le=100)
+    # Optional: what one serving weighs and what the pack calls it ("1 pot (150 g)").
+    serving_g: float | None = Field(default=None, gt=0, le=MAX_SERVING_G)
+    serving_label: str | None = Field(default=None, max_length=SERVING_LABEL_LENGTH)
 
 
 class FoodOut(FoodIn):
     model_config = ConfigDict(from_attributes=True)
     id: int
     source: str
+
+
+class RecentFoodOut(FoodOut):
+    last_grams: float
 
 
 class SearchResult(BaseModel):
@@ -63,7 +73,14 @@ class SearchResult(BaseModel):
 class LogIn(BaseModel):
     date: LogDate
     food_id: int
-    grams: float = Field(gt=0, le=5000)
+    grams: float = Field(gt=0, le=MAX_LOG_GRAMS)
+
+
+class LogEdit(BaseModel):
+    """Only the fields that are sent change."""
+
+    date: LogDate | None = None
+    grams: float | None = Field(default=None, gt=0, le=MAX_LOG_GRAMS)
 
 
 class WeightIn(BaseModel):

@@ -3,6 +3,7 @@ const FIELD_LABELS = {
   email: 'Email', code: 'Code', birth_date: 'Date of birth',
   weight_kg: 'Weight (kg)', height_cm: 'Height (cm)', age: 'Age', grams: 'Amount (g)', date: 'Date',
   name: 'Name', calories: 'Calories', protein: 'Protein', carbs: 'Carbs', fat: 'Fat', q: 'Search',
+  serving_g: 'Serving size (g)', serving_label: 'Serving name',
 }
 
 function describeValidationError({ loc, msg }) {
@@ -51,10 +52,13 @@ export const api = {
   saveProfile: (profile) => request('/profile', { method: 'PUT', body: profile }),
   searchFoods: (q) => request(`/foods/search?q=${encodeURIComponent(q)}`),
   createFood: (food) => request('/foods', { method: 'POST', body: food }),
+  recentFoods: (limit = 10) => request(`/foods/recent?limit=${limit}`),
+  findBarcode: (code) => request(`/foods/barcode/${encodeURIComponent(code)}`),
   getLog: (date) => request(`/log?date=${date}`),
   addLog: (entry) => request('/log', { method: 'POST', body: entry }),
+  editLog: (id, changes) => request(`/log/${id}`, { method: 'PATCH', body: changes }),
   deleteLog: (id) => request(`/log/${id}`, { method: 'DELETE' }),
-  getWeights: () => request('/weights'),
+  getWeights: (limit) => request(limit ? `/weights?limit=${limit}` : '/weights'),
   addWeight: (entry) => request('/weights', { method: 'POST', body: entry }),
   deleteWeight: (id) => request(`/weights/${id}`, { method: 'DELETE' }),
   getProgress: (days) => request(`/progress?days=${days}&end=${today()}`),
@@ -66,6 +70,26 @@ export const CM_PER_IN = 2.54
 export function today() {
   const d = new Date()
   return new Date(d.getTime() - d.getTimezoneOffset() * 60000).toISOString().slice(0, 10)
+}
+
+// Same limits as backend/schemas.py.
+export const EARLIEST_DATE = '2000-01-01'
+export const MAX_LOG_GRAMS = 5000
+
+/** The ISO date `days` after (or, when negative, before) another. */
+export function shiftDate(iso, days) {
+  const [year, month, day] = iso.split('-').map(Number)
+  return new Date(Date.UTC(year, month - 1, day + days)).toISOString().slice(0, 10)
+}
+
+const WEEKDAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat']
+const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']
+
+/** "Mon 9 Dec", with the year added once it is not this year. */
+export function formatDay(iso, thisDay = today()) {
+  const date = new Date(`${iso}T00:00:00Z`)
+  const text = `${WEEKDAYS[date.getUTCDay()]} ${date.getUTCDate()} ${MONTHS[date.getUTCMonth()]}`
+  return iso.slice(0, 4) === thisDay.slice(0, 4) ? text : `${text} ${iso.slice(0, 4)}`
 }
 
 export const toDisplayWeight = (kg, units) =>

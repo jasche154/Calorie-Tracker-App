@@ -1,5 +1,7 @@
-import { useState } from 'react'
-import { api } from '../api'
+import { useEffect, useState } from 'react'
+import { api, formatDay } from '../api'
+import BarcodeLookup from './BarcodeLookup'
+import FoodRow from './FoodRow'
 
 const SOURCE_LABEL = {
   cache: 'Saved results from an earlier search',
@@ -7,56 +9,9 @@ const SOURCE_LABEL = {
   local: "Can't reach the food database right now. Showing foods already saved on this device",
 }
 
-function ResultRow({ food, onAdd }) {
-  const [grams, setGrams] = useState(100)
-  const [status, setStatus] = useState({ state: 'idle' }) // idle | adding | added | error
-
-  const isAdding = status.state === 'adding'
-
-  async function handleSubmit(e) {
-    e.preventDefault()
-    if (isAdding) return
-    setStatus({ state: 'adding' })
-    try {
-      await onAdd(food, Number(grams))
-      setStatus({ state: 'added', text: `✓ Added ${Number(grams)} g to today's log` })
-    } catch (err) {
-      setStatus({ state: 'error', text: err.message })
-    }
-  }
-
-  return (
-    <li className="food-row">
-      <div className="food-row__info">
-        <strong>{food.name}</strong>
-        {food.brand && <span className="muted"> · {food.brand}</span>}
-        <div className="macros">
-          {Math.round(food.calories)} kcal · Protein {+food.protein.toFixed(1)} g · Carbs {+food.carbs.toFixed(1)} g · Fat {+food.fat.toFixed(1)} g
-          <span className="muted"> per 100 g</span>
-        </div>
-        {/* Feedback sits in the row: on a phone the log it changes is off-screen. */}
-        {/* Always mounted: screen readers skip a live region that appears with its text already in it. */}
-        <div className="food-row__status" role="status">{status.state === 'added' ? status.text : ''}</div>
-        {status.state === 'error' && <div className="food-row__status error" role="alert">{status.text}</div>}
-      </div>
-      <form className="food-row__add" onSubmit={handleSubmit}>
-        <input
-          type="number" min="1" max="5000" step="any" required value={grams} aria-label={`Grams of ${food.name}`}
-          onChange={(e) => {
-            setGrams(e.target.value)
-            // Clear an old note, but never an in-flight add: that would re-open the double-add path.
-            setStatus((current) => (current.state === 'adding' ? current : { state: 'idle' }))
-          }}
-        />
-        <span>g</span>
-        {/* aria-disabled, not disabled: a disabled button drops keyboard focus mid-request. */}
-        <button type="submit" aria-disabled={isAdding}>{isAdding ? 'Adding…' : 'Add'}</button>
-      </form>
-    </li>
-  )
-}
-
-const EMPTY_CUSTOM = { name: '', calories: '', protein: '', carbs: '', fat: '' }
+const EMPTY_CUSTOM = { name: '', calories: '', protein: '', carbs: '', fat: '', serving_g: '', serving_label: '' }
+const MAX_SERVING_G = 2000 // same limit as backend/schemas.py
+const SERVING_LABEL_LENGTH = 100
 // [field, label, highest value the API accepts per 100 g]
 const CUSTOM_FIELDS = [
   ['calories', 'Calories (kcal)', 900],
@@ -65,12 +20,24 @@ const CUSTOM_FIELDS = [
   ['fat', 'Fat (g)', 100],
 ]
 
-export default function FoodSearch({ date, onLogged }) {
+export default function FoodSearch({ date, today, onLogged }) {
   const [query, setQuery] = useState('')
+  const [recent, setRecent] = useState({ foods: [], hasFailed: false })
+  const [recentVersion, setRecentVersion] = useState(0) // bump to reload the list
   const [result, setResult] = useState(null)
   const [error, setError] = useState('')
   const [isLoading, setIsLoading] = useState(false)
   const [custom, setCustom] = useState(null)
+  const dayName = date === today ? "today's log" : formatDay(date, today)
+
+  useEffect(() => {
+    let isCurrent = true
+    api.recentFoods()
+      .then((foods) => { if (isCurrent) setRecent({ foods, hasFailed: false }) })
+      // Recent foods are a shortcut: without them, search still does the whole job.
+      .catch(() => { if (isCurrent) setRecent((current) => ({ ...current, hasFailed: true })) })
+    return () => { isCurrent = false }
+  }, [recentVersion])
 
   async function handleSearch(e) {
     e.preventDefault()
@@ -87,9 +54,21 @@ export default function FoodSearch({ date, onLogged }) {
     }
   }
 
-  async function handleAdd(food, grams) {
+  // The recent list is left as it is after "add again", so rows do not move under the finger.
+  async function handleAddAgain(food, grams) {
     await api.addLog({ date, food_id: food.id, grams })
     onLogged()
+  }
+
+  async function handleAdd(food, grams) {
+    await handleAddAgain(food, grams)
+    setRecentVersion((v) => v + 1)
+  }
+
+  // One food found directly (barcode, custom): shown like a search result, without a source note.
+  const showFood = (food) => {
+    setError('')
+    setResult({ query: `food ${food.id}`, source: 'cache', results: [food], hideSource: true })
   }
 
   async function handleCustom(e) {
@@ -101,8 +80,10 @@ export default function FoodSearch({ date, onLogged }) {
         protein: Number(custom.protein || 0),
         carbs: Number(custom.carbs || 0),
         fat: Number(custom.fat || 0),
+        serving_g: custom.serving_g ? Number(custom.serving_g) : null,
+        serving_label: custom.serving_label.trim() || null,
       })
-      setResult({ query: food.name, source: 'cache', results: [food], isCustom: true })
+      showFood(food)
       setCustom(null)
     } catch (err) {
       setError(err.message)
@@ -112,6 +93,17 @@ export default function FoodSearch({ date, onLogged }) {
   return (
     <section className="card" aria-labelledby="search-heading">
       <h2 id="search-heading">Add food</h2>
+      {recent.foods.length > 0 && (
+        <>
+          <h3 id="recent-foods-heading">Recent</h3>
+          <ul className="food-list food-list--recent" aria-labelledby="recent-foods-heading">
+            {recent.foods.map((f) => (
+              <FoodRow key={`${f.id}:${f.last_grams}`} food={f} dayName={dayName} onAdd={handleAddAgain} initialGrams={f.last_grams} addLabel="Add again" />
+            ))}
+          </ul>
+        </>
+      )}
+      {recent.hasFailed && <p className="muted small">Your recent foods could not be loaded. Search still works.</p>}
       <form className="search" onSubmit={handleSearch}>
         <input
           type="search" placeholder="Search foods, e.g. greek yogurt" value={query} required minLength={2}
@@ -119,9 +111,10 @@ export default function FoodSearch({ date, onLogged }) {
         />
         <button type="submit" disabled={isLoading}>{isLoading ? 'Searching…' : 'Search'}</button>
       </form>
+      <BarcodeLookup onFound={showFood} />
 
       {error && <p className="error" role="alert">{error}</p>}
-      {result && !result.isCustom && (
+      {result && !result.hideSource && (
         <p className={`source source--${result.source}`} data-testid="search-source">
           {SOURCE_LABEL[result.source]}
         </p>
@@ -130,7 +123,7 @@ export default function FoodSearch({ date, onLogged }) {
       {result && (
         <ul className="food-list">
           {/* Keyed by query too, so an "Added" note does not carry over to the next search. */}
-          {result.results.map((f) => <ResultRow key={`${result.query}:${f.id}`} food={f} onAdd={handleAdd} />)}
+          {result.results.map((f) => <FoodRow key={`${result.query}:${f.id}`} food={f} dayName={dayName} onAdd={handleAdd} />)}
         </ul>
       )}
 
@@ -147,6 +140,18 @@ export default function FoodSearch({ date, onLogged }) {
               />
             </label>
           ))}
+          <label>Serving size (g), optional
+            <input
+              type="number" min="1" max={MAX_SERVING_G} step="0.1" value={custom.serving_g}
+              onChange={(e) => setCustom({ ...custom, serving_g: e.target.value })}
+            />
+          </label>
+          <label>Serving name, optional
+            <input
+              maxLength={SERVING_LABEL_LENGTH} placeholder="1 slice" value={custom.serving_label}
+              onChange={(e) => setCustom({ ...custom, serving_label: e.target.value })}
+            />
+          </label>
           <p className="muted small custom-food__note">Enter the values for 100 g of the food (see the nutrition label).</p>
           <button type="submit">Save food</button>
           <button type="button" className="ghost" onClick={() => setCustom(null)}>Cancel</button>

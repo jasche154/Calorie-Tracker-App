@@ -13,6 +13,11 @@ Context for whoever picks this up next. See `PLAN.md` for the original plan and 
 | Food log, daily totals vs targets | Done |
 | Weigh-ins (latest one updates profile + targets) | Done |
 | Charts: weight + 7-day trend, calories vs target, protein vs target (7/30/90 days) | Done (Recharts) |
+| Any day from 2000-01-01 to today can be viewed and logged to | Done (`DayNav.jsx`; a tab left open only rolls over while it shows today) |
+| Edit a logged amount in place (`PATCH /api/log/{id}`), recent weigh-ins with remove | Done |
+| Recent foods as one-tap "add again" rows (`GET /api/foods/recent`) | Done |
+| Servings (`Food.serving_g` / `serving_label`, from OFF or typed on custom foods); the API still takes grams | Done |
+| Barcode lookup (`GET /api/foods/barcode/{code}`): typed digits everywhere, camera where the browser has `BarcodeDetector` | Done; the camera path is not covered by tests (jsdom has no camera) |
 | Image recognition | Stub only: `POST /api/foods/recognize` → 501 |
 
 **Tests:** 28 pytest tests (calculator, API, cache hit/miss, provider parsing). Run: `cd backend && venv/Scripts/python -m pytest tests -q`.
@@ -35,9 +40,9 @@ Context for whoever picks this up next. See `PLAN.md` for the original plan and 
 
 ## Next steps (priority order)
 1. **Adaptive TDEE (the MacroFactor feature):** once there are 2+ weeks of weigh-ins and food logs, estimate real maintenance as `avg intake − (trend weight change × 7700 / days)` and blend it with the formula estimate. `/api/progress` already returns the inputs (`weight_trend`, daily `calories`).
-2. Serving sizes from OFF (`serving_size` field) so people can log "1 cup" rather than grams.
+2. ~~Serving sizes from OFF~~ Done. OFF's `serving_quantity` can be millilitres for drinks; it is stored as grams (close enough for most drinks, wrong for oils and syrups).
 3. Cache expiry or refresh for stale searches (`SearchCache.created_at` already stored).
-4. Barcode lookup: OFF supports `/api/v2/product/{barcode}`; it fits the same `Food.external_id` scheme.
+4. ~~Barcode lookup~~ Done. Still open: a camera fallback for browsers without `BarcodeDetector` (Safari, Firefox), which would need a decoding library.
 5. Frontend tests (Vitest + Testing Library) and a Playwright e2e test for the onboarding → log → chart flow. Only manual browser testing so far.
 6. Optional: migrate `.jsx` to `.tsx` (the Vite template was JS; kept it for speed).
 

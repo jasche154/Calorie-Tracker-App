@@ -2,7 +2,7 @@ import httpx
 import pytest
 
 import food_provider
-from food_provider import FoodProviderError, search_open_food_facts
+from food_provider import FoodProviderError, lookup_barcode, search_open_food_facts
 
 
 def fake_get(payload=None, status=200, exc=None):
@@ -86,3 +86,98 @@ def test_network_errors_raise_provider_error(monkeypatch, kwargs):
     monkeypatch.setattr(food_provider.httpx, "get", fake_get(**kwargs))
     with pytest.raises(FoodProviderError):
         search_open_food_facts("oats")
+
+
+# --- servings ---
+
+def parse_one(monkeypatch, **product):
+    payload = {"products": [{"code": "10", "product_name": "Yogurt", "nutriments": OATS, **product}]}
+    monkeypatch.setattr(food_provider.httpx, "get", fake_get(payload))
+    return search_open_food_facts("yogurt")[0]
+
+
+def test_serving_is_kept_when_the_product_has_one(monkeypatch):
+    food = parse_one(monkeypatch, serving_quantity="150", serving_size=" 1 pot (150 g) ")
+    assert (food["serving_g"], food["serving_label"]) == (150.0, "1 pot (150 g)")
+
+
+def test_serving_weight_without_wording_has_no_label(monkeypatch):
+    food = parse_one(monkeypatch, serving_quantity=30)
+    assert (food["serving_g"], food["serving_label"]) == (30.0, None)
+
+
+@pytest.mark.parametrize("quantity", [None, "", "n/a", 0, -30, 2000.1, "nan", "inf"])
+def test_missing_or_absurd_serving_is_ignored_and_keeps_the_product(monkeypatch, quantity):
+    food = parse_one(monkeypatch, serving_quantity=quantity, serving_size="1 pot")
+    assert "serving_g" not in food and "serving_label" not in food
+
+
+def test_search_asks_for_the_serving_fields(monkeypatch):
+    asked = {}
+
+    def _get(url, **kwargs):
+        asked.update(kwargs["params"])
+        return httpx.Response(200, json={"products": []}, request=httpx.Request("GET", url))
+
+    monkeypatch.setattr(food_provider.httpx, "get", _get)
+    search_open_food_facts("oats")
+    assert {"serving_quantity", "serving_size"} <= set(asked["fields"].split(","))
+
+
+# --- barcode lookup ---
+
+def test_barcode_lookup_asks_for_one_product_and_parses_it(monkeypatch):
+    seen = {}
+
+    def _get(url, **kwargs):
+        seen.update(url=url, **kwargs)
+        product = {"code": "3017620422003", "product_name": "Spread", "nutriments": OATS, "serving_quantity": 15}
+        return httpx.Response(200, json={"status": 1, "product": product}, request=httpx.Request("GET", url))
+
+    monkeypatch.setattr(food_provider.httpx, "get", _get)
+    food = lookup_barcode("3017620422003")
+
+    assert seen["url"] == "https://world.openfoodfacts.org/api/v2/product/3017620422003.json"
+    assert seen["params"] == {"fields": food_provider.OFF_FIELDS}
+    assert seen["headers"] == {"User-Agent": food_provider.USER_AGENT}
+    assert seen["timeout"] == food_provider.TIMEOUT_SECONDS
+    assert (food["external_id"], food["name"], food["serving_g"]) == ("off:3017620422003", "Spread", 15.0)
+
+
+def test_barcode_lookup_falls_back_to_the_requested_code(monkeypatch):
+    payload = {"product": {"product_name": "Spread", "nutriments": OATS}}
+    monkeypatch.setattr(food_provider.httpx, "get", fake_get(payload))
+    assert lookup_barcode("3017620422003")["external_id"] == "off:3017620422003"
+
+
+@pytest.mark.parametrize("kwargs", [
+    {"status": 404, "payload": {"status": 0, "status_verbose": "product not found"}},
+    {"payload": {"status": 0}},
+    {"payload": {"product": {"code": "1", "product_name": "No macros", "nutriments": {}}}},
+    {"payload": {"product": "not a product"}},
+    {"payload": ["not", "an", "object"]},
+])
+def test_barcode_lookup_is_none_when_there_is_no_usable_product(monkeypatch, kwargs):
+    monkeypatch.setattr(food_provider.httpx, "get", fake_get(**kwargs))
+    assert lookup_barcode("12345678") is None
+
+
+@pytest.mark.parametrize("kwargs", [
+    {"status": 503, "payload": {}},
+    {"exc": httpx.ConnectTimeout("timeout")},
+])
+def test_barcode_lookup_network_errors_raise_provider_error(monkeypatch, kwargs):
+    monkeypatch.setattr(food_provider.httpx, "get", fake_get(**kwargs))
+    with pytest.raises(FoodProviderError):
+        lookup_barcode("12345678")
+
+
+def test_dependencies_hand_out_the_real_clients():
+    assert food_provider.get_food_provider() is search_open_food_facts
+    assert food_provider.get_barcode_lookup() is lookup_barcode
+
+
+@pytest.mark.parametrize("code", ["12ab34", "١٢٣٤٥٦٧٨", "1" * 40])
+def test_products_with_an_implausible_code_are_skipped(monkeypatch, code):
+    monkeypatch.setattr(food_provider.httpx, "get", fake_get({"products": [{"code": code, "product_name": "Oats", "nutriments": OATS}]}))
+    assert search_open_food_facts("oats") == []

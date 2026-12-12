@@ -130,7 +130,21 @@ label input, label select { text-transform: none; letter-spacing: normal; font-w
 .bar__fill--over { background: var(--danger); }
 
 .entries { list-style: none; padding: 0; margin: 16px 0 0; border-top: 1px solid var(--line); }
-.entries li { display: grid; grid-template-columns: 1fr auto auto; gap: 12px; align-items: center; padding: 8px 0; border-bottom: 1px solid var(--line); }
+/* Name, amount and remove on one line; what it adds up to and any save message underneath. */
+.entries li { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; gap: 2px 8px; align-items: center; padding: 8px 0; border-bottom: 1px solid var(--line); }
+.entry__name { overflow-wrap: anywhere; }
+.entry__amount { display: flex; align-items: center; gap: 6px; }
+.entry__amount input { width: 84px; }
+.entry__amount input:read-only { opacity: 0.6; }
+.entry__macros, .entry__status { grid-column: 1 / -1; font-size: 0.85rem; }
+
+/* Day navigation */
+.day-nav { display: flex; align-items: center; gap: 4px; flex-wrap: wrap; margin-bottom: 12px; }
+.day-nav input { flex: 1 1 140px; max-width: 200px; }
+.day-nav button.ghost { font-size: 1.2rem; line-height: 1; padding: 6px 12px; }
+.day-nav__today { margin-left: auto; }
+button[aria-disabled='true'] { opacity: 0.5; cursor: default; }
+button[aria-disabled='true']:hover { transform: none; }
 
 /* Search */
 .search { display: flex; gap: 8px; }
@@ -140,20 +154,30 @@ label input, label select { text-transform: none; letter-spacing: normal; font-w
 .source--api { background: #fde9e1; color: #a83a17; }
 .source--local { background: #fbf0cf; color: #7a5a00; }
 .food-list { list-style: none; padding: 0; margin: 12px 0; max-height: 420px; overflow-y: auto; }
-.food-row { display: flex; justify-content: space-between; gap: 12px; align-items: center; padding: 10px 0; border-bottom: 1px solid var(--line); }
-.food-row__info { min-width: 0; }
+/* The amount controls drop under the food when there is no room beside it (phones, rows with a unit switch). */
+.food-row { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 8px 12px; align-items: center; padding: 10px 0; border-bottom: 1px solid var(--line); }
+.food-row__info { min-width: 0; flex: 1 1 220px; }
 .macros { font-size: 0.85rem; }
 .food-row__status { font-size: 0.85rem; font-weight: 600; color: var(--protein); }
 .food-row__status.error { color: var(--danger); }
-.food-row__add button[aria-disabled='true'] { opacity: 0.5; cursor: progress; }
-.food-row__add { display: flex; align-items: center; gap: 6px; flex-shrink: 0; }
+.food-row__add button[aria-disabled='true'] { cursor: progress; }
+.food-row__add { display: flex; flex-wrap: wrap; justify-content: flex-end; align-items: center; gap: 6px; max-width: 100%; margin-left: auto; }
 .food-row__add input { width: 84px; }
+.food-list--recent { max-height: 240px; margin-top: 0; }
+.food-row__add select { padding: 8px 4px; }
+.barcode { display: grid; gap: 8px; margin-top: 12px; padding: 12px; border: 1.5px dashed var(--line-strong); border-radius: var(--radius-sm); }
+.barcode p { margin: 0; }
+.scanner { width: 100%; max-height: 240px; border-radius: var(--radius-sm); background: var(--ink); object-fit: cover; }
 .custom-food { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
 .custom-food label { flex: 1 1 110px; }
 .custom-food label:first-child, .custom-food__note { flex: 1 1 100%; margin: 0; }
 
 .weight-form { display: flex; flex-wrap: wrap; gap: 8px; }
 .weight-form input { flex: 1 1 120px; }
+/* Never display: none while empty: a live region that is hidden until it has text is not announced. */
+.confirmation { margin: 4px 0 0; font-size: 0.85rem; font-weight: 600; color: var(--protein); }
+.weights { list-style: none; padding: 0; margin: 4px 0 0; border-top: 1px solid var(--line); }
+.weights li { display: grid; grid-template-columns: 1fr auto auto; gap: 12px; align-items: center; padding: 4px 0; border-bottom: 1px solid var(--line); }
 
 /* Sign-in and account */
 .signin { max-width: 460px; margin: 0 auto 20px; }

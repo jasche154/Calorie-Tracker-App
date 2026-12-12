@@ -9,12 +9,13 @@ from calculator import scale_nutrients
 from database import get_db
 from models import Food, FoodLog, User, WeightEntry
 from routers.profile import get_profile, targets_for
-from schemas import LogDate, LogIn, WeightIn, WeightOut
+from schemas import LogDate, LogEdit, LogIn, WeightIn, WeightOut
 
 router = APIRouter(prefix="/api", tags=["logs"])
 
 NUTRIENTS = ("calories", "protein", "carbs", "fat", "fiber")
 TREND_WINDOW_DAYS = 7
+MAX_WEIGHTS_LIMIT = 366
 
 
 def entry_to_dict(entry: FoodLog) -> dict:
@@ -52,18 +53,45 @@ def add_log_entry(body: LogIn, user: User = Depends(auth.current_user), db: Sess
     return entry_to_dict(entry)
 
 
-@router.delete("/log/{entry_id}", status_code=204)
-def delete_log_entry(entry_id: int, user: User = Depends(auth.current_user), db: Session = Depends(get_db)) -> None:
+def own_log_entry(db: Session, user: User, entry_id: int) -> FoodLog:
     entry = db.query(FoodLog).filter_by(id=entry_id, user_id=user.id).first()
     if entry is None:
         raise HTTPException(status_code=404, detail="Log entry not found")
-    db.delete(entry)
+    return entry
+
+
+@router.patch("/log/{entry_id}")
+def edit_log_entry(
+    entry_id: int, body: LogEdit, user: User = Depends(auth.current_user), db: Session = Depends(get_db)
+) -> dict:
+    entry = own_log_entry(db, user, entry_id)
+    changes = body.model_dump(exclude_none=True)
+    if not changes:
+        raise HTTPException(status_code=422, detail="Give a new amount or date to change")
+    for field, value in changes.items():
+        setattr(entry, field, value)
+    db.commit()
+    db.refresh(entry)
+    return entry_to_dict(entry)
+
+
+@router.delete("/log/{entry_id}", status_code=204)
+def delete_log_entry(entry_id: int, user: User = Depends(auth.current_user), db: Session = Depends(get_db)) -> None:
+    db.delete(own_log_entry(db, user, entry_id))
     db.commit()
 
 
 @router.get("/weights", response_model=list[WeightOut])
-def list_weights(user: User = Depends(auth.current_user), db: Session = Depends(get_db)):
-    return db.query(WeightEntry).filter_by(user_id=user.id).order_by(WeightEntry.date).all()
+def list_weights(
+    limit: int | None = Query(default=None, ge=1, le=MAX_WEIGHTS_LIMIT),
+    user: User = Depends(auth.current_user),
+    db: Session = Depends(get_db),
+):
+    """Every weigh-in, oldest first; with a limit, only the newest ones, newest first."""
+    weights = db.query(WeightEntry).filter_by(user_id=user.id)
+    if limit is None:
+        return weights.order_by(WeightEntry.date).all()
+    return weights.order_by(WeightEntry.date.desc()).limit(limit).all()
 
 
 def newest_weigh_in(db: Session, user: User) -> WeightEntry | None:

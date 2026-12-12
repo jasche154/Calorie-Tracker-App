@@ -93,6 +93,9 @@ class Food(Base):
     carbs: Mapped[float] = mapped_column(Float, default=0)
     fat: Mapped[float] = mapped_column(Float, default=0)
     fiber: Mapped[float] = mapped_column(Float, default=0)
+    # One serving in grams and the pack's own wording for it; unknown for most foods.
+    serving_g: Mapped[float | None] = mapped_column(Float)
+    serving_label: Mapped[str | None] = mapped_column(String(100))
 
 
 class SearchCache(Base):
