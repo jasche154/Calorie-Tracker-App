@@ -1,0 +1,1861 @@
+[
+  {
+    "id": "greek-yogurt-berry-parfait",
+    "name": "Greek Yogurt Berry Parfait",
+    "meal_types": ["breakfast", "snack"],
+    "styles": ["american", "no_cook"],
+    "diet": {"vegetarian": true, "vegan": false, "gluten_free": false, "dairy_free": false},
+    "servings": 1,
+    "minutes": 5,
+    "ingredients": [
+      {"ingredient_id": "greek_yogurt_nonfat", "grams": 250},
+      {"ingredient_id": "blueberries", "grams": 75},
+      {"ingredient_id": "strawberries", "grams": 75, "note": "sliced"},
+      {"ingredient_id": "granola", "grams": 30},
+      {"ingredient_id": "chia_seeds", "grams": 8},
+      {"ingredient_id": "honey", "grams": 10}
+    ],
+    "steps": [
+      "Spoon half the yogurt into a glass or bowl.",
+      "Add half the berries and half the granola.",
+      "Repeat the layers, then finish with the chia seeds and a drizzle of honey."
+    ],
+    "tips": "Add the granola just before eating so it stays crunchy."
+  },
+  {
+    "id": "overnight-protein-oats",
+    "name": "Peanut Butter Banana Overnight Oats",
+    "meal_types": ["breakfast"],
+    "styles": ["american", "no_cook", "meal_prep"],
+    "diet": {"vegetarian": true, "vegan": false, "gluten_free": false, "dairy_free": false},
+    "servings": 1,
+    "minutes": 10,
+    "ingredients": [
+      {"ingredient_id": "oats", "grams": 50},
+      {"ingredient_id": "whey_protein", "grams": 25},
+      {"ingredient_id": "milk_2", "grams": 180},
+      {"ingredient_id": "chia_seeds", "grams": 10},
+      {"ingredient_id": "banana", "grams": 60, "note": "sliced"},
+      {"ingredient_id": "peanut_butter", "grams": 12},
+      {"ingredient_id": "cinnamon", "grams": 1}
+    ],
+    "steps": [
+      "Stir the oats, protein powder, chia seeds and cinnamon together in a jar.",
+      "Pour in the milk and mix until no dry powder is left.",
+      "Cover and chill overnight, or for at least 4 hours.",
+      "Top with the banana and peanut butter before eating."
+    ],
+    "tips": "Makes a good grab-and-go breakfast; it keeps for three days in the fridge."
+  },
+  {
+    "id": "veggie-egg-scramble-toast",
+    "name": "Veggie Egg Scramble on Toast",
+    "meal_types": ["breakfast"],
+    "styles": ["american"],
+    "diet": {"vegetarian": true, "vegan": false, "gluten_free": false, "dairy_free": false},
+    "servings": 1,
+    "minutes": 12,
+    "ingredients": [
+      {"ingredient_id": "egg", "grams": 150, "note": "3 eggs, beaten"},
+      {"ingredient_id": "spinach", "grams": 60},
+      {"ingredient_id": "tomato", "grams": 80, "note": "diced"},
+      {"ingredient_id": "mushroom", "grams": 60, "note": "sliced"},
+      {"ingredient_id": "olive_oil", "grams": 5},
+      {"ingredient_id": "feta", "grams": 20, "note": "crumbled"},
+      {"ingredient_id": "bread_whole_wheat", "grams": 60, "note": "2 slices, toasted"}
+    ],
+    "steps": [
+      "Heat the oil in a non-stick pan over medium heat and cook the mushrooms for 3 minutes.",
+      "Add the tomato and spinach and stir until the spinach wilts.",
+      "Pour in the eggs and fold gently until just set.",
+      "Scatter over the feta and serve on the toast."
+    ]
+  },
+  {
+    "id": "black-bean-breakfast-burrito",
+    "name": "Black Bean Breakfast Burrito",
+    "meal_types": ["breakfast"],
+    "styles": ["mexican"],
+    "diet": {"vegetarian": true, "vegan": false, "gluten_free": false, "dairy_free": false},
+    "servings": 2,
+    "minutes": 20,
+    "ingredients": [
+      {"ingredient_id": "egg", "grams": 200, "note": "4 eggs"},
+      {"ingredient_id": "egg_white", "grams": 100},
+      {"ingredient_id": "black_beans", "grams": 150},
+      {"ingredient_id": "bell_pepper_red", "grams": 100, "note": "diced"},
+      {"ingredient_id": "onion", "grams": 60, "note": "diced"},
+      {"ingredient_id": "olive_oil", "grams": 8},
+      {"ingredient_id": "cheddar", "grams": 40, "note": "grated"},
+      {"ingredient_id": "salsa", "grams": 80},
+      {"ingredient_id": "tortilla_flour", "grams": 120, "note": "2 large"},
+      {"ingredient_id": "cilantro", "grams": 6, "note": "chopped"}
+    ],
+    "steps": [
+      "Cook the onion and pepper in the oil over medium heat until soft, about 5 minutes.",
+      "Stir in the beans and warm them through.",
+      "Whisk the eggs with the egg whites, pour into the pan and scramble until just set.",
+      "Divide the filling between the tortillas and top with cheese, salsa and cilantro.",
+      "Fold in the sides, roll up tightly and toast seam-side down for a minute."
+    ],
+    "tips": "Wrap in foil and freeze; reheat from frozen in the oven or microwave."
+  },
+  {
+    "id": "shakshuka",
+    "name": "Shakshuka with Feta",
+    "meal_types": ["breakfast", "lunch", "dinner"],
+    "styles": ["middle_eastern"],
+    "diet": {"vegetarian": true, "vegan": false, "gluten_free": false, "dairy_free": false},
+    "servings": 2,
+    "minutes": 25,
+    "ingredients": [
+      {"ingredient_id": "olive_oil", "grams": 15},
+      {"ingredient_id": "onion", "grams": 100, "note": "diced"},
+      {"ingredient_id": "bell_pepper_red", "grams": 150, "note": "diced"},
+      {"ingredient_id": "garlic", "grams": 10, "note": "minced"},
+      {"ingredient_id": "cumin", "grams": 3},
+      {"ingredient_id": "paprika", "grams": 3},
+      {"ingredient_id": "tomatoes_crushed", "grams": 400},
+      {"ingredient_id": "egg", "grams": 200, "note": "4 eggs"},
+      {"ingredient_id": "feta", "grams": 50, "note": "crumbled"},
+      {"ingredient_id": "parsley", "grams": 8, "note": "chopped"},
+      {"ingredient_id": "pita", "grams": 120, "note": "2 pitas, warmed"}
+    ],
+    "steps": [
+      "Soften the onion and pepper in the oil over medium heat for 6 minutes.",
+      "Add the garlic, cumin and paprika and cook for 1 minute.",
+      "Pour in the tomatoes, season and simmer for 8 minutes until thickened.",
+      "Make four wells, crack an egg into each, cover and cook for 5 minutes until the whites set.",
+      "Top with feta and parsley and scoop up with the pita."
+    ]
+  },
+  {
+    "id": "cottage-cheese-pancakes",
+    "name": "Cottage Cheese Banana Pancakes",
+    "meal_types": ["breakfast"],
+    "styles": ["american"],
+    "diet": {"vegetarian": true, "vegan": false, "gluten_free": false, "dairy_free": false},
+    "servings": 2,
+    "minutes": 20,
+    "ingredients": [
+      {"ingredient_id": "cottage_cheese", "grams": 250},
+      {"ingredient_id": "egg", "grams": 100, "note": "2 eggs"},
+      {"ingredient_id": "oats", "grams": 80},
+      {"ingredient_id": "banana", "grams": 100},
+      {"ingredient_id": "cinnamon", "grams": 2},
+      {"ingredient_id": "butter", "grams": 8},
+      {"ingredient_id": "blueberries", "grams": 100},
+      {"ingredient_id": "maple_syrup", "grams": 30}
+    ],
+    "steps": [
+      "Blend the cottage cheese, eggs, oats, banana and cinnamon into a smooth batter.",
+      "Let the batter rest for 5 minutes so the oats thicken it.",
+      "Melt a little butter in a non-stick pan over medium-low heat.",
+      "Cook small pancakes for 2 to 3 minutes a side until golden.",
+      "Serve with the blueberries and maple syrup."
+    ],
+    "tips": "Keep the heat gentle; these brown faster than flour pancakes."
+  },
+  {
+    "id": "smoked-salmon-bagel",
+    "name": "Smoked Salmon Bagel",
+    "meal_types": ["breakfast", "lunch"],
+    "styles": ["american", "no_cook"],
+    "diet": {"vegetarian": false, "vegan": false, "gluten_free": false, "dairy_free": false},
+    "servings": 1,
+    "minutes": 5,
+    "ingredients": [
+      {"ingredient_id": "bagel", "grams": 95, "note": "split and toasted"},
+      {"ingredient_id": "cream_cheese", "grams": 25},
+      {"ingredient_id": "smoked_salmon", "grams": 80},
+      {"ingredient_id": "cucumber", "grams": 50, "note": "sliced"},
+      {"ingredient_id": "onion", "grams": 15, "note": "thinly sliced"},
+      {"ingredient_id": "capers", "grams": 5},
+      {"ingredient_id": "dill", "grams": 2},
+      {"ingredient_id": "lemon_juice", "grams": 5}
+    ],
+    "steps": [
+      "Spread the cream cheese over both bagel halves.",
+      "Layer on the cucumber, salmon and onion.",
+      "Finish with capers, dill and a squeeze of lemon."
+    ]
+  },
+  {
+    "id": "tofu-scramble-avocado-toast",
+    "name": "Tofu Scramble with Avocado Toast",
+    "meal_types": ["breakfast", "lunch"],
+    "styles": ["american"],
+    "diet": {"vegetarian": true, "vegan": true, "gluten_free": false, "dairy_free": true},
+    "servings": 2,
+    "minutes": 15,
+    "ingredients": [
+      {"ingredient_id": "tofu_firm", "grams": 400, "note": "drained and crumbled"},
+      {"ingredient_id": "olive_oil", "grams": 10},
+      {"ingredient_id": "onion", "grams": 60, "note": "diced"},
+      {"ingredient_id": "turmeric", "grams": 2},
+      {"ingredient_id": "black_pepper", "grams": 1},
+      {"ingredient_id": "tomato", "grams": 150, "note": "diced"},
+      {"ingredient_id": "spinach", "grams": 100},
+      {"ingredient_id": "bread_whole_wheat", "grams": 120, "note": "4 slices, toasted"},
+      {"ingredient_id": "avocado", "grams": 80, "note": "mashed"}
+    ],
+    "steps": [
+      "Cook the onion in the oil over medium heat for 3 minutes.",
+      "Add the tofu, turmeric and pepper and fry for 5 minutes, stirring now and then.",
+      "Stir in the tomato and spinach and cook until the spinach wilts. Season with salt.",
+      "Spread the avocado on the toast and pile the scramble on top."
+    ]
+  },
+  {
+    "id": "peanut-butter-banana-smoothie",
+    "name": "Peanut Butter Banana Power Smoothie",
+    "meal_types": ["breakfast", "snack"],
+    "styles": ["american", "no_cook", "high_calorie"],
+    "diet": {"vegetarian": true, "vegan": false, "gluten_free": false, "dairy_free": false},
+    "servings": 1,
+    "minutes": 5,
+    "ingredients": [
+      {"ingredient_id": "milk_whole", "grams": 350},
+      {"ingredient_id": "banana", "grams": 120},
+      {"ingredient_id": "peanut_butter", "grams": 32},
+      {"ingredient_id": "oats", "grams": 40},
+      {"ingredient_id": "whey_protein", "grams": 30},
+      {"ingredient_id": "honey", "grams": 10}
+    ],
+    "steps": [
+      "Put everything in a blender.",
+      "Blend on high for a minute until completely smooth.",
+      "Thin with a splash of water if it is too thick."
+    ],
+    "tips": "A frozen banana makes it thicker and colder."
+  },
+  {
+    "id": "berry-protein-smoothie",
+    "name": "Berry Protein Smoothie",
+    "meal_types": ["breakfast", "snack"],
+    "styles": ["american", "no_cook"],
+    "diet": {"vegetarian": true, "vegan": false, "gluten_free": true, "dairy_free": false},
+    "servings": 1,
+    "minutes": 5,
+    "ingredients": [
+      {"ingredient_id": "greek_yogurt_nonfat", "grams": 170},
+      {"ingredient_id": "almond_milk", "grams": 200},
+      {"ingredient_id": "blueberries", "grams": 100},
+      {"ingredient_id": "strawberries", "grams": 100},
+      {"ingredient_id": "whey_protein", "grams": 25},
+      {"ingredient_id": "flaxseed", "grams": 8}
+    ],
+    "steps": [
+      "Add the almond milk and yogurt to a blender first.",
+      "Add the berries, protein powder and flaxseed.",
+      "Blend until smooth and drink straight away."
+    ],
+    "tips": "Frozen berries work just as well and chill the smoothie."
+  },
+  {
+    "id": "mango-coconut-chia-pudding",
+    "name": "Mango Coconut Chia Pudding",
+    "meal_types": ["breakfast", "snack"],
+    "styles": ["thai", "no_cook", "meal_prep"],
+    "diet": {"vegetarian": true, "vegan": true, "gluten_free": true, "dairy_free": true},
+    "servings": 1,
+    "minutes": 10,
+    "ingredients": [
+      {"ingredient_id": "chia_seeds", "grams": 40},
+      {"ingredient_id": "coconut_milk", "grams": 80},
+      {"ingredient_id": "soy_milk", "grams": 150},
+      {"ingredient_id": "maple_syrup", "grams": 10},
+      {"ingredient_id": "mango", "grams": 120, "note": "diced"},
+      {"ingredient_id": "coconut_flakes", "grams": 5}
+    ],
+    "steps": [
+      "Whisk the chia seeds with the coconut milk, soy milk and maple syrup.",
+      "Wait 5 minutes and whisk again to break up any clumps.",
+      "Chill for at least 2 hours, or overnight, until thick.",
+      "Top with the mango and coconut flakes."
+    ]
+  },
+  {
+    "id": "masala-omelette",
+    "name": "Masala Omelette",
+    "meal_types": ["breakfast", "lunch"],
+    "styles": ["indian"],
+    "diet": {"vegetarian": true, "vegan": false, "gluten_free": false, "dairy_free": true},
+    "servings": 1,
+    "minutes": 10,
+    "ingredients": [
+      {"ingredient_id": "egg", "grams": 150, "note": "3 eggs"},
+      {"ingredient_id": "onion", "grams": 40, "note": "finely chopped"},
+      {"ingredient_id": "tomato", "grams": 60, "note": "finely chopped"},
+      {"ingredient_id": "jalapeno", "grams": 10, "note": "finely chopped"},
+      {"ingredient_id": "cilantro", "grams": 5, "note": "chopped"},
+      {"ingredient_id": "turmeric", "grams": 1},
+      {"ingredient_id": "vegetable_oil", "grams": 5},
+      {"ingredient_id": "bread_whole_wheat", "grams": 60, "note": "2 slices, toasted"}
+    ],
+    "steps": [
+      "Beat the eggs with the turmeric and a pinch of salt.",
+      "Stir in the onion, tomato, chili and cilantro.",
+      "Heat the oil in a non-stick pan, pour in the mixture and cook over medium heat until the base sets.",
+      "Flip or fold, cook for another minute and serve with the toast."
+    ]
+  },
+  {
+    "id": "huevos-rancheros",
+    "name": "Huevos Rancheros",
+    "meal_types": ["breakfast", "lunch"],
+    "styles": ["mexican"],
+    "diet": {"vegetarian": true, "vegan": false, "gluten_free": true, "dairy_free": false},
+    "servings": 2,
+    "minutes": 20,
+    "ingredients": [
+      {"ingredient_id": "tortilla_corn", "grams": 100, "note": "4 small"},
+      {"ingredient_id": "refried_beans", "grams": 200},
+      {"ingredient_id": "vegetable_oil", "grams": 5},
+      {"ingredient_id": "egg", "grams": 200, "note": "4 eggs"},
+      {"ingredient_id": "salsa", "grams": 150},
+      {"ingredient_id": "avocado", "grams": 80, "note": "sliced"},
+      {"ingredient_id": "cheddar", "grams": 30, "note": "grated"},
+      {"ingredient_id": "cilantro", "grams": 6}
+    ],
+    "steps": [
+      "Warm the refried beans in a small pan.",
+      "Toast the tortillas in a dry frying pan until lightly charred.",
+      "Fry the eggs in the oil until the whites are set and the yolks still soft.",
+      "Spread beans on each tortilla, add an egg and spoon over the salsa.",
+      "Finish with avocado, cheese and cilantro."
+    ]
+  },
+  {
+    "id": "quinoa-breakfast-bowl",
+    "name": "Warm Quinoa Breakfast Bowl",
+    "meal_types": ["breakfast"],
+    "styles": ["american"],
+    "diet": {"vegetarian": true, "vegan": true, "gluten_free": true, "dairy_free": true},
+    "servings": 1,
+    "minutes": 20,
+    "ingredients": [
+      {"ingredient_id": "quinoa", "grams": 60, "note": "rinsed"},
+      {"ingredient_id": "almond_milk", "grams": 200},
+      {"ingredient_id": "cinnamon", "grams": 1},
+      {"ingredient_id": "banana", "grams": 80, "note": "sliced"},
+      {"ingredient_id": "raspberries", "grams": 60},
+      {"ingredient_id": "almonds", "grams": 15, "note": "chopped"},
+      {"ingredient_id": "hemp_seeds", "grams": 10},
+      {"ingredient_id": "maple_syrup", "grams": 10}
+    ],
+    "steps": [
+      "Simmer the quinoa in the almond milk with the cinnamon for 15 minutes, until tender and creamy.",
+      "Spoon into a bowl.",
+      "Top with the banana, raspberries, almonds and hemp seeds.",
+      "Drizzle with the maple syrup."
+    ]
+  },
+  {
+    "id": "chicken-burrito-bowl",
+    "name": "Chicken Burrito Bowl",
+    "meal_types": ["lunch", "dinner"],
+    "styles": ["mexican", "bowl", "meal_prep"],
+    "diet": {"vegetarian": false, "vegan": false, "gluten_free": true, "dairy_free": true},
+    "servings": 2,
+    "minutes": 30,
+    "ingredients": [
+      {"ingredient_id": "rice_white", "grams": 120},
+      {"ingredient_id": "chicken_breast", "grams": 300, "note": "cut into strips"},
+      {"ingredient_id": "chili_powder", "grams": 4},
+      {"ingredient_id": "cumin", "grams": 3},
+      {"ingredient_id": "olive_oil", "grams": 10},
+      {"ingredient_id": "black_beans", "grams": 160},
+      {"ingredient_id": "corn", "grams": 100},
+      {"ingredient_id": "salsa", "grams": 120},
+      {"ingredient_id": "avocado", "grams": 80, "note": "diced"},
+      {"ingredient_id": "romaine", "grams": 80, "note": "shredded"},
+      {"ingredient_id": "lime_juice", "grams": 15},
+      {"ingredient_id": "cilantro", "grams": 8}
+    ],
+    "steps": [
+      "Cook the rice according to the packet.",
+      "Toss the chicken with the chili powder, cumin and a pinch of salt.",
+      "Sear the chicken in the oil over medium-high heat for 6 to 8 minutes until cooked through.",
+      "Warm the beans and corn together.",
+      "Build bowls with rice, lettuce, beans, corn and chicken, then top with salsa, avocado, lime and cilantro."
+    ],
+    "tips": "Stir the lime juice and cilantro through the rice for extra flavour."
+  },
+  {
+    "id": "turkey-taco-lettuce-wraps",
+    "name": "Turkey Taco Lettuce Wraps",
+    "meal_types": ["lunch", "dinner"],
+    "styles": ["mexican"],
+    "diet": {"vegetarian": false, "vegan": false, "gluten_free": true, "dairy_free": false},
+    "servings": 2,
+    "minutes": 20,
+    "ingredients": [
+      {"ingredient_id": "olive_oil", "grams": 5},
+      {"ingredient_id": "ground_turkey", "grams": 400},
+      {"ingredient_id": "garlic", "grams": 6, "note": "minced"},
+      {"ingredient_id": "chili_powder", "grams": 5},
+      {"ingredient_id": "cumin", "grams": 3},
+      {"ingredient_id": "romaine", "grams": 160, "note": "whole leaves"},
+      {"ingredient_id": "tomato", "grams": 150, "note": "diced"},
+      {"ingredient_id": "onion", "grams": 60, "note": "diced"},
+      {"ingredient_id": "avocado", "grams": 100, "note": "diced"},
+      {"ingredient_id": "cheddar", "grams": 40, "note": "grated"},
+      {"ingredient_id": "salsa", "grams": 80},
+      {"ingredient_id": "lime_juice", "grams": 15}
+    ],
+    "steps": [
+      "Brown the turkey in the oil over medium-high heat, breaking it up, for 6 minutes.",
+      "Add the garlic, chili powder, cumin and a splash of water and cook for 2 more minutes.",
+      "Spoon the turkey into the lettuce leaves.",
+      "Top with tomato, onion, avocado, cheese and salsa and squeeze over the lime."
+    ]
+  },
+  {
+    "id": "steak-fajitas",
+    "name": "Steak Fajitas",
+    "meal_types": ["dinner"],
+    "styles": ["mexican"],
+    "diet": {"vegetarian": false, "vegan": false, "gluten_free": false, "dairy_free": false},
+    "servings": 2,
+    "minutes": 25,
+    "ingredients": [
+      {"ingredient_id": "flank_steak", "grams": 300, "note": "thinly sliced across the grain"},
+      {"ingredient_id": "chili_powder", "grams": 4},
+      {"ingredient_id": "cumin", "grams": 3},
+      {"ingredient_id": "garlic", "grams": 8, "note": "minced"},
+      {"ingredient_id": "lime_juice", "grams": 20},
+      {"ingredient_id": "olive_oil", "grams": 15},
+      {"ingredient_id": "bell_pepper_red", "grams": 150, "note": "sliced"},
+      {"ingredient_id": "bell_pepper_green", "grams": 150, "note": "sliced"},
+      {"ingredient_id": "onion", "grams": 150, "note": "sliced"},
+      {"ingredient_id": "tortilla_flour", "grams": 160, "note": "4 small"},
+      {"ingredient_id": "sour_cream", "grams": 40},
+      {"ingredient_id": "cilantro", "grams": 6}
+    ],
+    "steps": [
+      "Toss the steak with the chili powder, cumin, garlic, half the lime juice and a pinch of salt.",
+      "Cook the peppers and onion in half the oil over high heat until charred at the edges, then set aside.",
+      "Sear the steak in the remaining oil for 2 to 3 minutes, keeping it pink in the middle.",
+      "Return the vegetables to the pan and add the rest of the lime juice.",
+      "Serve in warm tortillas with sour cream and cilantro."
+    ]
+  },
+  {
+    "id": "shrimp-tacos-lime-slaw",
+    "name": "Shrimp Tacos with Lime Slaw",
+    "meal_types": ["lunch", "dinner"],
+    "styles": ["mexican"],
+    "diet": {"vegetarian": false, "vegan": false, "gluten_free": true, "dairy_free": false},
+    "servings": 2,
+    "minutes": 20,
+    "ingredients": [
+      {"ingredient_id": "red_cabbage", "grams": 150, "note": "finely shredded"},
+      {"ingredient_id": "greek_yogurt_nonfat", "grams": 60},
+      {"ingredient_id": "lime_juice", "grams": 25},
+      {"ingredient_id": "shrimp", "grams": 350},
+      {"ingredient_id": "chili_powder", "grams": 3},
+      {"ingredient_id": "garlic", "grams": 6, "note": "minced"},
+      {"ingredient_id": "olive_oil", "grams": 10},
+      {"ingredient_id": "tortilla_corn", "grams": 150, "note": "6 small"},
+      {"ingredient_id": "avocado", "grams": 100, "note": "sliced"},
+      {"ingredient_id": "jalapeno", "grams": 15, "note": "sliced"},
+      {"ingredient_id": "cilantro", "grams": 10}
+    ],
+    "steps": [
+      "Mix the cabbage with the yogurt, half the lime juice and a pinch of salt.",
+      "Toss the shrimp with the chili powder and garlic.",
+      "Cook the shrimp in the oil over high heat for 2 minutes a side until pink.",
+      "Warm the tortillas in a dry pan.",
+      "Fill with slaw, shrimp, avocado and jalapeno, then finish with cilantro and the remaining lime."
+    ]
+  },
+  {
+    "id": "black-bean-sweet-potato-tacos",
+    "name": "Black Bean and Sweet Potato Tacos",
+    "meal_types": ["lunch", "dinner"],
+    "styles": ["mexican"],
+    "diet": {"vegetarian": true, "vegan": true, "gluten_free": true, "dairy_free": true},
+    "servings": 2,
+    "minutes": 30,
+    "ingredients": [
+      {"ingredient_id": "sweet_potato", "grams": 350, "note": "in 1 cm cubes"},
+      {"ingredient_id": "olive_oil", "grams": 12},
+      {"ingredient_id": "cumin", "grams": 3},
+      {"ingredient_id": "chili_powder", "grams": 3},
+      {"ingredient_id": "black_beans", "grams": 250},
+      {"ingredient_id": "tortilla_corn", "grams": 150, "note": "6 small"},
+      {"ingredient_id": "avocado", "grams": 100, "note": "mashed"},
+      {"ingredient_id": "red_cabbage", "grams": 80, "note": "shredded"},
+      {"ingredient_id": "salsa", "grams": 80},
+      {"ingredient_id": "lime_juice", "grams": 20},
+      {"ingredient_id": "cilantro", "grams": 8}
+    ],
+    "steps": [
+      "Heat the oven to 220 C (425 F).",
+      "Toss the sweet potato with the oil, cumin, chili powder and salt and roast for 20 minutes.",
+      "Warm the beans in a small pan and lightly mash a few of them.",
+      "Warm the tortillas and spread with avocado.",
+      "Fill with beans, sweet potato and cabbage, then add salsa, lime and cilantro."
+    ]
+  },
+  {
+    "id": "turkey-bolognese",
+    "name": "Turkey Bolognese",
+    "meal_types": ["dinner"],
+    "styles": ["italian", "comfort", "meal_prep"],
+    "diet": {"vegetarian": false, "vegan": false, "gluten_free": false, "dairy_free": false},
+    "servings": 3,
+    "minutes": 35,
+    "ingredients": [
+      {"ingredient_id": "olive_oil", "grams": 12},
+      {"ingredient_id": "onion", "grams": 120, "note": "finely diced"},
+      {"ingredient_id": "carrot", "grams": 80, "note": "finely diced"},
+      {"ingredient_id": "celery", "grams": 60, "note": "finely diced"},
+      {"ingredient_id": "garlic", "grams": 10, "note": "minced"},
+      {"ingredient_id": "ground_turkey", "grams": 450},
+      {"ingredient_id": "tomato_paste", "grams": 30},
+      {"ingredient_id": "tomatoes_crushed", "grams": 500},
+      {"ingredient_id": "oregano", "grams": 2},
+      {"ingredient_id": "pasta_whole_wheat", "grams": 240},
+      {"ingredient_id": "parmesan", "grams": 30, "note": "grated"},
+      {"ingredient_id": "basil", "grams": 6}
+    ],
+    "steps": [
+      "Soften the onion, carrot and celery in the oil over medium heat for 7 minutes.",
+      "Add the garlic and turkey and brown, breaking the meat up, for 6 minutes.",
+      "Stir in the tomato paste, crushed tomatoes and oregano, season and simmer for 15 minutes.",
+      "Meanwhile boil the pasta until just tender, then drain, keeping a little of the water.",
+      "Toss the pasta with the sauce and a splash of pasta water and serve with parmesan and basil."
+    ],
+    "tips": "The sauce freezes well for up to three months."
+  },
+  {
+    "id": "chicken-pesto-pasta",
+    "name": "Chicken Pesto Pasta",
+    "meal_types": ["lunch", "dinner"],
+    "styles": ["italian"],
+    "diet": {"vegetarian": false, "vegan": false, "gluten_free": false, "dairy_free": false},
+    "servings": 2,
+    "minutes": 25,
+    "ingredients": [
+      {"ingredient_id": "pasta", "grams": 150},
+      {"ingredient_id": "olive_oil", "grams": 5},
+      {"ingredient_id": "chicken_breast", "grams": 280, "note": "in bite-size pieces"},
+      {"ingredient_id": "tomato", "grams": 200, "note": "cherry tomatoes, halved"},
+      {"ingredient_id": "spinach", "grams": 80},
+      {"ingredient_id": "pesto", "grams": 40},
+      {"ingredient_id": "parmesan", "grams": 15, "note": "grated"}
+    ],
+    "steps": [
+      "Boil the pasta until just tender and drain, keeping half a cup of the water.",
+      "Cook the chicken in the oil over medium-high heat for 6 to 8 minutes until golden.",
+      "Add the tomatoes and cook for 2 minutes until they start to soften.",
+      "Stir in the spinach, pasta, pesto and enough pasta water to make a light sauce.",
+      "Serve topped with parmesan."
+    ]
+  },
+  {
+    "id": "balsamic-chicken-caprese",
+    "name": "Balsamic Chicken Caprese",
+    "meal_types": ["dinner"],
+    "styles": ["italian"],
+    "diet": {"vegetarian": false, "vegan": false, "gluten_free": true, "dairy_free": false},
+    "servings": 2,
+    "minutes": 25,
+    "ingredients": [
+      {"ingredient_id": "chicken_breast", "grams": 350, "note": "2 fillets, flattened"},
+      {"ingredient_id": "olive_oil", "grams": 10},
+      {"ingredient_id": "garlic", "grams": 6, "note": "minced"},
+      {"ingredient_id": "tomato", "grams": 250, "note": "sliced"},
+      {"ingredient_id": "mozzarella", "grams": 80, "note": "sliced"},
+      {"ingredient_id": "balsamic_vinegar", "grams": 20},
+      {"ingredient_id": "basil", "grams": 10},
+      {"ingredient_id": "arugula", "grams": 60}
+    ],
+    "steps": [
+      "Season the chicken and cook in the oil over medium-high heat for 5 minutes a side.",
+      "Add the garlic for the last minute.",
+      "Top each fillet with tomato and mozzarella, cover and cook for 2 minutes until the cheese melts.",
+      "Drizzle with the balsamic vinegar and scatter over the basil.",
+      "Serve on the arugula."
+    ]
+  },
+  {
+    "id": "lemon-garlic-shrimp-pasta",
+    "name": "Lemon Garlic Shrimp Pasta",
+    "meal_types": ["dinner"],
+    "styles": ["italian"],
+    "diet": {"vegetarian": false, "vegan": false, "gluten_free": false, "dairy_free": false},
+    "servings": 2,
+    "minutes": 20,
+    "ingredients": [
+      {"ingredient_id": "pasta", "grams": 160},
+      {"ingredient_id": "olive_oil", "grams": 15},
+      {"ingredient_id": "garlic", "grams": 12, "note": "thinly sliced"},
+      {"ingredient_id": "cayenne", "grams": 1},
+      {"ingredient_id": "zucchini", "grams": 200, "note": "in half-moons"},
+      {"ingredient_id": "shrimp", "grams": 300},
+      {"ingredient_id": "lemon_juice", "grams": 25},
+      {"ingredient_id": "parsley", "grams": 10, "note": "chopped"},
+      {"ingredient_id": "parmesan", "grams": 15, "note": "grated"}
+    ],
+    "steps": [
+      "Boil the pasta until just tender and drain, keeping a little of the water.",
+      "Warm the oil with the garlic and cayenne over medium heat for 1 minute.",
+      "Add the zucchini and cook for 3 minutes, then add the shrimp and cook until pink, about 3 minutes.",
+      "Toss in the pasta, lemon juice, parsley and a splash of pasta water.",
+      "Serve with the parmesan."
+    ]
+  },
+  {
+    "id": "tuscan-white-bean-soup",
+    "name": "Tuscan White Bean and Kale Soup",
+    "meal_types": ["lunch", "dinner"],
+    "styles": ["italian", "soup", "meal_prep"],
+    "diet": {"vegetarian": true, "vegan": true, "gluten_free": false, "dairy_free": true},
+    "servings": 3,
+    "minutes": 30,
+    "ingredients": [
+      {"ingredient_id": "olive_oil", "grams": 20},
+      {"ingredient_id": "onion", "grams": 120, "note": "diced"},
+      {"ingredient_id": "carrot", "grams": 120, "note": "diced"},
+      {"ingredient_id": "celery", "grams": 80, "note": "diced"},
+      {"ingredient_id": "garlic", "grams": 10, "note": "minced"},
+      {"ingredient_id": "oregano", "grams": 2},
+      {"ingredient_id": "tomatoes_diced", "grams": 300},
+      {"ingredient_id": "vegetable_broth", "grams": 750},
+      {"ingredient_id": "white_beans", "grams": 480},
+      {"ingredient_id": "kale", "grams": 120, "note": "stems removed, chopped"},
+      {"ingredient_id": "bread_sourdough", "grams": 150, "note": "3 slices"}
+    ],
+    "steps": [
+      "Soften the onion, carrot and celery in the oil over medium heat for 8 minutes.",
+      "Add the garlic and oregano and cook for 1 minute.",
+      "Pour in the tomatoes, broth and beans and simmer for 12 minutes.",
+      "Mash some of the beans against the side of the pot to thicken the soup.",
+      "Stir in the kale, cook for 3 minutes, season and serve with the bread."
+    ]
+  },
+  {
+    "id": "margherita-naan-pizza",
+    "name": "Margherita Naan Pizza",
+    "meal_types": ["lunch", "dinner"],
+    "styles": ["italian"],
+    "diet": {"vegetarian": true, "vegan": false, "gluten_free": false, "dairy_free": false},
+    "servings": 1,
+    "minutes": 15,
+    "ingredients": [
+      {"ingredient_id": "naan", "grams": 90, "note": "1 piece"},
+      {"ingredient_id": "marinara", "grams": 60},
+      {"ingredient_id": "mozzarella", "grams": 60, "note": "grated"},
+      {"ingredient_id": "tomato", "grams": 60, "note": "sliced"},
+      {"ingredient_id": "olive_oil", "grams": 3},
+      {"ingredient_id": "basil", "grams": 5}
+    ],
+    "steps": [
+      "Heat the oven to 220 C (425 F).",
+      "Spread the marinara over the naan and top with the mozzarella and tomato.",
+      "Bake on a tray for 8 to 10 minutes until the cheese bubbles.",
+      "Drizzle with the oil and scatter over the basil."
+    ]
+  },
+  {
+    "id": "creamy-tuscan-salmon",
+    "name": "Creamy Tuscan Salmon with Potatoes",
+    "meal_types": ["dinner"],
+    "styles": ["italian"],
+    "diet": {"vegetarian": false, "vegan": false, "gluten_free": true, "dairy_free": false},
+    "servings": 2,
+    "minutes": 30,
+    "ingredients": [
+      {"ingredient_id": "potato", "grams": 300, "note": "baby potatoes, halved"},
+      {"ingredient_id": "salmon", "grams": 300, "note": "2 fillets"},
+      {"ingredient_id": "olive_oil", "grams": 5},
+      {"ingredient_id": "garlic", "grams": 8, "note": "minced"},
+      {"ingredient_id": "sun_dried_tomato", "grams": 30, "note": "chopped"},
+      {"ingredient_id": "heavy_cream", "grams": 60},
+      {"ingredient_id": "spinach", "grams": 100},
+      {"ingredient_id": "parmesan", "grams": 20, "note": "grated"}
+    ],
+    "steps": [
+      "Boil the potatoes in salted water for 15 minutes until tender, then drain.",
+      "Season the salmon and sear in the oil for 4 minutes a side, then lift out.",
+      "Cook the garlic and sun-dried tomatoes in the same pan for 1 minute.",
+      "Add the cream and spinach and simmer until the spinach wilts, then stir in the parmesan.",
+      "Return the salmon to the sauce and serve with the potatoes."
+    ]
+  },
+  {
+    "id": "mushroom-spinach-frittata",
+    "name": "Mushroom and Spinach Frittata",
+    "meal_types": ["breakfast", "lunch", "dinner"],
+    "styles": ["italian"],
+    "diet": {"vegetarian": true, "vegan": false, "gluten_free": true, "dairy_free": false},
+    "servings": 2,
+    "minutes": 25,
+    "ingredients": [
+      {"ingredient_id": "olive_oil", "grams": 10},
+      {"ingredient_id": "onion", "grams": 80, "note": "sliced"},
+      {"ingredient_id": "mushroom", "grams": 200, "note": "sliced"},
+      {"ingredient_id": "spinach", "grams": 120},
+      {"ingredient_id": "egg", "grams": 300, "note": "6 eggs, beaten"},
+      {"ingredient_id": "parmesan", "grams": 30, "note": "grated"},
+      {"ingredient_id": "goat_cheese", "grams": 40, "note": "crumbled"}
+    ],
+    "steps": [
+      "Heat the grill (broiler) to high.",
+      "Cook the onion and mushrooms in the oil in an ovenproof pan for 6 minutes until golden.",
+      "Add the spinach and stir until wilted.",
+      "Mix the eggs with the parmesan, pour into the pan and cook gently for 5 minutes until the edges set.",
+      "Dot with the goat cheese and grill for 3 minutes until puffed and golden."
+    ]
+  },
+  {
+    "id": "chicken-tikka-masala",
+    "name": "Chicken Tikka Masala",
+    "meal_types": ["dinner"],
+    "styles": ["indian", "comfort", "meal_prep"],
+    "diet": {"vegetarian": false, "vegan": false, "gluten_free": true, "dairy_free": false},
+    "servings": 3,
+    "minutes": 40,
+    "ingredients": [
+      {"ingredient_id": "chicken_breast", "grams": 500, "note": "in chunks"},
+      {"ingredient_id": "yogurt_whole", "grams": 100},
+      {"ingredient_id": "curry_powder", "grams": 8},
+      {"ingredient_id": "paprika", "grams": 4},
+      {"ingredient_id": "rice_white", "grams": 180},
+      {"ingredient_id": "vegetable_oil", "grams": 12},
+      {"ingredient_id": "onion", "grams": 150, "note": "finely diced"},
+      {"ingredient_id": "garlic", "grams": 12, "note": "minced"},
+      {"ingredient_id": "ginger", "grams": 12, "note": "grated"},
+      {"ingredient_id": "cumin", "grams": 3},
+      {"ingredient_id": "turmeric", "grams": 2},
+      {"ingredient_id": "tomatoes_crushed", "grams": 400},
+      {"ingredient_id": "heavy_cream", "grams": 60},
+      {"ingredient_id": "cilantro", "grams": 8}
+    ],
+    "steps": [
+      "Mix the chicken with the yogurt, half the curry powder, the paprika and a pinch of salt.",
+      "Start the rice cooking according to the packet.",
+      "Brown the chicken in half the oil over high heat for 5 minutes, then set aside.",
+      "Cook the onion in the remaining oil for 6 minutes, then add the garlic, ginger and remaining spices.",
+      "Add the tomatoes and simmer for 10 minutes, return the chicken and cook for 5 more minutes.",
+      "Stir in the cream and serve over the rice with cilantro."
+    ]
+  },
+  {
+    "id": "chana-masala",
+    "name": "Chana Masala with Brown Rice",
+    "meal_types": ["lunch", "dinner"],
+    "styles": ["indian", "meal_prep"],
+    "diet": {"vegetarian": true, "vegan": true, "gluten_free": true, "dairy_free": true},
+    "servings": 3,
+    "minutes": 35,
+    "ingredients": [
+      {"ingredient_id": "rice_brown", "grams": 180},
+      {"ingredient_id": "vegetable_oil", "grams": 15},
+      {"ingredient_id": "onion", "grams": 150, "note": "finely diced"},
+      {"ingredient_id": "garlic", "grams": 12, "note": "minced"},
+      {"ingredient_id": "ginger", "grams": 12, "note": "grated"},
+      {"ingredient_id": "curry_powder", "grams": 8},
+      {"ingredient_id": "cumin", "grams": 4},
+      {"ingredient_id": "coriander_ground", "grams": 3},
+      {"ingredient_id": "turmeric", "grams": 2},
+      {"ingredient_id": "tomatoes_crushed", "grams": 400},
+      {"ingredient_id": "chickpeas", "grams": 480},
+      {"ingredient_id": "spinach", "grams": 100},
+      {"ingredient_id": "lemon_juice", "grams": 15},
+      {"ingredient_id": "cilantro", "grams": 8}
+    ],
+    "steps": [
+      "Start the brown rice cooking; it takes about 30 minutes.",
+      "Cook the onion in the oil over medium heat for 7 minutes until golden.",
+      "Add the garlic, ginger and all the spices and stir for 1 minute.",
+      "Add the tomatoes and chickpeas with a splash of water and simmer for 15 minutes.",
+      "Stir in the spinach and lemon juice, season and serve over the rice with cilantro."
+    ]
+  },
+  {
+    "id": "red-lentil-dal",
+    "name": "Coconut Red Lentil Dal",
+    "meal_types": ["lunch", "dinner"],
+    "styles": ["indian", "comfort", "meal_prep"],
+    "diet": {"vegetarian": true, "vegan": true, "gluten_free": true, "dairy_free": true},
+    "servings": 3,
+    "minutes": 30,
+    "ingredients": [
+      {"ingredient_id": "rice_white", "grams": 150},
+      {"ingredient_id": "vegetable_oil", "grams": 10},
+      {"ingredient_id": "onion", "grams": 120, "note": "diced"},
+      {"ingredient_id": "garlic", "grams": 10, "note": "minced"},
+      {"ingredient_id": "ginger", "grams": 10, "note": "grated"},
+      {"ingredient_id": "cumin", "grams": 4},
+      {"ingredient_id": "curry_powder", "grams": 5},
+      {"ingredient_id": "turmeric", "grams": 3},
+      {"ingredient_id": "red_lentils", "grams": 240, "note": "rinsed"},
+      {"ingredient_id": "tomatoes_diced", "grams": 300},
+      {"ingredient_id": "coconut_milk", "grams": 150},
+      {"ingredient_id": "spinach", "grams": 120},
+      {"ingredient_id": "lime_juice", "grams": 15}
+    ],
+    "steps": [
+      "Start the rice cooking according to the packet.",
+      "Cook the onion in the oil for 5 minutes, then add the garlic, ginger and spices for 1 minute.",
+      "Add the lentils, tomatoes, coconut milk and 600 ml of water.",
+      "Simmer for 18 minutes, stirring now and then, until the lentils collapse.",
+      "Stir in the spinach and lime juice, season and serve with the rice."
+    ]
+  },
+  {
+    "id": "palak-tofu",
+    "name": "Palak Tofu (Spinach Curry)",
+    "meal_types": ["lunch", "dinner"],
+    "styles": ["indian"],
+    "diet": {"vegetarian": true, "vegan": true, "gluten_free": true, "dairy_free": true},
+    "servings": 2,
+    "minutes": 30,
+    "ingredients": [
+      {"ingredient_id": "rice_white", "grams": 120},
+      {"ingredient_id": "tofu_firm", "grams": 400, "note": "cubed"},
+      {"ingredient_id": "vegetable_oil", "grams": 10},
+      {"ingredient_id": "onion", "grams": 120, "note": "diced"},
+      {"ingredient_id": "garlic", "grams": 10, "note": "minced"},
+      {"ingredient_id": "ginger", "grams": 10, "note": "grated"},
+      {"ingredient_id": "curry_powder", "grams": 5},
+      {"ingredient_id": "cumin", "grams": 3},
+      {"ingredient_id": "tomato", "grams": 150, "note": "chopped"},
+      {"ingredient_id": "spinach", "grams": 400},
+      {"ingredient_id": "coconut_milk", "grams": 80}
+    ],
+    "steps": [
+      "Start the rice cooking according to the packet.",
+      "Fry the tofu in half the oil until golden on all sides, then set aside.",
+      "Cook the onion in the remaining oil for 5 minutes, then add the garlic, ginger and spices.",
+      "Add the tomato and spinach and cook until the spinach has fully wilted.",
+      "Blend the sauce with the coconut milk until smooth, return to the pan with the tofu and warm through.",
+      "Season and serve with the rice."
+    ]
+  },
+  {
+    "id": "tandoori-chicken-raita-bowl",
+    "name": "Tandoori Chicken Bowl with Raita",
+    "meal_types": ["lunch", "dinner"],
+    "styles": ["indian", "bowl"],
+    "diet": {"vegetarian": false, "vegan": false, "gluten_free": true, "dairy_free": false},
+    "servings": 2,
+    "minutes": 35,
+    "ingredients": [
+      {"ingredient_id": "chicken_thigh", "grams": 400},
+      {"ingredient_id": "greek_yogurt_nonfat", "grams": 150},
+      {"ingredient_id": "paprika", "grams": 4},
+      {"ingredient_id": "cumin", "grams": 3},
+      {"ingredient_id": "turmeric", "grams": 2},
+      {"ingredient_id": "garlic", "grams": 8, "note": "minced"},
+      {"ingredient_id": "ginger", "grams": 8, "note": "grated"},
+      {"ingredient_id": "lemon_juice", "grams": 20},
+      {"ingredient_id": "vegetable_oil", "grams": 5},
+      {"ingredient_id": "rice_brown", "grams": 120},
+      {"ingredient_id": "cucumber", "grams": 150, "note": "grated"},
+      {"ingredient_id": "mint", "grams": 5, "note": "chopped"}
+    ],
+    "steps": [
+      "Coat the chicken in a third of the yogurt, the spices, garlic, ginger, half the lemon juice and salt.",
+      "Start the brown rice cooking; it takes about 30 minutes.",
+      "Heat the grill (broiler) to high and oil a tray.",
+      "Grill the chicken for 7 to 8 minutes a side until charred and cooked through.",
+      "Stir the cucumber, mint and remaining lemon juice into the rest of the yogurt.",
+      "Slice the chicken and serve over the rice with the raita."
+    ],
+    "tips": "Marinate the chicken overnight if you have time."
+  },
+  {
+    "id": "chicken-broccoli-stir-fry",
+    "name": "Chicken and Broccoli Stir-Fry",
+    "meal_types": ["lunch", "dinner"],
+    "styles": ["east_asian"],
+    "diet": {"vegetarian": false, "vegan": false, "gluten_free": false, "dairy_free": true},
+    "servings": 2,
+    "minutes": 25,
+    "ingredients": [
+      {"ingredient_id": "rice_white", "grams": 130},
+      {"ingredient_id": "soy_sauce", "grams": 30},
+      {"ingredient_id": "honey", "grams": 10},
+      {"ingredient_id": "cornstarch", "grams": 8},
+      {"ingredient_id": "chicken_breast", "grams": 320, "note": "thinly sliced"},
+      {"ingredient_id": "vegetable_oil", "grams": 8},
+      {"ingredient_id": "broccoli", "grams": 300, "note": "small florets"},
+      {"ingredient_id": "bell_pepper_red", "grams": 120, "note": "sliced"},
+      {"ingredient_id": "garlic", "grams": 10, "note": "minced"},
+      {"ingredient_id": "ginger", "grams": 10, "note": "grated"},
+      {"ingredient_id": "sesame_oil", "grams": 8},
+      {"ingredient_id": "scallion", "grams": 20, "note": "sliced"}
+    ],
+    "steps": [
+      "Start the rice cooking according to the packet.",
+      "Whisk the soy sauce, honey and cornstarch with 4 tablespoons of water.",
+      "Stir-fry the chicken in the vegetable oil over high heat for 4 minutes, then set aside.",
+      "Stir-fry the broccoli and pepper with a splash of water for 4 minutes.",
+      "Add the garlic and ginger, return the chicken and pour in the sauce.",
+      "Cook for 1 minute until glossy, then finish with sesame oil and scallions and serve over the rice."
+    ]
+  },
+  {
+    "id": "beef-bok-choy-noodles",
+    "name": "Beef and Bok Choy Noodles",
+    "meal_types": ["dinner"],
+    "styles": ["east_asian"],
+    "diet": {"vegetarian": false, "vegan": false, "gluten_free": false, "dairy_free": true},
+    "servings": 2,
+    "minutes": 25,
+    "ingredients": [
+      {"ingredient_id": "egg_noodles", "grams": 140},
+      {"ingredient_id": "flank_steak", "grams": 280, "note": "thinly sliced"},
+      {"ingredient_id": "soy_sauce", "grams": 30},
+      {"ingredient_id": "vegetable_oil", "grams": 8},
+      {"ingredient_id": "mushroom", "grams": 150, "note": "sliced"},
+      {"ingredient_id": "garlic", "grams": 10, "note": "minced"},
+      {"ingredient_id": "ginger", "grams": 8, "note": "grated"},
+      {"ingredient_id": "bok_choy", "grams": 250, "note": "quartered"},
+      {"ingredient_id": "oyster_sauce", "grams": 20},
+      {"ingredient_id": "sesame_oil", "grams": 8},
+      {"ingredient_id": "scallion", "grams": 20, "note": "sliced"}
+    ],
+    "steps": [
+      "Cook the noodles according to the packet, drain and rinse.",
+      "Toss the steak with a third of the soy sauce.",
+      "Sear the steak in the oil over high heat for 2 minutes, then set aside.",
+      "Stir-fry the mushrooms for 3 minutes, then add the garlic, ginger and bok choy for 2 minutes.",
+      "Add the noodles, steak, oyster sauce and remaining soy sauce and toss until hot.",
+      "Finish with sesame oil and scallions."
+    ]
+  },
+  {
+    "id": "teriyaki-salmon-rice-bowl",
+    "name": "Teriyaki Salmon Rice Bowl",
+    "meal_types": ["lunch", "dinner"],
+    "styles": ["east_asian", "bowl"],
+    "diet": {"vegetarian": false, "vegan": false, "gluten_free": false, "dairy_free": true},
+    "servings": 2,
+    "minutes": 25,
+    "ingredients": [
+      {"ingredient_id": "rice_white", "grams": 130},
+      {"ingredient_id": "soy_sauce", "grams": 30},
+      {"ingredient_id": "honey", "grams": 15},
+      {"ingredient_id": "ginger", "grams": 6, "note": "grated"},
+      {"ingredient_id": "garlic", "grams": 6, "note": "minced"},
+      {"ingredient_id": "salmon", "grams": 300, "note": "2 fillets"},
+      {"ingredient_id": "sesame_oil", "grams": 4},
+      {"ingredient_id": "edamame", "grams": 100},
+      {"ingredient_id": "cucumber", "grams": 100, "note": "sliced"},
+      {"ingredient_id": "carrot", "grams": 80, "note": "grated"},
+      {"ingredient_id": "sesame_seeds", "grams": 6},
+      {"ingredient_id": "scallion", "grams": 15, "note": "sliced"}
+    ],
+    "steps": [
+      "Start the rice cooking according to the packet.",
+      "Simmer the soy sauce, honey, ginger and garlic for 2 minutes until slightly syrupy.",
+      "Cook the salmon in the sesame oil for 3 to 4 minutes a side.",
+      "Pour the sauce over the salmon and let it bubble for a minute to glaze.",
+      "Boil the edamame for 3 minutes and drain.",
+      "Serve the salmon over the rice with edamame, cucumber and carrot, topped with sesame seeds and scallions."
+    ]
+  },
+  {
+    "id": "egg-fried-rice-edamame",
+    "name": "Egg Fried Rice with Edamame",
+    "meal_types": ["lunch", "dinner"],
+    "styles": ["east_asian"],
+    "diet": {"vegetarian": true, "vegan": false, "gluten_free": false, "dairy_free": true},
+    "servings": 2,
+    "minutes": 25,
+    "ingredients": [
+      {"ingredient_id": "rice_white", "grams": 140},
+      {"ingredient_id": "vegetable_oil", "grams": 8},
+      {"ingredient_id": "egg", "grams": 150, "note": "3 eggs, beaten"},
+      {"ingredient_id": "garlic", "grams": 8, "note": "minced"},
+      {"ingredient_id": "carrot", "grams": 80, "note": "finely diced"},
+      {"ingredient_id": "edamame", "grams": 150},
+      {"ingredient_id": "peas", "grams": 80},
+      {"ingredient_id": "soy_sauce", "grams": 25},
+      {"ingredient_id": "sesame_oil", "grams": 8},
+      {"ingredient_id": "scallion", "grams": 30, "note": "sliced"}
+    ],
+    "steps": [
+      "Cook the rice, spread it on a tray and let it cool and dry for a few minutes.",
+      "Scramble the eggs in half the oil, then set aside.",
+      "Stir-fry the garlic, carrot, edamame and peas in the remaining oil for 4 minutes.",
+      "Add the rice and fry over high heat for 3 minutes, pressing out any clumps.",
+      "Stir in the eggs, soy sauce, sesame oil and scallions."
+    ],
+    "tips": "Leftover cold rice from the day before gives the best texture."
+  },
+  {
+    "id": "peanut-soba-noodle-bowl",
+    "name": "Peanut Soba Noodle Bowl with Tofu",
+    "meal_types": ["lunch", "dinner"],
+    "styles": ["east_asian", "bowl"],
+    "diet": {"vegetarian": true, "vegan": true, "gluten_free": false, "dairy_free": true},
+    "servings": 2,
+    "minutes": 20,
+    "ingredients": [
+      {"ingredient_id": "soba", "grams": 150},
+      {"ingredient_id": "edamame", "grams": 100},
+      {"ingredient_id": "tofu_firm", "grams": 300, "note": "cubed"},
+      {"ingredient_id": "sesame_oil", "grams": 6},
+      {"ingredient_id": "peanut_butter", "grams": 40},
+      {"ingredient_id": "soy_sauce", "grams": 25},
+      {"ingredient_id": "lime_juice", "grams": 20},
+      {"ingredient_id": "maple_syrup", "grams": 10},
+      {"ingredient_id": "ginger", "grams": 6, "note": "grated"},
+      {"ingredient_id": "carrot", "grams": 100, "note": "cut into ribbons"},
+      {"ingredient_id": "cucumber", "grams": 120, "note": "sliced"},
+      {"ingredient_id": "red_cabbage", "grams": 80, "note": "shredded"},
+      {"ingredient_id": "scallion", "grams": 20, "note": "sliced"}
+    ],
+    "steps": [
+      "Boil the soba for 4 minutes, adding the edamame for the last 2, then drain and rinse under cold water.",
+      "Fry the tofu in the sesame oil until golden.",
+      "Whisk the peanut butter, soy sauce, lime juice, maple syrup and ginger with enough warm water to make it pourable.",
+      "Toss the noodles and edamame with the carrot, cucumber, cabbage and most of the sauce.",
+      "Top with the tofu, the remaining sauce and the scallions."
+    ]
+  },
+  {
+    "id": "korean-beef-rice-bowl",
+    "name": "Korean-Style Beef Rice Bowl",
+    "meal_types": ["lunch", "dinner"],
+    "styles": ["east_asian", "bowl"],
+    "diet": {"vegetarian": false, "vegan": false, "gluten_free": false, "dairy_free": true},
+    "servings": 2,
+    "minutes": 20,
+    "ingredients": [
+      {"ingredient_id": "rice_white", "grams": 130},
+      {"ingredient_id": "ground_beef_90", "grams": 300},
+      {"ingredient_id": "garlic", "grams": 10, "note": "minced"},
+      {"ingredient_id": "ginger", "grams": 8, "note": "grated"},
+      {"ingredient_id": "soy_sauce", "grams": 30},
+      {"ingredient_id": "brown_sugar", "grams": 12},
+      {"ingredient_id": "sesame_oil", "grams": 8},
+      {"ingredient_id": "egg", "grams": 100, "note": "2 eggs"},
+      {"ingredient_id": "cucumber", "grams": 120, "note": "sliced"},
+      {"ingredient_id": "carrot", "grams": 80, "note": "grated"},
+      {"ingredient_id": "scallion", "grams": 30, "note": "sliced"},
+      {"ingredient_id": "sesame_seeds", "grams": 5},
+      {"ingredient_id": "sriracha", "grams": 10}
+    ],
+    "steps": [
+      "Start the rice cooking according to the packet.",
+      "Brown the beef over high heat for 5 minutes, then add the garlic and ginger for 1 minute.",
+      "Stir in the soy sauce and sugar and cook for 2 minutes until sticky.",
+      "Fry the eggs in the sesame oil.",
+      "Serve the beef over the rice with cucumber, carrot and an egg, topped with scallions, sesame seeds and sriracha."
+    ]
+  },
+  {
+    "id": "hoisin-chicken-lettuce-cups",
+    "name": "Hoisin Chicken Lettuce Cups",
+    "meal_types": ["lunch", "dinner"],
+    "styles": ["east_asian"],
+    "diet": {"vegetarian": false, "vegan": false, "gluten_free": false, "dairy_free": true},
+    "servings": 2,
+    "minutes": 20,
+    "ingredients": [
+      {"ingredient_id": "sesame_oil", "grams": 6},
+      {"ingredient_id": "ground_chicken", "grams": 400},
+      {"ingredient_id": "garlic", "grams": 8, "note": "minced"},
+      {"ingredient_id": "ginger", "grams": 8, "note": "grated"},
+      {"ingredient_id": "mushroom", "grams": 120, "note": "finely chopped"},
+      {"ingredient_id": "carrot", "grams": 80, "note": "finely diced"},
+      {"ingredient_id": "hoisin", "grams": 40},
+      {"ingredient_id": "soy_sauce", "grams": 15},
+      {"ingredient_id": "scallion", "grams": 30, "note": "sliced"},
+      {"ingredient_id": "cashews", "grams": 30, "note": "roughly chopped"},
+      {"ingredient_id": "romaine", "grams": 200, "note": "whole leaves"}
+    ],
+    "steps": [
+      "Brown the chicken in the sesame oil over high heat for 5 minutes, breaking it up.",
+      "Add the garlic, ginger, mushrooms and carrot and cook for 4 minutes.",
+      "Stir in the hoisin and soy sauce and cook for 1 minute until coated.",
+      "Mix in the scallions and cashews.",
+      "Spoon into the lettuce leaves and eat with your hands."
+    ]
+  },
+  {
+    "id": "thai-basil-chicken",
+    "name": "Thai Basil Chicken",
+    "meal_types": ["lunch", "dinner"],
+    "styles": ["thai"],
+    "diet": {"vegetarian": false, "vegan": false, "gluten_free": false, "dairy_free": true},
+    "servings": 2,
+    "minutes": 20,
+    "ingredients": [
+      {"ingredient_id": "rice_white", "grams": 130},
+      {"ingredient_id": "vegetable_oil", "grams": 10},
+      {"ingredient_id": "garlic", "grams": 15, "note": "minced"},
+      {"ingredient_id": "chili_red", "grams": 15, "note": "sliced"},
+      {"ingredient_id": "ground_chicken", "grams": 400},
+      {"ingredient_id": "green_beans", "grams": 150, "note": "in short lengths"},
+      {"ingredient_id": "fish_sauce", "grams": 20},
+      {"ingredient_id": "soy_sauce", "grams": 15},
+      {"ingredient_id": "oyster_sauce", "grams": 20},
+      {"ingredient_id": "brown_sugar", "grams": 8},
+      {"ingredient_id": "basil", "grams": 30}
+    ],
+    "steps": [
+      "Start the rice cooking according to the packet.",
+      "Fry the garlic and chili in the oil over high heat for 30 seconds.",
+      "Add the chicken and cook for 5 minutes, breaking it up, until browned.",
+      "Add the green beans and cook for 3 minutes.",
+      "Stir in the fish sauce, soy sauce, oyster sauce and sugar and cook for 1 minute.",
+      "Take off the heat, fold in the basil until it wilts and serve over the rice."
+    ],
+    "tips": "Top with a fried egg if you have calories to spare."
+  },
+  {
+    "id": "coconut-curry-shrimp",
+    "name": "Thai Coconut Curry Shrimp",
+    "meal_types": ["dinner"],
+    "styles": ["thai"],
+    "diet": {"vegetarian": false, "vegan": false, "gluten_free": true, "dairy_free": true},
+    "servings": 2,
+    "minutes": 25,
+    "ingredients": [
+      {"ingredient_id": "rice_white", "grams": 130},
+      {"ingredient_id": "vegetable_oil", "grams": 5},
+      {"ingredient_id": "garlic", "grams": 10, "note": "minced"},
+      {"ingredient_id": "ginger", "grams": 12, "note": "grated"},
+      {"ingredient_id": "chili_red", "grams": 10, "note": "sliced"},
+      {"ingredient_id": "curry_powder", "grams": 6},
+      {"ingredient_id": "coconut_milk", "grams": 200},
+      {"ingredient_id": "fish_sauce", "grams": 15},
+      {"ingredient_id": "brown_sugar", "grams": 6},
+      {"ingredient_id": "bell_pepper_red", "grams": 150, "note": "sliced"},
+      {"ingredient_id": "snow_peas", "grams": 120},
+      {"ingredient_id": "shrimp", "grams": 350},
+      {"ingredient_id": "lime_juice", "grams": 20},
+      {"ingredient_id": "basil", "grams": 15}
+    ],
+    "steps": [
+      "Start the rice cooking according to the packet.",
+      "Fry the garlic, ginger, chili and curry powder in the oil for 1 minute.",
+      "Pour in the coconut milk, fish sauce and sugar and bring to a simmer.",
+      "Add the pepper and snow peas and cook for 3 minutes.",
+      "Add the shrimp and simmer for 3 to 4 minutes until pink.",
+      "Stir in the lime juice and basil and serve over the rice."
+    ]
+  },
+  {
+    "id": "chicken-pad-thai",
+    "name": "Chicken Pad Thai",
+    "meal_types": ["lunch", "dinner"],
+    "styles": ["thai"],
+    "diet": {"vegetarian": false, "vegan": false, "gluten_free": true, "dairy_free": true},
+    "servings": 2,
+    "minutes": 30,
+    "ingredients": [
+      {"ingredient_id": "rice_noodles", "grams": 140},
+      {"ingredient_id": "fish_sauce", "grams": 25},
+      {"ingredient_id": "tamari", "grams": 15},
+      {"ingredient_id": "lime_juice", "grams": 30},
+      {"ingredient_id": "brown_sugar", "grams": 15},
+      {"ingredient_id": "vegetable_oil", "grams": 12},
+      {"ingredient_id": "chicken_breast", "grams": 250, "note": "thinly sliced"},
+      {"ingredient_id": "garlic", "grams": 8, "note": "minced"},
+      {"ingredient_id": "egg", "grams": 100, "note": "2 eggs"},
+      {"ingredient_id": "bean_sprouts", "grams": 150},
+      {"ingredient_id": "scallion", "grams": 30, "note": "in short lengths"},
+      {"ingredient_id": "peanuts", "grams": 30, "note": "roasted and chopped"},
+      {"ingredient_id": "cilantro", "grams": 8}
+    ],
+    "steps": [
+      "Soak the noodles in hot water until pliable, then drain.",
+      "Mix the fish sauce, tamari, lime juice and sugar.",
+      "Stir-fry the chicken in the oil over high heat for 4 minutes, then add the garlic.",
+      "Push everything to one side, scramble the eggs in the space and mix them in.",
+      "Add the noodles and sauce and toss for 2 minutes until the noodles are tender.",
+      "Toss in the bean sprouts and scallions and serve topped with peanuts and cilantro."
+    ]
+  },
+  {
+    "id": "turkey-larb-lettuce-wraps",
+    "name": "Turkey Larb Lettuce Wraps",
+    "meal_types": ["lunch", "dinner"],
+    "styles": ["thai"],
+    "diet": {"vegetarian": false, "vegan": false, "gluten_free": true, "dairy_free": true},
+    "servings": 2,
+    "minutes": 20,
+    "ingredients": [
+      {"ingredient_id": "rice_white", "grams": 100},
+      {"ingredient_id": "ground_turkey", "grams": 400},
+      {"ingredient_id": "lime_juice", "grams": 40},
+      {"ingredient_id": "fish_sauce", "grams": 20},
+      {"ingredient_id": "chili_red", "grams": 10, "note": "finely chopped"},
+      {"ingredient_id": "onion", "grams": 60, "note": "thinly sliced"},
+      {"ingredient_id": "scallion", "grams": 20, "note": "sliced"},
+      {"ingredient_id": "mint", "grams": 10, "note": "torn"},
+      {"ingredient_id": "cilantro", "grams": 15, "note": "chopped"},
+      {"ingredient_id": "romaine", "grams": 200, "note": "whole leaves"},
+      {"ingredient_id": "cucumber", "grams": 100, "note": "sliced"}
+    ],
+    "steps": [
+      "Start the rice cooking according to the packet.",
+      "Cook the turkey in a dry non-stick pan with a splash of water for 6 minutes, breaking it up.",
+      "Take off the heat and stir in the lime juice, fish sauce and chili.",
+      "Fold in the onion, scallions, mint and cilantro.",
+      "Serve in the lettuce leaves with the cucumber and rice."
+    ]
+  },
+  {
+    "id": "coconut-chicken-noodle-soup",
+    "name": "Thai Coconut Chicken Noodle Soup",
+    "meal_types": ["lunch", "dinner"],
+    "styles": ["thai", "soup"],
+    "diet": {"vegetarian": false, "vegan": false, "gluten_free": true, "dairy_free": true},
+    "servings": 2,
+    "minutes": 25,
+    "ingredients": [
+      {"ingredient_id": "chicken_broth", "grams": 500},
+      {"ingredient_id": "coconut_milk", "grams": 250},
+      {"ingredient_id": "ginger", "grams": 15, "note": "sliced"},
+      {"ingredient_id": "chili_red", "grams": 8, "note": "sliced"},
+      {"ingredient_id": "chicken_thigh", "grams": 350, "note": "thinly sliced"},
+      {"ingredient_id": "mushroom", "grams": 200, "note": "sliced"},
+      {"ingredient_id": "rice_noodles", "grams": 80},
+      {"ingredient_id": "fish_sauce", "grams": 20},
+      {"ingredient_id": "lime_juice", "grams": 30},
+      {"ingredient_id": "cilantro", "grams": 10}
+    ],
+    "steps": [
+      "Bring the broth, coconut milk, ginger and chili to a gentle simmer.",
+      "Add the chicken and mushrooms and cook for 8 minutes.",
+      "Meanwhile soak the noodles in hot water until soft, then drain and divide between bowls.",
+      "Stir the fish sauce and lime juice into the soup and taste for balance.",
+      "Ladle over the noodles and top with cilantro."
+    ]
+  },
+  {
+    "id": "greek-chicken-quinoa-bowl",
+    "name": "Greek Chicken Quinoa Bowl",
+    "meal_types": ["lunch", "dinner"],
+    "styles": ["mediterranean", "bowl", "meal_prep"],
+    "diet": {"vegetarian": false, "vegan": false, "gluten_free": true, "dairy_free": false},
+    "servings": 2,
+    "minutes": 30,
+    "ingredients": [
+      {"ingredient_id": "quinoa", "grams": 110, "note": "rinsed"},
+      {"ingredient_id": "chicken_breast", "grams": 320},
+      {"ingredient_id": "olive_oil", "grams": 12},
+      {"ingredient_id": "oregano", "grams": 2},
+      {"ingredient_id": "garlic", "grams": 6, "note": "minced"},
+      {"ingredient_id": "lemon_juice", "grams": 20},
+      {"ingredient_id": "greek_yogurt_nonfat", "grams": 80},
+      {"ingredient_id": "cucumber", "grams": 150, "note": "diced"},
+      {"ingredient_id": "tomato", "grams": 150, "note": "diced"},
+      {"ingredient_id": "onion", "grams": 40, "note": "thinly sliced"},
+      {"ingredient_id": "olives", "grams": 40, "note": "halved"},
+      {"ingredient_id": "feta", "grams": 50, "note": "crumbled"}
+    ],
+    "steps": [
+      "Simmer the quinoa in twice its volume of water for 15 minutes, then fluff with a fork.",
+      "Rub the chicken with half the oil, the oregano, garlic, half the lemon juice and salt.",
+      "Cook the chicken over medium-high heat for 6 minutes a side, rest for 3 minutes and slice.",
+      "Stir the remaining lemon juice into the yogurt with a pinch of salt.",
+      "Build bowls with quinoa, cucumber, tomato, onion, olives and chicken.",
+      "Top with feta, the yogurt sauce and the remaining oil."
+    ]
+  },
+  {
+    "id": "sheet-pan-salmon-potatoes-asparagus",
+    "name": "Sheet-Pan Lemon Salmon with Potatoes and Asparagus",
+    "meal_types": ["dinner"],
+    "styles": ["mediterranean"],
+    "diet": {"vegetarian": false, "vegan": false, "gluten_free": true, "dairy_free": true},
+    "servings": 2,
+    "minutes": 35,
+    "ingredients": [
+      {"ingredient_id": "potato", "grams": 400, "note": "in 2 cm chunks"},
+      {"ingredient_id": "olive_oil", "grams": 15},
+      {"ingredient_id": "asparagus", "grams": 250, "note": "trimmed"},
+      {"ingredient_id": "salmon", "grams": 320, "note": "2 fillets"},
+      {"ingredient_id": "garlic", "grams": 8, "note": "minced"},
+      {"ingredient_id": "lemon_juice", "grams": 20},
+      {"ingredient_id": "dill", "grams": 4, "note": "chopped"}
+    ],
+    "steps": [
+      "Heat the oven to 220 C (425 F).",
+      "Toss the potatoes with two thirds of the oil and salt and roast for 15 minutes.",
+      "Add the asparagus and salmon to the tray and top with the garlic and remaining oil.",
+      "Roast for 12 minutes until the salmon flakes easily.",
+      "Squeeze over the lemon juice and scatter with dill."
+    ]
+  },
+  {
+    "id": "tuna-white-bean-salad",
+    "name": "Tuna and White Bean Salad",
+    "meal_types": ["lunch"],
+    "styles": ["mediterranean", "no_cook", "salad"],
+    "diet": {"vegetarian": false, "vegan": false, "gluten_free": true, "dairy_free": true},
+    "servings": 2,
+    "minutes": 10,
+    "ingredients": [
+      {"ingredient_id": "tuna_canned", "grams": 240},
+      {"ingredient_id": "white_beans", "grams": 240, "note": "rinsed"},
+      {"ingredient_id": "tomato", "grams": 200, "note": "chopped"},
+      {"ingredient_id": "cucumber", "grams": 150, "note": "chopped"},
+      {"ingredient_id": "onion", "grams": 40, "note": "thinly sliced"},
+      {"ingredient_id": "olives", "grams": 40, "note": "halved"},
+      {"ingredient_id": "parsley", "grams": 15, "note": "chopped"},
+      {"ingredient_id": "olive_oil", "grams": 15},
+      {"ingredient_id": "lemon_juice", "grams": 25},
+      {"ingredient_id": "arugula", "grams": 60}
+    ],
+    "steps": [
+      "Flake the tuna into a large bowl.",
+      "Add the beans, tomato, cucumber, onion, olives and parsley.",
+      "Dress with the oil and lemon juice and season well.",
+      "Serve on the arugula."
+    ]
+  },
+  {
+    "id": "greek-chickpea-salad",
+    "name": "Greek Chickpea Salad with Pita",
+    "meal_types": ["lunch"],
+    "styles": ["mediterranean", "no_cook", "salad"],
+    "diet": {"vegetarian": true, "vegan": false, "gluten_free": false, "dairy_free": false},
+    "servings": 2,
+    "minutes": 10,
+    "ingredients": [
+      {"ingredient_id": "chickpeas", "grams": 240, "note": "rinsed"},
+      {"ingredient_id": "cucumber", "grams": 200, "note": "chopped"},
+      {"ingredient_id": "tomato", "grams": 250, "note": "chopped"},
+      {"ingredient_id": "bell_pepper_green", "grams": 100, "note": "chopped"},
+      {"ingredient_id": "onion", "grams": 50, "note": "thinly sliced"},
+      {"ingredient_id": "olives", "grams": 50, "note": "halved"},
+      {"ingredient_id": "feta", "grams": 80, "note": "cubed"},
+      {"ingredient_id": "olive_oil", "grams": 15},
+      {"ingredient_id": "red_wine_vinegar", "grams": 15},
+      {"ingredient_id": "oregano", "grams": 2},
+      {"ingredient_id": "pita", "grams": 60, "note": "1 pita, warmed"}
+    ],
+    "steps": [
+      "Combine the chickpeas, cucumber, tomato, pepper, onion and olives.",
+      "Whisk the oil, vinegar and oregano with a pinch of salt and toss through the salad.",
+      "Top with the feta.",
+      "Serve with the pita cut into wedges."
+    ]
+  },
+  {
+    "id": "turkey-meatballs-tzatziki-couscous",
+    "name": "Turkey Meatballs with Tzatziki and Couscous",
+    "meal_types": ["dinner"],
+    "styles": ["mediterranean"],
+    "diet": {"vegetarian": false, "vegan": false, "gluten_free": false, "dairy_free": false},
+    "servings": 2,
+    "minutes": 30,
+    "ingredients": [
+      {"ingredient_id": "ground_turkey", "grams": 400},
+      {"ingredient_id": "egg", "grams": 50, "note": "1 egg"},
+      {"ingredient_id": "garlic", "grams": 8, "note": "minced"},
+      {"ingredient_id": "oregano", "grams": 2},
+      {"ingredient_id": "parsley", "grams": 10, "note": "chopped"},
+      {"ingredient_id": "olive_oil", "grams": 10},
+      {"ingredient_id": "couscous", "grams": 120},
+      {"ingredient_id": "greek_yogurt_nonfat", "grams": 120},
+      {"ingredient_id": "cucumber", "grams": 120, "note": "grated and squeezed dry"},
+      {"ingredient_id": "lemon_juice", "grams": 15},
+      {"ingredient_id": "tomato", "grams": 150, "note": "chopped"}
+    ],
+    "steps": [
+      "Heat the oven to 210 C (410 F).",
+      "Mix the turkey, egg, garlic, oregano, half the parsley and salt and shape into 12 balls.",
+      "Brush with the oil and bake for 15 minutes until cooked through.",
+      "Cover the couscous with 180 ml of boiling water, leave for 5 minutes and fluff.",
+      "Stir the cucumber and lemon juice into the yogurt.",
+      "Serve the meatballs on the couscous with tomato, tzatziki and the remaining parsley."
+    ]
+  },
+  {
+    "id": "cod-tomatoes-olives-couscous",
+    "name": "Cod with Tomatoes, Olives and Couscous",
+    "meal_types": ["dinner"],
+    "styles": ["mediterranean"],
+    "diet": {"vegetarian": false, "vegan": false, "gluten_free": false, "dairy_free": true},
+    "servings": 2,
+    "minutes": 25,
+    "ingredients": [
+      {"ingredient_id": "olive_oil", "grams": 12},
+      {"ingredient_id": "garlic", "grams": 8, "note": "sliced"},
+      {"ingredient_id": "tomatoes_diced", "grams": 300},
+      {"ingredient_id": "olives", "grams": 50, "note": "halved"},
+      {"ingredient_id": "capers", "grams": 15},
+      {"ingredient_id": "cod", "grams": 360, "note": "2 fillets"},
+      {"ingredient_id": "couscous", "grams": 110},
+      {"ingredient_id": "parsley", "grams": 10, "note": "chopped"}
+    ],
+    "steps": [
+      "Warm the garlic in the oil for 1 minute, then add the tomatoes, olives and capers.",
+      "Simmer for 5 minutes.",
+      "Season the cod, nestle it into the sauce, cover and cook for 8 minutes until it flakes.",
+      "Cover the couscous with 165 ml of boiling water, leave for 5 minutes and fluff.",
+      "Serve the cod and sauce over the couscous with parsley."
+    ]
+  },
+  {
+    "id": "chicken-shawarma-bowl",
+    "name": "Chicken Shawarma Bowl",
+    "meal_types": ["lunch", "dinner"],
+    "styles": ["middle_eastern", "bowl", "meal_prep"],
+    "diet": {"vegetarian": false, "vegan": false, "gluten_free": true, "dairy_free": true},
+    "servings": 2,
+    "minutes": 30,
+    "ingredients": [
+      {"ingredient_id": "chicken_thigh", "grams": 400, "note": "sliced"},
+      {"ingredient_id": "cumin", "grams": 4},
+      {"ingredient_id": "paprika", "grams": 4},
+      {"ingredient_id": "coriander_ground", "grams": 2},
+      {"ingredient_id": "turmeric", "grams": 2},
+      {"ingredient_id": "garlic", "grams": 10, "note": "minced"},
+      {"ingredient_id": "lemon_juice", "grams": 25},
+      {"ingredient_id": "olive_oil", "grams": 10},
+      {"ingredient_id": "rice_white", "grams": 110},
+      {"ingredient_id": "tahini", "grams": 15},
+      {"ingredient_id": "hummus", "grams": 60},
+      {"ingredient_id": "cucumber", "grams": 120, "note": "diced"},
+      {"ingredient_id": "tomato", "grams": 150, "note": "diced"},
+      {"ingredient_id": "parsley", "grams": 10, "note": "chopped"}
+    ],
+    "steps": [
+      "Toss the chicken with the spices, garlic, half the lemon juice, the oil and salt.",
+      "Start the rice cooking according to the packet.",
+      "Cook the chicken in a hot pan for 8 to 10 minutes until browned and crisp at the edges.",
+      "Thin the tahini with the remaining lemon juice and a little water.",
+      "Serve the chicken over the rice with hummus, cucumber and tomato.",
+      "Drizzle with the tahini sauce and scatter with parsley."
+    ]
+  },
+  {
+    "id": "lamb-kofta-pita",
+    "name": "Lamb Kofta Pitas",
+    "meal_types": ["lunch", "dinner"],
+    "styles": ["middle_eastern", "high_calorie"],
+    "diet": {"vegetarian": false, "vegan": false, "gluten_free": false, "dairy_free": false},
+    "servings": 2,
+    "minutes": 25,
+    "ingredients": [
+      {"ingredient_id": "ground_lamb", "grams": 350},
+      {"ingredient_id": "onion", "grams": 60, "note": "grated"},
+      {"ingredient_id": "garlic", "grams": 8, "note": "minced"},
+      {"ingredient_id": "cumin", "grams": 3},
+      {"ingredient_id": "coriander_ground", "grams": 2},
+      {"ingredient_id": "parsley", "grams": 15, "note": "chopped"},
+      {"ingredient_id": "yogurt_whole", "grams": 100},
+      {"ingredient_id": "mint", "grams": 5, "note": "chopped"},
+      {"ingredient_id": "pita", "grams": 120, "note": "2 pitas"},
+      {"ingredient_id": "cucumber", "grams": 100, "note": "sliced"},
+      {"ingredient_id": "tomato", "grams": 120, "note": "sliced"}
+    ],
+    "steps": [
+      "Mix the lamb with the onion, garlic, cumin, coriander, parsley and salt.",
+      "Shape into 6 short sausages.",
+      "Cook in a hot dry pan or under the grill for 10 minutes, turning, until browned all over.",
+      "Stir the mint into the yogurt.",
+      "Warm the pitas and stuff with kofta, cucumber, tomato and the yogurt sauce."
+    ]
+  },
+  {
+    "id": "lentils-rice-caramelised-onions",
+    "name": "Lentils and Rice with Caramelised Onions",
+    "meal_types": ["lunch", "dinner"],
+    "styles": ["middle_eastern", "comfort"],
+    "diet": {"vegetarian": true, "vegan": true, "gluten_free": true, "dairy_free": true},
+    "servings": 2,
+    "minutes": 40,
+    "ingredients": [
+      {"ingredient_id": "olive_oil", "grams": 25},
+      {"ingredient_id": "onion", "grams": 300, "note": "thinly sliced"},
+      {"ingredient_id": "lentils", "grams": 160, "note": "rinsed"},
+      {"ingredient_id": "rice_brown", "grams": 120},
+      {"ingredient_id": "cumin", "grams": 4},
+      {"ingredient_id": "cucumber", "grams": 100, "note": "diced"},
+      {"ingredient_id": "tomato", "grams": 100, "note": "diced"},
+      {"ingredient_id": "parsley", "grams": 10, "note": "chopped"},
+      {"ingredient_id": "lemon_juice", "grams": 15}
+    ],
+    "steps": [
+      "Cook the onions in the oil over medium heat for 20 minutes, stirring often, until deep golden.",
+      "Meanwhile simmer the lentils and rice with the cumin in 800 ml of salted water for 25 minutes.",
+      "Drain off any water that is left.",
+      "Stir half the onions through the lentils and rice.",
+      "Toss the cucumber, tomato and parsley with the lemon juice.",
+      "Serve topped with the remaining onions and the salad on the side."
+    ]
+  },
+  {
+    "id": "spiced-chickpea-hummus-wrap",
+    "name": "Spiced Chickpea and Hummus Wrap",
+    "meal_types": ["lunch"],
+    "styles": ["middle_eastern"],
+    "diet": {"vegetarian": true, "vegan": true, "gluten_free": false, "dairy_free": true},
+    "servings": 2,
+    "minutes": 15,
+    "ingredients": [
+      {"ingredient_id": "olive_oil", "grams": 8},
+      {"ingredient_id": "chickpeas", "grams": 240, "note": "rinsed and dried"},
+      {"ingredient_id": "cumin", "grams": 3},
+      {"ingredient_id": "paprika", "grams": 2},
+      {"ingredient_id": "tahini", "grams": 20},
+      {"ingredient_id": "lemon_juice", "grams": 15},
+      {"ingredient_id": "tortilla_whole_wheat", "grams": 130, "note": "2 large"},
+      {"ingredient_id": "hummus", "grams": 80},
+      {"ingredient_id": "romaine", "grams": 60, "note": "shredded"},
+      {"ingredient_id": "cucumber", "grams": 100, "note": "sliced"},
+      {"ingredient_id": "tomato", "grams": 120, "note": "sliced"}
+    ],
+    "steps": [
+      "Fry the chickpeas in the oil with the cumin and paprika for 5 minutes until starting to crisp.",
+      "Whisk the tahini with the lemon juice and a little water.",
+      "Spread the hummus over the tortillas.",
+      "Add the lettuce, cucumber, tomato and chickpeas and drizzle with the tahini sauce.",
+      "Roll up tightly and cut in half."
+    ]
+  },
+  {
+    "id": "turkey-chili",
+    "name": "Turkey and Bean Chili",
+    "meal_types": ["lunch", "dinner"],
+    "styles": ["american", "comfort", "meal_prep"],
+    "diet": {"vegetarian": false, "vegan": false, "gluten_free": true, "dairy_free": false},
+    "servings": 4,
+    "minutes": 40,
+    "ingredients": [
+      {"ingredient_id": "olive_oil", "grams": 10},
+      {"ingredient_id": "onion", "grams": 150, "note": "diced"},
+      {"ingredient_id": "bell_pepper_green", "grams": 150, "note": "diced"},
+      {"ingredient_id": "garlic", "grams": 12, "note": "minced"},
+      {"ingredient_id": "ground_turkey", "grams": 500},
+      {"ingredient_id": "chili_powder", "grams": 10},
+      {"ingredient_id": "cumin", "grams": 5},
+      {"ingredient_id": "tomato_paste", "grams": 30},
+      {"ingredient_id": "tomatoes_crushed", "grams": 800},
+      {"ingredient_id": "kidney_beans", "grams": 400},
+      {"ingredient_id": "cheddar", "grams": 60, "note": "grated"}
+    ],
+    "steps": [
+      "Soften the onion and pepper in the oil over medium heat for 6 minutes.",
+      "Add the garlic and turkey and brown for 6 minutes, breaking the meat up.",
+      "Stir in the chili powder, cumin and tomato paste for 1 minute.",
+      "Add the tomatoes and beans, season and simmer for 20 minutes.",
+      "Serve topped with the cheese."
+    ],
+    "tips": "Tastes even better the next day."
+  },
+  {
+    "id": "cheeseburger-oven-fries",
+    "name": "Classic Cheeseburger with Oven Fries",
+    "meal_types": ["lunch", "dinner"],
+    "styles": ["american", "comfort", "high_calorie"],
+    "diet": {"vegetarian": false, "vegan": false, "gluten_free": false, "dairy_free": false},
+    "servings": 2,
+    "minutes": 35,
+    "ingredients": [
+      {"ingredient_id": "potato", "grams": 400, "note": "cut into fries"},
+      {"ingredient_id": "olive_oil", "grams": 15},
+      {"ingredient_id": "ground_beef_85", "grams": 300},
+      {"ingredient_id": "cheddar", "grams": 40, "note": "2 slices"},
+      {"ingredient_id": "burger_bun", "grams": 120, "note": "2 buns, toasted"},
+      {"ingredient_id": "romaine", "grams": 30},
+      {"ingredient_id": "tomato", "grams": 60, "note": "sliced"},
+      {"ingredient_id": "onion", "grams": 30, "note": "sliced"},
+      {"ingredient_id": "ketchup", "grams": 20},
+      {"ingredient_id": "mustard", "grams": 10}
+    ],
+    "steps": [
+      "Heat the oven to 220 C (425 F).",
+      "Toss the potatoes with the oil and salt and bake for 25 minutes, turning once.",
+      "Shape the beef into 2 patties a little wider than the buns and season well.",
+      "Cook in a hot pan for 3 to 4 minutes a side, adding the cheese for the last minute.",
+      "Build the burgers with lettuce, tomato, onion, ketchup and mustard and serve with the fries."
+    ]
+  },
+  {
+    "id": "honey-mustard-chicken-tray-bake",
+    "name": "Honey Mustard Chicken Tray Bake",
+    "meal_types": ["dinner"],
+    "styles": ["american", "meal_prep"],
+    "diet": {"vegetarian": false, "vegan": false, "gluten_free": true, "dairy_free": true},
+    "servings": 2,
+    "minutes": 40,
+    "ingredients": [
+      {"ingredient_id": "sweet_potato", "grams": 400, "note": "in 2 cm chunks"},
+      {"ingredient_id": "olive_oil", "grams": 15},
+      {"ingredient_id": "paprika", "grams": 3},
+      {"ingredient_id": "honey", "grams": 20},
+      {"ingredient_id": "mustard", "grams": 20},
+      {"ingredient_id": "garlic", "grams": 6, "note": "minced"},
+      {"ingredient_id": "chicken_thigh", "grams": 400},
+      {"ingredient_id": "broccoli", "grams": 300, "note": "florets"}
+    ],
+    "steps": [
+      "Heat the oven to 210 C (410 F).",
+      "Toss the sweet potato with two thirds of the oil, the paprika and salt and roast for 10 minutes.",
+      "Mix the honey, mustard and garlic and coat the chicken in it.",
+      "Add the chicken and the broccoli, tossed in the remaining oil, to the tray.",
+      "Roast for 20 minutes until the chicken is cooked through and sticky."
+    ]
+  },
+  {
+    "id": "turkey-avocado-club-wrap",
+    "name": "Turkey Avocado Club Wrap",
+    "meal_types": ["lunch"],
+    "styles": ["american"],
+    "diet": {"vegetarian": false, "vegan": false, "gluten_free": false, "dairy_free": true},
+    "servings": 1,
+    "minutes": 10,
+    "ingredients": [
+      {"ingredient_id": "bacon", "grams": 15, "note": "1 rasher"},
+      {"ingredient_id": "tortilla_whole_wheat", "grams": 65, "note": "1 large"},
+      {"ingredient_id": "mustard", "grams": 8},
+      {"ingredient_id": "avocado", "grams": 50, "note": "mashed"},
+      {"ingredient_id": "turkey_breast_deli", "grams": 120},
+      {"ingredient_id": "romaine", "grams": 40},
+      {"ingredient_id": "tomato", "grams": 60, "note": "sliced"}
+    ],
+    "steps": [
+      "Fry the bacon until crisp and drain on kitchen paper.",
+      "Spread the tortilla with the mustard and avocado.",
+      "Layer on the turkey, bacon, lettuce and tomato.",
+      "Fold in the sides, roll up tightly and cut in half."
+    ]
+  },
+  {
+    "id": "steak-potato-hash-eggs",
+    "name": "Steak and Potato Hash with Eggs",
+    "meal_types": ["breakfast", "dinner"],
+    "styles": ["american"],
+    "diet": {"vegetarian": false, "vegan": false, "gluten_free": true, "dairy_free": true},
+    "servings": 2,
+    "minutes": 30,
+    "ingredients": [
+      {"ingredient_id": "potato", "grams": 400, "note": "in 1 cm cubes"},
+      {"ingredient_id": "olive_oil", "grams": 15},
+      {"ingredient_id": "onion", "grams": 100, "note": "diced"},
+      {"ingredient_id": "bell_pepper_red", "grams": 100, "note": "diced"},
+      {"ingredient_id": "garlic", "grams": 6, "note": "minced"},
+      {"ingredient_id": "sirloin_steak", "grams": 300, "note": "in small cubes"},
+      {"ingredient_id": "egg", "grams": 100, "note": "2 eggs"},
+      {"ingredient_id": "parsley", "grams": 5, "note": "chopped"}
+    ],
+    "steps": [
+      "Microwave or boil the potatoes for 5 minutes until just tender, then drain well.",
+      "Fry the potatoes in two thirds of the oil over medium-high heat for 8 minutes until crisp.",
+      "Add the onion, pepper and garlic and cook for 4 minutes.",
+      "Push the hash aside, sear the steak in the remaining oil for 2 to 3 minutes and mix it in.",
+      "Make two wells, crack in the eggs, cover and cook for 3 minutes.",
+      "Scatter with parsley."
+    ]
+  },
+  {
+    "id": "chicken-broccoli-mac-and-cheese",
+    "name": "Chicken and Broccoli Mac and Cheese",
+    "meal_types": ["dinner"],
+    "styles": ["american", "comfort", "high_calorie"],
+    "diet": {"vegetarian": false, "vegan": false, "gluten_free": false, "dairy_free": false},
+    "servings": 2,
+    "minutes": 30,
+    "ingredients": [
+      {"ingredient_id": "pasta", "grams": 180, "note": "macaroni"},
+      {"ingredient_id": "broccoli", "grams": 200, "note": "small florets"},
+      {"ingredient_id": "chicken_breast", "grams": 250, "note": "in bite-size pieces"},
+      {"ingredient_id": "butter", "grams": 15},
+      {"ingredient_id": "flour", "grams": 15},
+      {"ingredient_id": "milk_whole", "grams": 250},
+      {"ingredient_id": "cheddar", "grams": 100, "note": "grated"},
+      {"ingredient_id": "mustard", "grams": 5}
+    ],
+    "steps": [
+      "Boil the pasta, adding the broccoli for the last 3 minutes, then drain.",
+      "Cook the chicken in a third of the butter for 6 to 8 minutes until golden, then set aside.",
+      "Melt the remaining butter, stir in the flour and cook for 1 minute.",
+      "Whisk in the milk a little at a time and simmer until thick.",
+      "Take off the heat and stir in the cheese and mustard until smooth.",
+      "Fold in the pasta, broccoli and chicken and season with pepper."
+    ]
+  },
+  {
+    "id": "pork-tenderloin-apples-green-beans",
+    "name": "Pork Tenderloin with Apples and Green Beans",
+    "meal_types": ["dinner"],
+    "styles": ["american"],
+    "diet": {"vegetarian": false, "vegan": false, "gluten_free": true, "dairy_free": true},
+    "servings": 2,
+    "minutes": 35,
+    "ingredients": [
+      {"ingredient_id": "potato", "grams": 300, "note": "in chunks"},
+      {"ingredient_id": "olive_oil", "grams": 12},
+      {"ingredient_id": "pork_tenderloin", "grams": 400},
+      {"ingredient_id": "mustard", "grams": 15},
+      {"ingredient_id": "garlic", "grams": 6, "note": "minced"},
+      {"ingredient_id": "apple", "grams": 200, "note": "cut into wedges"},
+      {"ingredient_id": "green_beans", "grams": 300, "note": "trimmed"}
+    ],
+    "steps": [
+      "Heat the oven to 210 C (410 F).",
+      "Toss the potatoes with half the oil and salt and roast for 10 minutes.",
+      "Rub the pork with the mustard, garlic and salt and sear in the remaining oil until browned all over.",
+      "Add the pork, apples and green beans to the tray.",
+      "Roast for 15 minutes, rest the pork for 5 minutes and slice."
+    ],
+    "tips": "Pork tenderloin is done at 63 C (145 F) in the centre; a little pink is fine."
+  },
+  {
+    "id": "cottage-cheese-pineapple-bowl",
+    "name": "Cottage Cheese Pineapple Bowl",
+    "meal_types": ["snack", "breakfast"],
+    "styles": ["american", "no_cook"],
+    "diet": {"vegetarian": true, "vegan": false, "gluten_free": true, "dairy_free": false},
+    "servings": 1,
+    "minutes": 5,
+    "ingredients": [
+      {"ingredient_id": "cottage_cheese", "grams": 200},
+      {"ingredient_id": "pineapple", "grams": 100, "note": "in chunks"},
+      {"ingredient_id": "almonds", "grams": 15, "note": "chopped"},
+      {"ingredient_id": "honey", "grams": 5}
+    ],
+    "steps": [
+      "Spoon the cottage cheese into a bowl.",
+      "Top with the pineapple and almonds.",
+      "Drizzle with the honey."
+    ]
+  },
+  {
+    "id": "hummus-veggie-plate",
+    "name": "Hummus and Veggie Plate",
+    "meal_types": ["snack", "lunch"],
+    "styles": ["mediterranean", "no_cook"],
+    "diet": {"vegetarian": true, "vegan": true, "gluten_free": false, "dairy_free": true},
+    "servings": 1,
+    "minutes": 5,
+    "ingredients": [
+      {"ingredient_id": "hummus", "grams": 80},
+      {"ingredient_id": "carrot", "grams": 100, "note": "cut into sticks"},
+      {"ingredient_id": "cucumber", "grams": 100, "note": "cut into sticks"},
+      {"ingredient_id": "bell_pepper_red", "grams": 80, "note": "cut into strips"},
+      {"ingredient_id": "pita", "grams": 40, "note": "cut into wedges"}
+    ],
+    "steps": [
+      "Spoon the hummus into a small bowl.",
+      "Arrange the vegetables and pita around it and dip."
+    ]
+  },
+  {
+    "id": "chocolate-peanut-protein-bites",
+    "name": "Chocolate Peanut Protein Bites",
+    "meal_types": ["snack"],
+    "styles": ["american", "no_cook", "meal_prep"],
+    "diet": {"vegetarian": true, "vegan": false, "gluten_free": false, "dairy_free": false},
+    "servings": 6,
+    "minutes": 15,
+    "ingredients": [
+      {"ingredient_id": "dates", "grams": 100, "note": "soaked in hot water for 5 minutes"},
+      {"ingredient_id": "oats", "grams": 120},
+      {"ingredient_id": "peanut_butter", "grams": 90},
+      {"ingredient_id": "whey_protein", "grams": 60},
+      {"ingredient_id": "cocoa", "grams": 10},
+      {"ingredient_id": "honey", "grams": 30},
+      {"ingredient_id": "chia_seeds", "grams": 15}
+    ],
+    "steps": [
+      "Drain the dates and blend them to a paste.",
+      "Add everything else and pulse until the mixture clumps together.",
+      "Add a teaspoon of water at a time if it is too dry to hold.",
+      "Roll into 12 balls and chill for 20 minutes.",
+      "A serving is 2 bites."
+    ],
+    "tips": "Keeps for a week in the fridge."
+  },
+  {
+    "id": "crispy-spiced-chickpeas",
+    "name": "Crispy Spiced Chickpeas",
+    "meal_types": ["snack"],
+    "styles": ["middle_eastern"],
+    "diet": {"vegetarian": true, "vegan": true, "gluten_free": true, "dairy_free": true},
+    "servings": 2,
+    "minutes": 30,
+    "ingredients": [
+      {"ingredient_id": "chickpeas", "grams": 240, "note": "rinsed and dried well"},
+      {"ingredient_id": "olive_oil", "grams": 10},
+      {"ingredient_id": "paprika", "grams": 3},
+      {"ingredient_id": "cumin", "grams": 2},
+      {"ingredient_id": "garlic_powder", "grams": 2}
+    ],
+    "steps": [
+      "Heat the oven to 210 C (410 F).",
+      "Toss the chickpeas with the oil, spices and a good pinch of salt.",
+      "Spread on a tray in a single layer.",
+      "Roast for 22 to 25 minutes, shaking halfway, until crunchy."
+    ],
+    "tips": "Dry the chickpeas thoroughly first; damp ones will not crisp."
+  },
+  {
+    "id": "sesame-edamame",
+    "name": "Sesame Edamame",
+    "meal_types": ["snack"],
+    "styles": ["east_asian"],
+    "diet": {"vegetarian": true, "vegan": true, "gluten_free": true, "dairy_free": true},
+    "servings": 1,
+    "minutes": 8,
+    "ingredients": [
+      {"ingredient_id": "edamame", "grams": 150},
+      {"ingredient_id": "sesame_oil", "grams": 3},
+      {"ingredient_id": "tamari", "grams": 8},
+      {"ingredient_id": "sesame_seeds", "grams": 4}
+    ],
+    "steps": [
+      "Boil the edamame for 3 minutes and drain.",
+      "Toss with the sesame oil and tamari.",
+      "Sprinkle with the sesame seeds."
+    ]
+  },
+  {
+    "id": "fruit-and-nut-trail-mix",
+    "name": "Fruit and Nut Trail Mix",
+    "meal_types": ["snack"],
+    "styles": ["american", "no_cook"],
+    "diet": {"vegetarian": true, "vegan": true, "gluten_free": true, "dairy_free": true},
+    "servings": 1,
+    "minutes": 2,
+    "ingredients": [
+      {"ingredient_id": "almonds", "grams": 15},
+      {"ingredient_id": "cashews", "grams": 15},
+      {"ingredient_id": "pumpkin_seeds", "grams": 10},
+      {"ingredient_id": "raisins", "grams": 20},
+      {"ingredient_id": "coconut_flakes", "grams": 5}
+    ],
+    "steps": [
+      "Mix everything together.",
+      "Eat straight away or pack into a small container for later."
+    ],
+    "tips": "Make a week's worth at once and portion it out."
+  },
+  {
+    "id": "apple-almond-butter-slices",
+    "name": "Apple Slices with Almond Butter",
+    "meal_types": ["snack"],
+    "styles": ["american", "no_cook"],
+    "diet": {"vegetarian": true, "vegan": true, "gluten_free": true, "dairy_free": true},
+    "servings": 1,
+    "minutes": 5,
+    "ingredients": [
+      {"ingredient_id": "apple", "grams": 180, "note": "cored and sliced"},
+      {"ingredient_id": "almond_butter", "grams": 25},
+      {"ingredient_id": "hemp_seeds", "grams": 8},
+      {"ingredient_id": "cinnamon", "grams": 1}
+    ],
+    "steps": [
+      "Arrange the apple slices on a plate.",
+      "Spread or drizzle with the almond butter.",
+      "Sprinkle with the hemp seeds and cinnamon."
+    ]
+  }
+]
