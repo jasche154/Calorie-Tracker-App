@@ -2,9 +2,9 @@ import { useState } from 'react'
 import { api } from '../api'
 
 const SOURCE_LABEL = {
-  cache: 'Served from your local database — no API call',
-  api: 'Fetched from Open Food Facts and saved for next time',
-  local: 'Food API unavailable — showing matches already in your database',
+  cache: 'Saved results from an earlier search',
+  api: 'Fresh results, saved for next time',
+  local: "Can't reach the food database right now. Showing foods already saved on this device",
 }
 
 function ResultRow({ food, onAdd }) {
@@ -31,7 +31,7 @@ function ResultRow({ food, onAdd }) {
         <strong>{food.name}</strong>
         {food.brand && <span className="muted"> · {food.brand}</span>}
         <div className="macros">
-          {Math.round(food.calories)} kcal · P {+food.protein.toFixed(1)}g · C {+food.carbs.toFixed(1)}g · F {+food.fat.toFixed(1)}g
+          {Math.round(food.calories)} kcal · Protein {+food.protein.toFixed(1)} g · Carbs {+food.carbs.toFixed(1)} g · Fat {+food.fat.toFixed(1)} g
           <span className="muted"> per 100 g</span>
         </div>
         {/* Feedback sits in the row: on a phone the log it changes is off-screen. */}
@@ -57,6 +57,13 @@ function ResultRow({ food, onAdd }) {
 }
 
 const EMPTY_CUSTOM = { name: '', calories: '', protein: '', carbs: '', fat: '' }
+// [field, label, highest value the API accepts per 100 g]
+const CUSTOM_FIELDS = [
+  ['calories', 'Calories (kcal)', 900],
+  ['protein', 'Protein (g)', 100],
+  ['carbs', 'Carbs (g)', 100],
+  ['fat', 'Fat (g)', 100],
+]
 
 export default function FoodSearch({ date, onLogged }) {
   const [query, setQuery] = useState('')
@@ -129,14 +136,18 @@ export default function FoodSearch({ date, onLogged }) {
 
       {custom ? (
         <form className="custom-food" onSubmit={handleCustom}>
-          <input required placeholder="Food name" value={custom.name} onChange={(e) => setCustom({ ...custom, name: e.target.value })} />
-          {['calories', 'protein', 'carbs', 'fat'].map((k) => (
-            <input
-              key={k} type="number" min="0" step="0.1" required={k === 'calories'}
-              placeholder={`${k} /100g`} value={custom[k]}
-              onChange={(e) => setCustom({ ...custom, [k]: e.target.value })}
-            />
+          <label>Food name
+            <input required maxLength={200} value={custom.name} onChange={(e) => setCustom({ ...custom, name: e.target.value })} />
+          </label>
+          {CUSTOM_FIELDS.map(([k, label, max]) => (
+            <label key={k}>{label}
+              <input
+                type="number" min="0" max={max} step="0.1" required={k === 'calories'} value={custom[k]}
+                onChange={(e) => setCustom({ ...custom, [k]: e.target.value })}
+              />
+            </label>
           ))}
+          <p className="muted small custom-food__note">Enter the values for 100 g of the food (see the nutrition label).</p>
           <button type="submit">Save food</button>
           <button type="button" className="ghost" onClick={() => setCustom(null)}>Cancel</button>
         </form>

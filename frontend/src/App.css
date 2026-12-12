@@ -136,8 +136,8 @@ label input, label select { text-transform: none; letter-spacing: normal; font-w
 .food-row__add { display: flex; align-items: center; gap: 6px; flex-shrink: 0; }
 .food-row__add input { width: 72px; }
 .custom-food { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
-.custom-food input { width: 110px; }
-.custom-food input:first-child { flex: 1 1 100%; }
+.custom-food label { flex: 1 1 110px; }
+.custom-food label:first-child, .custom-food__note { flex: 1 1 100%; margin: 0; }
 
 .weight-form { display: flex; flex-wrap: wrap; gap: 8px; }
 .weight-form input { flex: 1 1 120px; }

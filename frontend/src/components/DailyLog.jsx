@@ -57,7 +57,7 @@ export default function DailyLog({ log, targets, onChanged }) {
           {log.entries.map((e) => (
             <li key={e.id}>
               <span>{e.food.name} <span className="muted">{e.grams} g</span></span>
-              <span>{Math.round(e.calories)} kcal · {e.protein} g P</span>
+              <span>{Math.round(e.calories)} kcal · {e.protein} g protein</span>
               <button type="button" className="ghost" aria-label={`Remove ${e.food.name}`} onClick={() => handleDelete(e.id)}>✕</button>
             </li>
           ))}
