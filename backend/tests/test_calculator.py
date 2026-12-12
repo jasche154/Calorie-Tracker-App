@@ -51,6 +51,26 @@ def test_floor_never_turns_a_cut_into_a_surplus():
     assert t["weekly_change_kg"]["value"] <= 0
 
 
+def test_why_says_when_the_safety_minimum_decided_the_target():
+    limited = calculate_targets(**SMALL, activity="light")
+    assert "under the 1200 kcal safety minimum, so the target stays at 1200 kcal" in limited["calories"]["why"]
+    assert "Slower than the pace you picked" in limited["weekly_change_kg"]["why"]
+
+    no_deficit = calculate_targets(**SMALL, activity="sedentary")
+    assert "no deficit is applied" in no_deficit["calories"]["why"]
+
+    normal = calculate_targets(**BASE, goal="cut")
+    assert "safety minimum" not in normal["calories"]["why"]
+    assert "safety minimum" not in normal["weekly_change_kg"]["why"]
+
+
+def test_why_says_when_carbs_were_clamped_to_zero():
+    heavy = calculate_targets(sex="female", age=40, height_cm=165, weight_kg=150, activity="sedentary", goal="cut", pace="aggressive")
+    assert heavy["carbs"]["value"] == 0
+    assert "carbs are 0" in heavy["carbs"]["why"]
+    assert "carbs are 0" not in calculate_targets(**BASE, goal="cut")["carbs"]["why"]
+
+
 def test_macros_add_up_to_calories():
     t = calculate_targets(**BASE, goal="bulk")
     kcal = t["protein"]["value"] * 4 + t["carbs"]["value"] * 4 + t["fat"]["value"] * 9

@@ -27,9 +27,11 @@ WHY = {
     "calories": "Total daily energy target. Energy balance is the main driver of weight change: "
     "eat below maintenance to lose, above it to gain.",
     "protein": "Protein preserves muscle during a cut and supports growth during a bulk. "
-    "It is also the most filling macro, which makes a deficit easier to stick to.",
+    "It is also the most filling macro, which makes a deficit easier to stick to. "
+    f"Set at {PROTEIN_G_PER_KG['cut']} g per kg of bodyweight on a cut and {PROTEIN_G_PER_KG['maintain']} g otherwise.",
     "fat": "Dietary fat supports hormone production (including testosterone and estrogen) and "
-    "absorption of vitamins A, D, E and K. Going too low long-term can hurt both.",
+    "absorption of vitamins A, D, E and K. Going too low long-term can hurt both. "
+    f"Set at {FAT_PCT_OF_CALORIES:.0%} of your calories.",
     "carbs": "Carbs are the body's preferred fuel for hard training. They fill the calories "
     "left after protein and fat are set.",
     "fiber": "Fiber improves fullness, digestion and blood sugar control. "
@@ -76,19 +78,39 @@ def calculate_targets(
     # Safety floor, but never let the floor turn a cut into a surplus when
     # maintenance itself is below the floor.
     floor = min(MIN_CALORIES[sex], tdee)
-    calories = max(tdee + daily_adjustment, floor)
+    wanted = tdee + daily_adjustment
+    calories = max(wanted, floor)
     # Recompute weekly change in case the safety floor kicked in.
     weekly_change_kg = (calories - tdee) * DAYS_PER_WEEK / KCAL_PER_KG_FAT
 
     protein_g = weight_kg * PROTEIN_G_PER_KG[goal]
     fat_g = calories * FAT_PCT_OF_CALORIES / 9
-    carbs_g = max((calories - protein_g * 4 - fat_g * 9) / 4, 0)
+    carbs_left = (calories - protein_g * 4 - fat_g * 9) / 4
+    carbs_g = max(carbs_left, 0)
     fiber_g = calories / 1000 * FIBER_G_PER_1000_KCAL
     water_l = weight_kg * WATER_ML_PER_KG / 1000
     bmi = weight_kg / (height_cm / 100) ** 2
 
+    # Say so when a limit, not the user's choice, decided a number.
+    notes = {}
+    if calories > wanted:
+        minimum = MIN_CALORIES[sex]
+        if tdee < minimum:
+            notes["calories"] = (
+                f" Your maintenance ({round(tdee)} kcal) is already under the {minimum} kcal "
+                "safety minimum, so no deficit is applied."
+            )
+        else:
+            notes["calories"] = (
+                f" The pace you picked would mean {round(wanted)} kcal a day. That is under the "
+                f"{minimum} kcal safety minimum, so the target stays at {minimum} kcal."
+            )
+        notes["weekly_change_kg"] = " Slower than the pace you picked because of the calorie safety minimum."
+    if carbs_left < 0:
+        notes["carbs"] = " Protein and fat already use up this calorie target, so carbs are 0."
+
     def metric(key: str, value: float, unit: str, digits: int = 0) -> dict:
-        return {"value": round(value, digits), "unit": unit, "why": WHY[key]}
+        return {"value": round(value, digits), "unit": unit, "why": WHY[key] + notes.get(key, "")}
 
     return {
         "calories": metric("calories", calories, "kcal"),
