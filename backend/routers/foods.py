@@ -19,6 +19,24 @@ def normalize_query(query: str) -> str:
     return re.sub(r"\s+", " ", query.strip().lower())
 
 
+def name_pattern(query: str) -> str:
+    """LIKE pattern for a name search, with the user's own % and _ taken literally."""
+    escaped = query.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
+    return f"%{escaped}%"
+
+
+def search_result(db: Session, query: str, source: str, foods: list[Food]) -> dict:
+    """Put the user's own foods first: the external database never knows about them."""
+    custom = (
+        db.query(Food)
+        .filter(Food.source == "custom", Food.name.ilike(name_pattern(query), escape="\\"))
+        .order_by(Food.id.desc())
+        .limit(LOCAL_FALLBACK_LIMIT)
+        .all()
+    )
+    return {"query": query, "source": source, "results": custom + [f for f in foods if f not in custom]}
+
+
 def upsert_food(db: Session, data: dict) -> Food:
     existing = db.query(Food).filter_by(external_id=data["external_id"]).first()
     if existing:
@@ -41,35 +59,35 @@ def search_foods(
     # Rows without foods predate the "never cache an empty answer" rule; treat them as a miss.
     known = cached.foods if cached else []
     if known and datetime.utcnow() - cached.created_at < CACHE_TTL:
-        return {"query": query, "source": "cache", "results": known}
+        return search_result(db, query, "cache", known)
 
     try:
         found = provider(query)
     except FoodProviderError:
         if known:  # expired results beat none
-            return {"query": query, "source": "cache", "results": known}
+            return search_result(db, query, "cache", known)
         # API down — fall back to whatever matching foods we already have locally.
         local = (
             db.query(Food)
-            .filter(Food.name.ilike(f"%{query}%"))
+            .filter(Food.name.ilike(name_pattern(query), escape="\\"))
             .limit(LOCAL_FALLBACK_LIMIT)
             .all()
         )
         if local:
-            return {"query": query, "source": "local", "results": local}
+            return search_result(db, query, "local", local)
         raise HTTPException(status_code=502, detail="Food database is unavailable, try again shortly")
 
     foods = [upsert_food(db, item) for item in found]
     if not foods:
         # An empty answer is never cached and never replaces results we already have:
         # one bad response would otherwise hide the term for good.
-        return {"query": query, "source": "cache" if known else "api", "results": known}
+        return search_result(db, query, "cache" if known else "api", known)
     if cached:
         cached.foods, cached.created_at = foods, datetime.utcnow()
     else:
         db.add(SearchCache(query=query, foods=foods))
     db.commit()
-    return {"query": query, "source": "api", "results": foods}
+    return search_result(db, query, "api", foods)
 
 
 @router.post("", response_model=FoodOut, status_code=201)
