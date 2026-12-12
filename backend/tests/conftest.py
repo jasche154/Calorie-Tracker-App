@@ -62,6 +62,7 @@ class FakeMailer:
 # About 30 years ago, so the signed-in test user is the same age as PROFILE.
 ADULT_BIRTH_DATE = (date.today() - timedelta(days=30 * 365 + 10)).isoformat()
 USER_EMAIL = "user@example.com"
+OTHER_EMAIL = "other@example.com"
 
 
 def sign_in(client, mailer, email=USER_EMAIL, birth_date=ADULT_BIRTH_DATE, consent=True):
@@ -116,6 +117,14 @@ def client(anon_client, mailer):
     """Signed in as a 30-year-old, which is what almost every test needs."""
     assert sign_in(anon_client, mailer).status_code == 200
     return anon_client
+
+
+@pytest.fixture
+def other_client(client, mailer):
+    """A second signed-in browser on the same database as `client`."""
+    with TestClient(app) as second:
+        assert sign_in(second, mailer, email=OTHER_EMAIL).status_code == 200
+        yield second
 
 
 PROFILE = {
