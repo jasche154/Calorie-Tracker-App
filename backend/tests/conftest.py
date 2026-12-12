@@ -41,16 +41,20 @@ def provider():
 
 
 @pytest.fixture
-def client(provider):
+def session_factory():
+    """Sessions on the same in-memory database the client uses, for rows no endpoint can create."""
     engine = create_engine(
         "sqlite://", connect_args={"check_same_thread": False}, poolclass=StaticPool
     )
     event.listen(engine, "connect", enable_foreign_keys)
     Base.metadata.create_all(engine)
-    TestingSession = sessionmaker(bind=engine, autoflush=False)
+    return sessionmaker(bind=engine, autoflush=False)
 
+
+@pytest.fixture
+def client(provider, session_factory):
     def override_db():
-        db = TestingSession()
+        db = session_factory()
         try:
             yield db
         finally:

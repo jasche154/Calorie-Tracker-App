@@ -14,7 +14,7 @@ OFF_FIELDS = "code,product_name,brands,nutriments"
 PAGE_SIZE = 20
 TIMEOUT_SECONDS = 15
 USER_AGENT = "CalorieTrackerApp/0.1 (student project)"
-MAX_PER_100G = 100
+MAX_PER_100G = 100  # same limit as FoodIn.fiber in schemas.py
 REQUIRED_NUTRIMENTS = {
     "calories": "energy-kcal_100g",
     "protein": "proteins_100g",
@@ -57,7 +57,7 @@ def _parse_product(product: dict) -> dict | None:
         # The API refuses to serve a food outside these limits, so storing one breaks its search for good.
         FoodIn(**food)
     except ValidationError as exc:
-        logger.debug("Skipping OFF product %r (code %s): %s", name, code, exc.errors(include_input=False, include_url=False))
+        logger.debug("Skipping OFF product %r (code %r): %s", name, code, exc.errors(include_input=False, include_url=False))
         return None
     return {"external_id": f"off:{code}", **food}
 

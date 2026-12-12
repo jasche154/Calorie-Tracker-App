@@ -3,7 +3,7 @@ from datetime import timedelta
 import pytest
 from conftest import FAKE_FOODS
 
-from models import utcnow
+from models import SearchCache, utcnow
 from routers import foods
 
 
@@ -38,6 +38,26 @@ def test_expired_cache_is_refreshed_from_the_api(client, provider, monkeypatch):
     assert refreshed["source"] == "api"
     assert len(refreshed["results"]) == 1
     assert len(provider.calls) == 2
+
+    # The refresh restarted the clock: with the normal TTL back, the new result is a cache hit.
+    monkeypatch.undo()
+    again = client.get("/api/foods/search", params={"q": "yogurt"}).json()
+    assert again["source"] == "cache"
+    assert len(again["results"]) == 1
+    assert len(provider.calls) == 2
+
+
+def test_cache_row_without_foods_counts_as_a_miss(client, provider, session_factory):
+    # Older versions cached empty answers; such a row must not hide the term.
+    with session_factory() as db:
+        db.add(SearchCache(query="yogurt", foods=[]))
+        db.commit()
+
+    first = client.get("/api/foods/search", params={"q": "yogurt"}).json()
+    assert first["source"] == "api"
+    assert len(first["results"]) == 2
+    assert client.get("/api/foods/search", params={"q": "yogurt"}).json()["source"] == "cache"
+    assert len(provider.calls) == 1
 
 
 def test_empty_refresh_keeps_the_expired_results(client, provider, monkeypatch):
@@ -120,6 +140,14 @@ def test_offline_search_takes_wildcards_literally(client, provider):
     assert client.get("/api/foods/search", params={"q": "%%"}).status_code == 502
     assert client.get("/api/foods/search", params={"q": "l_sagna"}).status_code == 502
     assert client.get("/api/foods/search", params={"q": "lasagna"}).json()["source"] == "local"
+
+
+def test_offline_search_handles_backslashes_and_does_not_repeat_custom_foods(client, provider):
+    client.post("/api/foods", json={**LASAGNA, "name": "Mom\\lasagna"})
+    provider.fail = True
+    r = client.get("/api/foods/search", params={"q": "mom\\lasagna"}).json()
+    assert r["source"] == "local"
+    assert [f["name"] for f in r["results"]] == ["Mom\\lasagna"]
 
 
 def test_search_rejects_too_short_query(client):
