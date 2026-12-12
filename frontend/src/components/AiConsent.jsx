@@ -35,7 +35,10 @@ export default function AiConsent({ status, onChanged }) {
       {error && <p className="error" role="alert">{error}</p>}
       {status.opted_in ? (
         <>
-          <p>On. You can ask the coach one question at a time on the Progress tab.</p>
+          <p>
+            On. You can ask the coach one question at a time on the Progress tab, and have a photo of a meal or a
+            nutrition label read on the Today tab.
+          </p>
           <p className="muted small">{status.disclosure}</p>
           <button type="button" disabled={busy} onClick={change(api.aiOptOut)}>Turn the AI coach off</button>
         </>
@@ -43,7 +46,8 @@ export default function AiConsent({ status, onChanged }) {
         <>
           <p>
             Off. The app works fully without it. Turned on, you can ask one question at a time and get a short answer
-            written by an AI model: general information, not medical advice.
+            written by an AI model: general information, not medical advice. You can also have it read a photo of a
+            meal or a nutrition label, for you to check before anything is logged.
           </p>
           <label className="check">
             <input type="checkbox" checked={hasAgreed} onChange={(e) => setHasAgreed(e.target.checked)} />

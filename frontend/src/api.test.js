@@ -1,8 +1,12 @@
 import { describe, expect, it, vi } from 'vitest'
+import { downscalePhoto } from './photo'
 import {
   api, formatDay, labelOf, liftWeightLimits, setSignedOutHandler, shiftDate, targetInUnits, toDisplayWeight,
   toStoredKg, toStoredLiftKg, weightLimits,
 } from './api'
+
+// jsdom has no canvas, and what leaves the browser is the point of the test below.
+vi.mock('./photo', () => ({ downscalePhoto: vi.fn() }))
 
 describe('weight limits', () => {
   it.each(['imperial', 'metric'])('every value the %s form accepts is stored inside the API range', (units) => {
@@ -202,6 +206,32 @@ describe('new calls', () => {
     ])
     expect(fetch.mock.calls[1][1].body).toBe('{"accept":true,"disclosure":"The text shown."}')
     expect(JSON.parse(fetch.mock.calls[3][1].body)).toEqual({ question: 'More protein?', today: expect.stringMatching(/^\d{4}-\d{2}-\d{2}$/) })
+  })
+
+  it('scales a photo down before it leaves the browser, and sends the smaller copy as it is', async () => {
+    const taken = new File(['pixels and where they were taken'], 'lunch.heic', { type: 'image/heic' })
+    const smaller = new Blob(['pixels'], { type: 'image/jpeg' })
+    answer({ kind: 'food', items: [] })
+    downscalePhoto.mockImplementation(async () => {
+      expect(fetch).not.toHaveBeenCalled()
+      return smaller
+    })
+
+    expect(await api.readPhoto('food', taken)).toEqual({ kind: 'food', items: [] })
+
+    expect(downscalePhoto).toHaveBeenCalledExactlyOnceWith(taken)
+    const [url, options] = fetch.mock.calls[0]
+    expect(url).toBe('/api/foods/recognize?kind=food')
+    expect(options.method).toBe('POST')
+    expect(options.headers).toEqual({ 'Content-Type': 'image/jpeg' })
+    expect(options.body).toBe(smaller) // not the original, and not turned into JSON
+  })
+
+  it('sends nothing when the photo cannot be scaled down', async () => {
+    answer({})
+    downscalePhoto.mockRejectedValue(new Error('That file could not be opened as a photo. Try a JPEG or PNG.'))
+    await expect(api.readPhoto('label', new File(['%PDF'], 'scan.pdf'))).rejects.toThrow('could not be opened as a photo')
+    expect(fetch).not.toHaveBeenCalled()
   })
 
   it('asks for recent foods and for a barcode', async () => {

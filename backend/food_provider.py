@@ -98,7 +98,9 @@ def search_open_food_facts(query: str) -> list[dict]:
         resp.raise_for_status()
         products = resp.json().get("products", [])
     except (httpx.HTTPError, ValueError) as exc:
-        logger.warning("Open Food Facts search failed for %r: %s", query, exc)
+        # Neither the search text nor the error (which holds the URL with it) is logged: the text can
+        # be a person's own words, or a name read from their photo.
+        logger.warning("Open Food Facts search failed: %s", type(exc).__name__)
         raise FoodProviderError(str(exc)) from exc
 
     parsed = (_parse_product(p) for p in products)
@@ -110,7 +112,7 @@ def search_open_food_facts(query: str) -> list[dict]:
             results.append(food)
     if products and not results:
         # Looks the same as "no matches" to the user, but usually means the data format changed.
-        logger.warning("Open Food Facts returned %d products for %r but none were usable", len(products), query)
+        logger.warning("Open Food Facts returned %d products but none were usable", len(products))
     return results
 
 

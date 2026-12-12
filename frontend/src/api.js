@@ -1,3 +1,5 @@
+import { downscalePhoto } from './photo'
+
 // What the user calls each API field. The limits in the messages are metric, so say so.
 const FIELD_LABELS = {
   email: 'Email', code: 'Code', birth_date: 'Date of birth',
@@ -27,7 +29,8 @@ async function request(path, options = {}) {
   const res = await fetch(`/api${path}`, {
     headers: { 'Content-Type': 'application/json' },
     ...options,
-    body: options.body ? JSON.stringify(options.body) : undefined,
+    // A photo goes as it is; everything else is JSON.
+    body: options.body instanceof Blob ? options.body : options.body && JSON.stringify(options.body),
   })
   if (res.status === 204) return null
   const data = await res.json().catch(() => ({}))
@@ -102,6 +105,11 @@ export const api = {
   aiOptIn: (disclosure) => request('/ai/consent', { method: 'PUT', body: { accept: true, disclosure } }),
   aiOptOut: () => request('/ai/consent', { method: 'DELETE' }),
   askCoach: (question) => request('/ai/coach', { method: 'POST', body: { question, today: today() } }),
+  // kind: 'label' (a nutrition label, answered with a draft food) or 'food' (a meal, answered with items).
+  // The photo is scaled down first, which also leaves its location and other details behind.
+  readPhoto: async (kind, file) => request(`/foods/recognize?kind=${kind}`, {
+    method: 'POST', headers: { 'Content-Type': 'image/jpeg' }, body: await downscalePhoto(file),
+  }),
 }
 
 // Same limits as backend/routers/ai.py.

@@ -84,8 +84,6 @@ def test_switched_on_with_consent_the_coach_answers(client, coach, ai_on):
         "answer": "Add a pot of yogurt to breakfast.",
         "notice": "AI-generated, general information, not medical advice",
     }
-    # Food photos stay a stub, but now one that says so.
-    assert client.post("/api/foods/recognize").status_code == 501
 
 
 def test_switching_off_again_takes_it_away_from_people_who_opted_in(client, coach, ai_on, monkeypatch):
@@ -127,6 +125,7 @@ def test_the_disclosure_is_the_agreed_wording():
         "average calories and protein, weight trend, workouts done, the app's suggestion and its rough "
         "maintenance estimate); and your training choices. Your targets are worked out from your height, "
         "weight, age, sex and activity level, so they could be used to estimate those. "
+        "A photo of a meal or a nutrition label is sent too, when you choose to have one read. "
         "Not your email or date of birth."
     )
 

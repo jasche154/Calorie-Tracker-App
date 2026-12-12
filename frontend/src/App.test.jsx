@@ -542,6 +542,33 @@ it('offers the AI coach on the Account tab, and the question box only after opti
   expect(screen.queryByRole('region', { name: 'Ask the coach' })).not.toBeInTheDocument()
 })
 
+it('offers photo reading on the Today tab only to someone who opted in, and hides it once that ends', async () => {
+  const user = userEvent.setup()
+  vi.spyOn(api, 'getProfile').mockResolvedValue(READY)
+  api.getAiStatus.mockResolvedValueOnce(AI_OFFERED)
+  vi.spyOn(api, 'aiOptIn').mockResolvedValue({ ...AI_OFFERED, opted_in: true })
+  vi.spyOn(api, 'readPhoto').mockRejectedValue(Object.assign(new Error('Not available'), { status: 404 }))
+  render(<App />)
+
+  await screen.findByRole('heading', { name: 'Add food' })
+  expect(screen.queryByRole('button', { name: 'Read a nutrition label' })).not.toBeInTheDocument()
+  expect(screen.queryByRole('button', { name: 'Photo of a meal' })).not.toBeInTheDocument()
+
+  await user.click(screen.getByRole('button', { name: 'Account' }))
+  await user.click(await screen.findByRole('checkbox', { name: AI_OFFERED.disclosure }))
+  await user.click(screen.getByRole('button', { name: 'Turn the AI coach on' }))
+  await user.click(screen.getByRole('button', { name: 'Today' }))
+  expect(await screen.findByRole('button', { name: 'Read a nutrition label' })).toBeInTheDocument()
+  expect(screen.getByRole('button', { name: 'Photo of a meal' })).toBeInTheDocument()
+  expect(screen.getByText('AI-generated, check before you log.')).toBeInTheDocument()
+
+  // The operator switches AI off: the next photo is refused, and the app stops offering it.
+  api.getAiStatus.mockResolvedValue(AI_OFF)
+  await user.upload(screen.getByLabelText('Photo of a meal: choose a photo'), new File(['pixels'], 'lunch.jpg', { type: 'image/jpeg' }))
+  await vi.waitFor(() => expect(screen.queryByRole('button', { name: 'Photo of a meal' })).not.toBeInTheDocument())
+  expect(screen.queryByText(/\bAI\b/)).not.toBeInTheDocument()
+})
+
 it('does not show one person\'s AI choice to the next person who signs in', async () => {
   const user = userEvent.setup()
   vi.spyOn(api, 'getProfile').mockResolvedValue(READY)

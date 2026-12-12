@@ -78,6 +78,10 @@ export default function App() {
   // Keeping its message would greet the next person to sign in with "Sign in to continue".
   const showError = (err) => { if (err.status !== 401) setError(err.message) }
 
+  // Opted out in another tab, or switched off by the operator: ask again, and show nothing about AI if that fails.
+  // A failed reload keeps what was known: losing it would also hide the way to turn the coach off.
+  const refreshAi = () => api.getAiStatus().then(setAi, () => {})
+
   // Bumping the key reloads the log (below).
   const refreshLog = useCallback(() => setRefreshKey((k) => k + 1), [])
 
@@ -199,7 +203,10 @@ export default function App() {
             {/* Only the log of the day on screen: while another day loads, or fails to, the old
                 one must not sit there looking like it. */}
             {log && log.date === date && <DailyLog log={log} today={todayDate} targets={targets} onChanged={refreshLog} />}
-            <FoodSearch date={date} today={todayDate} onLogged={refreshLog} />
+            <FoodSearch
+              date={date} today={todayDate} onLogged={refreshLog}
+              canReadPhotos={Boolean(ai?.available && ai.opted_in)} onAiUnavailable={refreshAi}
+            />
           </div>
           <aside className="today__side">
             <WeightLog units={units} onChanged={handleWeightChanged} />
@@ -215,9 +222,7 @@ export default function App() {
         <>
           <ThisWeek units={units} refreshKey={refreshKey} />
           {/* Mounted only on this tab, so a question and its answer are gone once the tab is left. */}
-          {ai?.available && ai.opted_in && (
-            <AskCoach onUnavailable={() => api.getAiStatus().then(setAi, () => {})} />
-          )}
+          {ai?.available && ai.opted_in && <AskCoach onUnavailable={refreshAi} />}
           <Charts units={units} refreshKey={refreshKey} />
         </>
       )}

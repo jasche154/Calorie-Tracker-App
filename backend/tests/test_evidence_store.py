@@ -283,7 +283,7 @@ def test_a_paper_that_left_and_comes_back_retracted_is_recorded_as_retracted(db)
         refresh(db, pubmed)
     assert stored(db, 1).status == GONE
     pubmed.by_topic = {FIRST: [record(1, retracted=True)]}
-    refresh(db, pubmed)
+    assert refresh(db, pubmed).retracted == 1
     assert (stored(db, 1).status, stored(db, 1).reasons) == (RETRACTED, [evidence.REASON_RETRACTED])
 
 

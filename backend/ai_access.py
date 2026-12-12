@@ -21,6 +21,7 @@ DISCLOSURE = (
     "average calories and protein, weight trend, workouts done, the app's suggestion and its rough "
     "maintenance estimate); and your training choices. Your targets are worked out from your height, "
     "weight, age, sex and activity level, so they could be used to estimate those. "
+    "A photo of a meal or a nutrition label is sent too, when you choose to have one read. "
     "Not your email or date of birth."
 )
 # Stored with each opt-in: an agreement only counts for the wording the person actually saw.
@@ -29,6 +30,8 @@ NOT_AVAILABLE = "Not available"
 NOT_OPTED_IN = "Turn on the AI coach on the Account tab first."
 # Bounds what one account can cost the operator in a day; a person asking more than this wants a human.
 MAX_QUESTIONS_PER_DAY = 20
+# A photo is several times the tokens of a typed question, so reading one takes two of the day's questions.
+PHOTO_COST = 2
 
 
 def is_switched_on() -> bool:
@@ -47,6 +50,18 @@ def settings_of(db: Session, user: User) -> AiSettings | None:
 def has_opted_in(db: Session, user: User) -> bool:
     row = settings_of(db, user)
     return row is not None and row.consented_at is not None and row.disclosure_hash == DISCLOSURE_HASH
+
+
+def still_opted_in(db: Session, user: User) -> bool:
+    """Asked again right before something is sent after a wait (a photo arriving): the person may have
+    opted out, or the operator switched AI off, in the meantime. Reads the columns, not the row the
+    session already holds, so it sees what is in the database now."""
+    agreed_to = (
+        db.query(AiSettings.disclosure_hash)
+        .filter(AiSettings.user_id == user.id, AiSettings.consented_at.is_not(None))
+        .scalar()
+    )
+    return is_available_to(user) and agreed_to == DISCLOSURE_HASH
 
 
 def status_of(db: Session, user: User) -> dict:
@@ -86,18 +101,29 @@ def opt_out(db: Session, user: User) -> None:
         row.consented_at = None
 
 
-def day_is_full(db: Session, today: Date) -> bool:
-    """Whether everyone together has used up the operator's allowance for today.
+def day_is_full(db: Session, today: Date, cost: int = 1) -> bool:
+    """Whether everyone together has fewer than `cost` questions left of the operator's allowance for today.
 
     shortcut: read, then counted separately, so questions sent at the same moment can overshoot by a few;
     count in one statement if the cap ever has to be exact.
     """
     asked = db.query(func.coalesce(func.sum(AiSettings.usage_count), 0)).filter(AiSettings.usage_date == today).scalar()
-    return asked >= settings.AI_MAX_QUESTIONS_PER_DAY
+    return asked + cost > settings.AI_MAX_QUESTIONS_PER_DAY
 
 
-def take_question(db: Session, user: User, today: Date) -> bool:
-    """Count one question against today's allowance; False when it is used up.
+def has_room(db: Session, user: User, today: Date, cost: int = 1) -> bool:
+    """Whether `cost` more questions would fit for this person today. Counts nothing: an early answer
+    for refusing work that could not be charged anyway; take_question is what decides."""
+    used = (
+        db.query(AiSettings.usage_count)
+        .filter(AiSettings.user_id == user.id, AiSettings.usage_date == today)
+        .scalar()
+    )
+    return (used or 0) + cost <= MAX_QUESTIONS_PER_DAY
+
+
+def take_question(db: Session, user: User, today: Date, cost: int = 1) -> bool:
+    """Count `cost` questions against today's allowance; False, with nothing counted, when fewer are left.
 
     Each step is a single UPDATE, so questions sent at the same moment cannot all slip in under the limit.
     """
@@ -105,8 +131,8 @@ def take_question(db: Session, user: User, today: Date) -> bool:
     mine.filter(or_(AiSettings.usage_date.is_(None), AiSettings.usage_date != today)).update(
         {AiSettings.usage_date: today, AiSettings.usage_count: 0}, synchronize_session=False
     )
-    counted = mine.filter(AiSettings.usage_count < MAX_QUESTIONS_PER_DAY).update(
-        {AiSettings.usage_count: AiSettings.usage_count + 1}, synchronize_session=False
+    counted = mine.filter(AiSettings.usage_count <= MAX_QUESTIONS_PER_DAY - cost).update(
+        {AiSettings.usage_count: AiSettings.usage_count + cost}, synchronize_session=False
     )
     db.commit()
     return bool(counted)

@@ -9,6 +9,7 @@ const DISCLOSURE = "Some of what you enter will be sent to Anthropic's Claude to
   + "average calories and protein, weight trend, workouts done, the app's suggestion and its rough "
   + 'maintenance estimate); and your training choices. Your targets are worked out from your height, '
   + 'weight, age, sex and activity level, so they could be used to estimate those. '
+  + 'A photo of a meal or a nutrition label is sent too, when you choose to have one read. '
   + 'Not your email or date of birth.'
 const OFFERED = { available: true, opted_in: false, disclosure: DISCLOSURE }
 const ON = { ...OFFERED, opted_in: true }

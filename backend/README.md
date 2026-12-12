@@ -199,7 +199,8 @@ about AI.
 
 **Before switching it on, know what it does:**
 
-- It sends data to a third party. For each question, Anthropic receives: the question as typed; the
+- It sends data to a third party. For each photo a person chooses to have read, Anthropic receives that
+  photo and nothing about the person (see "Food photos and labels" below). For each question, Anthropic receives: the question as typed; the
   person's goal and pace, daily targets (calories, protein, fat, carbs, fiber, water, maintenance, planned
   weekly change) and calorie floor; their check-in summary for the last 7 days (days logged, average
   calories and protein, change in the weight trend, workouts done and planned, the app's suggestion, and
@@ -212,6 +213,7 @@ about AI.
 - It costs money, and the bill is the operator's. Each question is one API call capped at 2,000 output
   tokens; each person can ask 20 questions a day (`ai_access.MAX_QUESTIONS_PER_DAY`), counted whether or
   not the call succeeds, one question at a time, and everyone together `AI_MAX_QUESTIONS_PER_DAY`.
+  Reading a photo is one call too and takes 2 of the person's 20 (`ai_access.PHOTO_COST`).
   Known limit: the counts live with the account, so deleting an account and signing up again starts a new
   20 and drops that person's questions from the day's total. Set a spend limit on the key as well.
   At most 8 questions are at the provider at once (`routers/ai.MAX_CALLS_IN_FLIGHT`), so a slow provider
@@ -228,10 +230,11 @@ Who can use it, even when it is on (`ai_access.py`):
   `PUT /api/ai/consent {"accept": true, "disclosure": "<the text shown>"}`; a text that is no longer the
   current one is refused with 409, so a yes is only recorded for wording the person saw. The time of consent is stored, is part of the account export, and
   is deleted with the account. A hash of the text is stored with it: change `DISCLOSURE` (which must happen
-  whenever what `ai_coach.py` sends changes) and everyone is asked again before anything more is sent. `DELETE /api/ai/consent` opts out again at any time.
+  whenever what `ai_coach.py` or `food_photo.py` sends changes) and everyone is asked again before anything
+  more is sent. `DELETE /api/ai/consent` opts out again at any time.
 
 Routes: `GET /api/ai/status` (always answers: `available`, `opted_in`, and the `disclosure` to show),
-`PUT`/`DELETE /api/ai/consent`, and `POST /api/ai/coach {"question": "...", "today": "YYYY-MM-DD"}` which
+`PUT`/`DELETE /api/ai/consent`, `POST /api/foods/recognize` (photos, below), and `POST /api/ai/coach {"question": "...", "today": "YYYY-MM-DD"}` which
 returns `{"answer", "notice"}`. One question, one answer: no conversation is kept, on the server or sent
 back to the model. The question is 3 to 500 characters and travels only as the user message, so it cannot
 replace the rules; an answer that is empty, cut off, refused or longer than 1,500 characters is dropped
@@ -242,23 +245,47 @@ and the person gets a calm 502. The same 502 covers every provider failure, with
 pass through it). Routes get it through the `get_ai_provider` dependency, which the tests
 replace, so no test touches the network. It never logs the key, what was sent or what came back.
 
-### Food photos and labels: not built
+### Food photos and labels
 
-`POST /api/foods/recognize` is still a stub. It sits behind the same switch and consent as the coach, so
-it answers 404 where AI is not available, 403 until the person has opted in and 501 after that, and the
-app does not offer it.
+`POST /api/foods/recognize?kind=label|food` reads one photo. The body is the image itself (not a form
+upload) with `Content-Type: image/jpeg`, `image/png` or `image/webp`. It sits behind the same switch and
+consent as the coach: 404 where AI is not available, 403 until the person has opted in to the current
+disclosure. The app offers it on the Today tab, next to the food search, to people who opted in.
 
-How it would plug in later, without a second provider (the product design is in `NOTES.md`): the route
-takes an image upload (type and size checked at the boundary, held in memory, never stored) and calls the
-same `ask_claude(system, content)`, with `content` as a list of content blocks, an `image` block followed
-by a short fixed text block, which the Messages API accepts as a user message in place of a string. A
-fixed system prompt asks for JSON only.
+At the door (`routers/foods.read_photo`), before anything is counted or sent: the type has to be one of
+the three, the first bytes have to be that format's signature, the body may be at most 3 MB
+(`food_photo.MAX_IMAGE_BYTES`; refused from `Content-Length` and again while reading, so a body that
+lies about its length is cut off there) and may not be empty. The photo is held in memory for the one
+request. It is never written to disk, never stored and never logged. The app scales each photo down to
+1,568 px on its long edge and re-encodes it as JPEG before uploading (`frontend/src/photo.js`), which
+also leaves the location and the other details a camera adds behind; a client that calls the API
+directly skips that step, so the server does not rely on it.
 
-- A photo of food: the model only names what it sees and estimates grams. Each name goes through the
-  existing cached food search, so the numbers come from the food database, never from the model.
-- A photo of a nutrition label: the model reads the per-100 g values, which are validated with the existing
-  `FoodIn` schema, exactly as Open Food Facts products are, and shown as a draft custom food.
+Then the same gates as the coach, in the same order: everyone's ceiling for the day, one call per person
+at a time and 8 for the whole app, and the person's own allowance. A photo is several times the tokens
+of a typed question, so it takes 2 of the day's 20 questions (`ai_access.PHOTO_COST`), in one atomic
+update that never goes over the limit: with 1 question left a photo is refused and the question stays.
+Like a question, it counts whether or not the reading works.
 
-Either way the person confirms or corrects before anything is logged. The disclosure text has to name
-photos before this ships, people who opted in earlier have to be asked again, and the daily limit should
-count images separately because they cost more.
+What is sent to Anthropic is the photo, one fixed line of text and a fixed system prompt
+(`food_photo.RULES`): nothing about the person. The reply is treated as untrusted input, because whatever
+is printed on a label reaches the model. It is parsed strictly into a small schema with length caps and
+numeric bounds, unknown keys are ignored, and a reply that does not fit becomes a plain
+"nothing could be read from that photo" (422). Nothing in the reply can change what the route does.
+
+- `kind=label`: the model copies the label out as JSON, per 100 g when the label has that column and
+  otherwise per serving with the serving's weight. Our code, not the model, converts per-serving values
+  to per 100 g, and the result has to pass the same `FoodIn` rules as a food typed in. It comes back as
+  `{"kind": "label", "draft": {...}, "notice"}`. Nothing is stored: the app shows the draft in the
+  custom-food form to check against the label, and saving it is the ordinary `POST /api/foods`.
+- `kind=food`: the model only names what it sees (at most 5 foods) with a rough gram estimate each. It
+  is told never to give calories, and any it gives anyway are dropped. Each name goes through the
+  existing food search (cache first, then Open Food Facts), and the answer is
+  `{"kind": "food", "items": [{"name", "grams", "candidates": [...]}], "notice"}` with up to 3 foods from
+  the food database per item; an item nothing matches has no candidates. The numbers always come from
+  the food database. Nothing is logged: the person picks the match, corrects the amount and adds each
+  row with the ordinary `POST /api/log`.
+
+One thing to know: a food's name from a meal photo is a search like any typed one, so it goes to Open
+Food Facts and is kept in the shared search cache, not linked to the person. The photo, the estimated
+amounts and a label's reading are kept nowhere.
