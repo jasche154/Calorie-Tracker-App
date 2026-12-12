@@ -2,7 +2,7 @@ from datetime import date as Date
 from datetime import timedelta
 
 from fastapi import APIRouter, Depends, HTTPException
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, joinedload
 
 import auth
 import checkin
@@ -21,7 +21,9 @@ def checkin_for(db: Session, user: User, profile: Profile, today: Date) -> dict:
     """The weekly check-in from the person's own last 14 days. Nothing is stored."""
     start = today - timedelta(days=checkin.WINDOW_DAYS - 1)
     entries_by_day: dict[Date, list[dict]] = {}
-    for entry in db.query(FoodLog).filter(FoodLog.user_id == user.id, FoodLog.date.between(start, today)):
+    entries = db.query(FoodLog).filter(FoodLog.user_id == user.id, FoodLog.date.between(start, today))
+    # Loaded with their foods in one query; otherwise each distinct food costs one more.
+    for entry in entries.options(joinedload(FoodLog.food)):
         entries_by_day.setdefault(entry.date, []).append(entry_to_dict(entry))
     weigh_ins = db.query(WeightEntry).filter(WeightEntry.user_id == user.id, WeightEntry.date.between(start, today))
     workouts = db.query(WorkoutSession.date).filter(

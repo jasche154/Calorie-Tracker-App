@@ -161,7 +161,12 @@ class TurnedAway(BaseModel):
 
 
 class EvidenceStatus(BaseModel):
+    # The last refresh in which everything worked. The last attempt is reported separately,
+    # so a library that keeps failing to update does not look up to date.
     last_refreshed_at: datetime | None
+    last_attempt_at: datetime | None
+    last_attempt_status: Literal["running", "ok", "partial", "failed"] | None
+    failing_topics: list[str]
     papers: int
     topics: list[TopicCount]
     turned_away: TurnedAway

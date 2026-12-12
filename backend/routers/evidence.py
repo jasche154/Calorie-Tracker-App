@@ -4,7 +4,7 @@ Everything here is metadata and links. "Screened" is a rule check of a paper's t
 SCREENING_NOTE is the wording shown to people so nobody mistakes it for fact-checking.
 """
 
-from datetime import timezone
+from datetime import datetime, timezone
 
 from fastapi import APIRouter, Depends, HTTPException, Path, Query
 from sqlalchemy.orm import Session
@@ -12,6 +12,7 @@ from sqlalchemy.orm import Session
 import auth
 import evidence
 import evidence_store
+import guideline_audit
 import guidelines
 from database import get_db
 from models import User
@@ -47,7 +48,7 @@ def _with_source_details(guideline: dict, verified: dict[str, dict]) -> dict:
 @router.get("/guidelines", response_model=list[GuidelineOut])
 def list_guidelines(user: User = Depends(auth.current_user), db: Session = Depends(get_db)) -> list[dict]:
     verified = guidelines.load_verified_sources()
-    return [_with_source_details(g, verified) for g in evidence_store.current_guidelines(db)]
+    return [_with_source_details(g, verified) for g in guideline_audit.current_guidelines(db)]
 
 
 @router.get("/guidelines/{key}", response_model=GuidelineOut)
@@ -56,7 +57,7 @@ def read_guideline(
     user: User = Depends(auth.current_user),
     db: Session = Depends(get_db),
 ) -> dict:
-    guideline = next((g for g in evidence_store.current_guidelines(db) if g["key"] == key), None)
+    guideline = next((g for g in guideline_audit.current_guidelines(db) if g["key"] == key), None)
     if guideline is None:
         raise HTTPException(status_code=404, detail="No such guideline")
     return _with_source_details(guideline, guidelines.load_verified_sources())
@@ -77,20 +78,24 @@ def list_papers(
     return {"total": total, "limit": limit, "offset": offset, "papers": papers}
 
 
+def _as_utc(moment: datetime | None) -> datetime | None:
+    # Stored as naive UTC; say so, or a browser reads it as its own local time.
+    return moment.replace(tzinfo=timezone.utc) if moment else None
+
+
 @router.get("/status", response_model=EvidenceStatus)
 def read_status(user: User = Depends(auth.current_user), db: Session = Depends(get_db)) -> dict:
-    status = evidence_store.library_status(db)
-    last = status["last_refreshed_at"]
+    status = evidence_store.library_status(db, max_reasons=MAX_REASONS_SHOWN)
     return {
-        # Stored as naive UTC; say so, or a browser reads it as its own local time.
-        "last_refreshed_at": last.replace(tzinfo=timezone.utc) if last else None,
+        "last_refreshed_at": _as_utc(status["last_refreshed_at"]),
+        "last_attempt_at": _as_utc(status["last_attempt_at"]),
+        "last_attempt_status": status["last_attempt_status"],
+        "failing_topics": status["failing_topics"],
         "papers": status["accepted"],
         "topics": [{"topic": topic, "papers": count} for topic, count in status["by_topic"].items()],
         "turned_away": {
             "total": status["turned_away"],
-            "reasons": [
-                {"reason": reason, "papers": count} for reason, count in status["reasons"][:MAX_REASONS_SHOWN]
-            ],
+            "reasons": [{"reason": reason, "papers": count} for reason, count in status["reasons"]],
         },
         "screening": SCREENING_NOTE,
         "credit": CREDIT,

@@ -122,3 +122,60 @@ it('switches to another number and says so when the sources cannot be loaded', a
   expect(screen.queryByRole('region', { name: 'Sources for Protein' })).not.toBeInTheDocument()
   expect(screen.queryByRole('alert')).not.toBeInTheDocument()
 })
+
+it('shows the sources that loaded when one behind the same number could not be', async () => {
+  const user = userEvent.setup()
+  vi.spyOn(api, 'getGuideline').mockImplementation(async (key) => {
+    if (key === 'water_ml_per_kg') throw new Error('Failed to fetch')
+    return GUIDELINES[key]
+  })
+  render(<Targets targets={TARGETS} units="metric" />)
+  await user.click(screen.getByRole('button', { name: 'Sources for Protein' }))
+
+  const panel = await screen.findByRole('region', { name: 'Sources for Protein' })
+  expect(await within(panel).findByRole('heading', { name: '2.2 g per kg per day' })).toBeInTheDocument()
+  expect(within(panel).getByRole('link', { name: /A systematic review of dietary protein/ })).toBeInTheDocument()
+  expect(within(panel).getByRole('alert')).toHaveTextContent('One source behind this number could not be loaded. The rest are shown below.')
+  expect(within(panel).queryByRole('heading', { name: '35 ml per kg per day' })).not.toBeInTheDocument()
+})
+
+it('closes for good and keeps the focus nearby when new targets leave the open number without sources', async () => {
+  const user = userEvent.setup()
+  serveGuidelines()
+  const { rerender } = render(<Targets targets={TARGETS} units="metric" />)
+  await user.click(screen.getByRole('button', { name: 'Sources for Protein' }))
+  await screen.findByRole('heading', { name: '2.2 g per kg per day' })
+  expect(screen.getByRole('heading', { name: 'Sources for Protein' })).toHaveFocus()
+
+  // A new goal: protein no longer rests on a guideline, so its Sources button goes too.
+  rerender(<Targets targets={{ ...TARGETS, protein: metric(120) }} units="metric" />)
+
+  expect(screen.queryByRole('region', { name: 'Sources for Protein' })).not.toBeInTheDocument()
+  expect(screen.queryByRole('button', { name: 'Sources for Protein' })).not.toBeInTheDocument()
+  expect(screen.getByRole('button', { name: /^Protein/ })).toHaveFocus() // not dropped to the top of the page
+
+  // The guidelines come back with a later change: the panel stays closed until asked for.
+  rerender(<Targets targets={TARGETS} units="metric" />)
+  expect(screen.queryByRole('region', { name: 'Sources for Protein' })).not.toBeInTheDocument()
+  expect(screen.getByRole('button', { name: 'Sources for Protein' })).toBeInTheDocument()
+})
+
+it('leaves the focus alone when the panel closes while the person is typing somewhere else', async () => {
+  const user = userEvent.setup()
+  serveGuidelines()
+  const view = (targets) => (
+    <>
+      <label>Weight <input /></label>
+      <Targets targets={targets} units="metric" />
+    </>
+  )
+  const { rerender } = render(view(TARGETS))
+  await user.click(screen.getByRole('button', { name: 'Sources for Protein' }))
+  await screen.findByRole('heading', { name: '2.2 g per kg per day' })
+  await user.click(screen.getByLabelText('Weight'))
+
+  rerender(view({ ...TARGETS, protein: metric(120) }))
+
+  expect(screen.queryByRole('region', { name: 'Sources for Protein' })).not.toBeInTheDocument()
+  expect(screen.getByLabelText('Weight')).toHaveFocus()
+})

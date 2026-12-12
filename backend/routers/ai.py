@@ -18,7 +18,7 @@ from sqlalchemy.orm import Session
 import ai_access
 import ai_coach
 import auth
-import evidence_store
+import guideline_audit
 import settings
 import training_plans
 from ai_provider import AIProviderError, get_ai_provider
@@ -75,14 +75,23 @@ def one_at_a_time(user_id: int) -> Iterator[None]:
 def warn_if_half_switched_on() -> None:
     if settings.AI_FEATURES and not settings.ANTHROPIC_API_KEY:
         logger.warning("AI_FEATURES is on but ANTHROPIC_API_KEY is not set, so the AI features stay off.")
+    if settings.AI_FEATURES_SETTING not in ("", "on", "off"):
+        logger.warning("AI_FEATURES is set to something other than \"on\", so the AI features stay off.")
 
 
 warn_if_half_switched_on()
 
 
+# Far above any real disclosure; only there so the field is bounded like every other.
+MAX_DISCLOSURE_CHARS = 5000
+WORDING_CHANGED = "This text has changed since the page was loaded. Read the new text, then turn the coach on."
+
+
 class ConsentIn(BaseModel):
     # Opting in is an explicit yes to the disclosure, never a default or an empty request.
     accept: Literal[True]
+    # The text the person was shown, sent back so that a yes is only ever recorded for wording they saw.
+    disclosure: Annotated[str, StringConstraints(max_length=MAX_DISCLOSURE_CHARS)]
 
 
 class QuestionIn(BaseModel):
@@ -103,6 +112,8 @@ def read_status(user: User = Depends(auth.current_user), db: Session = Depends(g
 def opt_in(
     body: ConsentIn, user: User = Depends(ai_access.require_available), db: Session = Depends(get_db)
 ) -> dict:
+    if body.disclosure != ai_access.DISCLOSURE:
+        raise HTTPException(status_code=409, detail=WORDING_CHANGED)
     ai_access.opt_in(db, user)
     db.commit()
     return ai_access.status_of(db, user)
@@ -131,7 +142,7 @@ def ask_coach(
         targets=targets_for(profile, user),
         checkin=checkin_for(db, user, profile, body.today or Date.today()),
         prefs=training_plans.prefs_of(db, user),
-        guidelines=evidence_store.current_guidelines(db),
+        guidelines=guideline_audit.current_guidelines(db),
     )
     if ai_access.day_is_full(db, Date.today()):
         raise HTTPException(status_code=429, detail=DAY_FULL)

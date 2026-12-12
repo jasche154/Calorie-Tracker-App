@@ -43,6 +43,54 @@ database upgrades at startup are not safe to run from two processes at once.
 The app keeps a library of screened research papers (metadata and links from PubMed, never abstract
 text) and refreshes it by itself. Nobody has to run anything:
 
+- When the app starts, and then once an hour while it runs, a background thread checks whether a
+  refresh is due. One is due 7 days after the last refresh in which everything worked. After any
+  other attempt (no network, one topic failing, the re-check failing) it is tried again 6 hours later.
+- A refresh searches every topic back to the last complete refresh plus a margin (30 days as a
+  rule, up to 365 after a long gap), screens and stores what is new, and looks up papers it accepted
+  earlier to catch any that have since been retracted or flagged: up to 1000 a run, the longest
+  unchecked first. A paper PubMed stops returning three runs in a row leaves the library.
+- It never runs inside a request and cannot stop the app from starting. A run is claimed in the
+  database, so only one runs at a time whatever starts it: a second worker and the script wait their
+  turn. A run still marked as running after 2 hours belongs to a process that died; the next one
+  closes it as failed.
+- Every run is a row in `refresh_runs`: per-topic counts, errors, papers re-checked, retracted and not
+  found, and any topic whose search stopped at the 1000-result cap. A failed topic does not stop
+  the others. Runs that did not fully succeed are logged as warnings with their errors, and
+  `GET /api/evidence/status` reports the last attempt, its status and the topics it could not
+  check next to `last_refreshed_at`, which only moves when everything worked.
+- "Screened" means checked by rule for type and status (a guideline, meta-analysis or systematic
+  review, in a journal, about people, not retracted). The app does not read or judge findings, and
+  a refresh never changes a number the app gives people. A number can only change through
+  `guideline_audit.apply_guideline_update`, which enforces each guideline's safe range and ordering,
+  needs sources that are accepted papers on the guideline's own topic, and writes the
+  `guideline_changes` audit table. Nothing calls it yet, and it refuses every number that code
+  still holds as its own constant.
+
+| Setting | Purpose |
+|---|---|
+| `SMTP_HOST`, `SMTP_PORT` (587), `SMTP_USER`, `SMTP_PASSWORD`, `SMTP_FROM` | Mail server for sign-in codes. Without `SMTP_HOST` nobody can sign in; codes are never logged. |
+| HTTPS | Required: cookies are marked `Secure`. |
+| `ADOPT_EXISTING_DATA_FOR` | The one email address that receives data logged before accounts existed. Unset means nobody does. |
+| `FRONTEND_ORIGINS` | Allowed CORS origins when the frontend is on another origin. |
+| `DATABASE_URL` | Database location (default `calorie_tracker.db` in this folder). |
+
+Sign-in codes are rate limited per hour (5 per caller and address, 20 per email address, 30 per
+caller). This bounds how much mail the app can be made to send; it does not stop someone with
+several network addresses from using up an email address's 20 and keeping its owner from getting a
+code for up to an hour.
+
+Behind a reverse proxy, start uvicorn with `--proxy-headers --forwarded-allow-ips=<proxy address>` and make
+the proxy overwrite `X-Forwarded-For`; the sign-in rate limits use the client address. If the
+proxy does not pass it on, every caller looks local, the server logs a warning, and all of them share
+one allowance of 100 codes an hour. Run a single worker:
+database upgrades at startup are not safe to run from two processes at once.
+
+## Evidence library
+
+The app keeps a library of screened research papers (metadata and links from PubMed, never abstract
+text) and refreshes it by itself. Nobody has to run anything:
+
 - When the app starts, and then once an hour while it runs, a background thread checks whether the
   last successful refresh is more than 7 days old. If so it searches every topic over the last 30
   days, screens and stores what is new, and looks up the papers it accepted earlier to catch any
@@ -64,11 +112,12 @@ text) and refreshes it by itself. Nobody has to run anything:
 To refresh by hand, or from cron / Task Scheduler instead of the built-in check:
 
 ```bash
-venv/Scripts/python scripts/refresh_evidence.py
+venv/Scripts/python scripts/refresh_evidence.py           # only if a refresh is due (the rule above)
+venv/Scripts/python scripts/refresh_evidence.py --force   # now; use this from a weekly cron job
 ```
 
-Every run is a row in `refresh_runs` (per-topic counts and any errors). See `data/README.md` for what
-the library is and is not, and the credit PubMed data needs wherever papers are listed.
+Neither form starts a refresh while another is running. See `data/README.md` for what the library
+is and is not, and the credit PubMed data needs wherever papers are listed.
 
 ## Database changes
 
@@ -157,6 +206,8 @@ about AI.
   tokens; each person can ask 20 questions a day (`ai_access.MAX_QUESTIONS_PER_DAY`), counted whether or
   not the call succeeds, one question at a time, and everyone together `AI_MAX_QUESTIONS_PER_DAY`.
   Reading a photo is one call too and takes 2 of the person's 20 (`ai_access.PHOTO_COST`).
+  Known limit: the counts live with the account, so deleting an account and signing up again starts a new
+  20 and drops that person's questions from the day's total. Set a spend limit on the key as well.
   At most 8 questions are at the provider at once (`routers/ai.MAX_CALLS_IN_FLIGHT`), so a slow provider
   cannot stall the rest of the app; beyond that the coach says it is busy.
 - It is general information, not medical advice. The fixed rules sent with every question
@@ -168,7 +219,8 @@ Who can use it, even when it is on (`ai_access.py`):
 - Nobody under 18. For them the section does not exist: the status says unavailable and the routes
   answer 404, checked on every request from the account's date of birth.
 - Adults only after opting in to the exact disclosure text (`ai_access.DISCLOSURE`), with
-  `PUT /api/ai/consent {"accept": true}`. The time of consent is stored, is part of the account export, and
+  `PUT /api/ai/consent {"accept": true, "disclosure": "<the text shown>"}`; a text that is no longer the
+  current one is refused with 409, so a yes is only recorded for wording the person saw. The time of consent is stored, is part of the account export, and
   is deleted with the account. A hash of the text is stored with it: change `DISCLOSURE` (which must happen
   whenever what `ai_coach.py` or `food_photo.py` sends changes) and everyone is asked again before anything
   more is sent. `DELETE /api/ai/consent` opts out again at any time.

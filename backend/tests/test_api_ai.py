@@ -9,7 +9,7 @@ from models import AiSettings, User
 from routers import ai as ai_routes
 
 QUESTION = {"question": "How do I get more protein at breakfast?"}
-ACCEPT = {"accept": True}
+ACCEPT = {"accept": True, "disclosure": ai_access.DISCLOSURE}
 OFF = {"available": False, "opted_in": False, "disclosure": None}
 NOT_AVAILABLE = (404, "Not available")
 # method, path, body: every AI route except /status (which always answers) and opting out.
@@ -102,6 +102,22 @@ def test_the_operator_is_told_when_the_switch_is_on_without_a_key(monkeypatch, c
     assert "ANTHROPIC_API_KEY is not set" in caplog.text
 
 
+@pytest.mark.parametrize("value, warned", [("true", True), ("1", True), ("on", False), ("off", False), ("", False)])
+def test_the_operator_is_told_when_the_switch_has_a_value_that_does_not_count(monkeypatch, caplog, value, warned):
+    monkeypatch.setattr(settings, "AI_FEATURES_SETTING", value)
+    with caplog.at_level("WARNING", logger="routers.ai"):
+        ai_routes.warn_if_half_switched_on()
+    assert ("something other than" in caplog.text) == warned
+
+
+@pytest.mark.parametrize("value, expected, warned", [("", 500, False), ("40", 40, False), ("abc", 500, True), ("5.0", 500, True), ("-3", 500, True), ("9" * 5000, 500, True)])
+def test_a_mistyped_number_setting_falls_back_and_says_so(monkeypatch, caplog, value, expected, warned):
+    monkeypatch.setenv("AI_MAX_QUESTIONS_PER_DAY", value)
+    with caplog.at_level("ERROR", logger="settings"):
+        assert settings.whole_number("AI_MAX_QUESTIONS_PER_DAY", 500) == expected
+    assert ("not a whole number" in caplog.text) == warned
+
+
 def test_the_disclosure_is_the_agreed_wording():
     assert ai_access.DISCLOSURE == (
         "Some of what you enter will be sent to Anthropic's Claude to answer your question: your question; "
@@ -112,6 +128,15 @@ def test_the_disclosure_is_the_agreed_wording():
         "A photo of a meal or a nutrition label is sent too, when you choose to have one read. "
         "Not your email or date of birth."
     )
+
+
+def test_a_yes_to_wording_the_server_no_longer_uses_is_not_recorded(client, coach, ai_on, session_factory):
+    client.put("/api/profile", json=PROFILE)
+    stale = {"accept": True, "disclosure": "What an older page showed."}
+    assert call(client, "put", "/api/ai/consent", stale) == (409, ai_routes.WORDING_CHANGED)
+    assert rows(session_factory) == []
+    assert client.get("/api/ai/status").json()["opted_in"] is False
+    assert call(client, "post", "/api/ai/coach", QUESTION) == (403, ai_access.NOT_OPTED_IN)
 
 
 def test_an_agreement_to_an_older_wording_no_longer_counts(client, coach, ai_on, session_factory):
@@ -135,7 +160,7 @@ def test_an_agreement_to_an_older_wording_no_longer_counts(client, coach, ai_on,
 
 # --- consent ---
 
-@pytest.mark.parametrize("body", [{}, {"accept": False}, {"accept": "maybe"}, None])
+@pytest.mark.parametrize("body", [{}, {"accept": True}, {**ACCEPT, "accept": False}, {**ACCEPT, "accept": "maybe"}, {**ACCEPT, "disclosure": "x" * 5001}, None])
 def test_opting_in_takes_an_explicit_yes(client, ai_on, session_factory, body):
     assert client.put("/api/ai/consent", json=body).status_code == 422
     assert rows(session_factory) == []

@@ -1,12 +1,16 @@
 from datetime import date, datetime, timedelta
 
 import pytest
+from sqlalchemy import create_engine, event
+from sqlalchemy.exc import IntegrityError
+from sqlalchemy.orm import sessionmaker
 
 import evidence
 import evidence_store
+from database import Base, enable_foreign_keys
 from evidence import EvidenceSourceError
-from evidence_store import ACCEPTED, REJECTED, RETRACTED, apply_guideline_update, current_guidelines, refresh_library
-from models import GuidelineChange, Paper, RefreshRun
+from evidence_store import ACCEPTED, GONE, REJECTED, RETRACTED, RefreshSkipped, refresh_library
+from models import Paper, PaperTopic, RefreshRun
 
 FIRST, SECOND, THIRD = list(evidence.TOPICS)[:3]
 
@@ -52,12 +56,46 @@ def db(session_factory):
         yield session
 
 
+START = datetime.fromisoformat("2026-12-01T00:00:00")  # naive UTC, as the database stores it
+
+
+class Clock:
+    """Each reading of the time is a minute after the last, so two runs never share a timestamp."""
+
+    def __init__(self):
+        self.now = START - timedelta(minutes=1)
+
+    def __call__(self) -> datetime:
+        self.now += timedelta(minutes=1)
+        return self.now
+
+
 @pytest.fixture(autouse=True)
 def clock(monkeypatch):
-    """Each reading of the time is a minute after the last, so two runs never share a timestamp."""
-    start = datetime.fromisoformat("2026-12-01T00:00:00")
-    ticks = iter(start + timedelta(minutes=n) for n in range(10_000))
-    monkeypatch.setattr(evidence_store, "utcnow", lambda: next(ticks))
+    clock = Clock()
+    monkeypatch.setattr(evidence_store, "utcnow", clock)
+    return clock
+
+
+@pytest.fixture
+def two_sessions(tmp_path):
+    """Two connections to one database file, like the app and the script running side by side."""
+    engine = create_engine(f"sqlite:///{tmp_path / 'library.db'}", connect_args={"timeout": 0.1})
+    event.listen(engine, "connect", enable_foreign_keys)
+    Base.metadata.create_all(engine)
+    factory = sessionmaker(bind=engine, autoflush=False)
+    with factory() as first, factory() as second:
+        yield first, second
+    engine.dispose()
+
+
+def add_run(db, *, started_ago: timedelta, status: str) -> RefreshRun:
+    started = START - started_ago
+    finished = None if status == evidence_store.RUN_RUNNING else started + timedelta(minutes=2)
+    run = RefreshRun(started_at=started, finished_at=finished, status=status, topics={}, errors=[], capped=[])
+    db.add(run)
+    db.commit()
+    return run
 
 
 def refresh(db, pubmed) -> RefreshRun:
@@ -128,7 +166,7 @@ def test_the_run_row_records_what_was_done(db):
     assert saved.started_at < saved.finished_at
     assert saved.topics[FIRST] == {"found": 2, "accepted": 1, "rejected": 1}
     assert saved.topics[SECOND] == {"found": 0, "accepted": 0, "rejected": 0}
-    assert (saved.rechecked, saved.retracted) == (0, 0)
+    assert (saved.rechecked, saved.retracted, saved.not_found, saved.capped) == (0, 0, 0, [])
 
 
 def test_running_twice_in_a_row_adds_nothing(db):
@@ -176,10 +214,11 @@ def test_an_expression_of_concern_also_takes_a_paper_out(db):
 def test_a_retraction_seen_by_the_search_itself_is_marked_without_a_second_lookup(db):
     pubmed = FakePubMed({FIRST: [record(1)]})
     refresh(db, pubmed)
-    pubmed.by_topic = {FIRST: [record(1, retracted=True)]}
-    refresh(db, pubmed)
+    pubmed.by_topic = {FIRST: [record(1, retracted=True)], SECOND: [record(1, retracted=True)]}
+    run = refresh(db, pubmed)
     assert stored(db, 1).status == RETRACTED
     assert pubmed.fetches == []  # nothing accepted was left unchecked
+    assert run.retracted == 1  # counted once, though two topics found it
 
 
 def test_stored_papers_are_rechecked_in_batches_and_one_failed_batch_is_only_an_error(db, monkeypatch):
@@ -197,12 +236,59 @@ def test_stored_papers_are_rechecked_in_batches_and_one_failed_batch_is_only_an_
     assert run.status == evidence_store.RUN_PARTIAL
 
 
-def test_a_paper_ncbi_no_longer_returns_keeps_its_status(db):
+def test_a_paper_pubmed_stops_returning_leaves_the_library_after_three_runs_without_an_answer(db):
+    pubmed = FakePubMed({FIRST: [record(1), record(2)]})
+    refresh(db, pubmed)
+    pubmed.by_topic, pubmed.current = {}, {"2": record(2)}
+    for missing_so_far in (1, 2):
+        run = refresh(db, pubmed)
+        assert (run.rechecked, run.not_found, run.status) == (1, 1, evidence_store.RUN_OK)
+        assert (stored(db, 1).status, stored(db, 1).missing_runs) == (ACCEPTED, missing_so_far)
+    assert refresh(db, pubmed).not_found == 1
+    gone = stored(db, 1)
+    assert (gone.status, gone.tier, gone.reasons) == (GONE, None, [evidence_store.REASON_GONE])
+    assert [p.pmid for p in evidence_store.list_papers(db, topic=None, limit=10, offset=0)[1]] == ["2"]
+    # It is not asked for again, week after week.
+    pubmed.fetches = []
+    assert refresh(db, pubmed).not_found == 0
+    assert pubmed.fetches == [["2"]]
+    # Unless a search finds it again: then it is a paper like any other.
+    pubmed.by_topic = {FIRST: [record(1)]}
+    refresh(db, pubmed)
+    assert (stored(db, 1).status, stored(db, 1).missing_runs) == (ACCEPTED, 0)
+
+
+def test_one_answer_starts_the_count_of_missing_runs_again(db):
     pubmed = FakePubMed({FIRST: [record(1)]})
     refresh(db, pubmed)
     pubmed.by_topic = {}
-    assert refresh(db, pubmed).rechecked == 0
-    assert stored(db, 1).status == ACCEPTED
+    refresh(db, pubmed)
+    refresh(db, pubmed)
+    pubmed.current = {"1": record(1)}
+    refresh(db, pubmed)
+    pubmed.current = {}
+    refresh(db, pubmed)
+    assert (stored(db, 1).status, stored(db, 1).missing_runs) == (ACCEPTED, 1)
+
+
+def test_a_failed_lookup_is_not_a_missing_paper(db):
+    pubmed = FakePubMed({FIRST: [record(1)]})
+    refresh(db, pubmed)
+    pubmed.by_topic, pubmed.fetch_error = {}, EvidenceSourceError("timeout")
+    for _ in range(4):
+        assert refresh(db, pubmed).not_found == 0
+    assert (stored(db, 1).status, stored(db, 1).missing_runs) == (ACCEPTED, 0)
+
+
+def test_only_so_many_papers_are_rechecked_per_run_longest_unchecked_first(db, monkeypatch):
+    monkeypatch.setattr(evidence_store, "RECHECK_LIMIT_PER_RUN", 2)
+    pubmed = FakePubMed({FIRST: [record(n) for n in (1, 2, 3)]})
+    refresh(db, pubmed)
+    pubmed.by_topic, pubmed.current = {}, {str(n): record(n) for n in (1, 2, 3)}
+    assert refresh(db, pubmed).rechecked == 2
+    assert refresh(db, pubmed).rechecked == 2
+    # Run two took 1 and 2; run three starts with 3, the one waiting longest, then goes round again.
+    assert pubmed.fetches == [["1", "2"], ["3", "1"]]
 
 
 def test_rejected_papers_are_not_rechecked_and_never_count_as_retracted(db):
@@ -259,70 +345,196 @@ def test_a_failed_run_does_not_count_as_a_refresh(db):
     assert evidence_store.library_status(db)["last_refreshed_at"] is None
 
 
-# --- the numbers and their audit trail ---------------------------------------------------------------
-SETS = "weekly_hard_sets_per_muscle_beginner"
+# --- a run always ends, whatever goes wrong ----------------------------------------------------------
+def test_any_kind_of_failure_in_one_topic_is_that_topics_error_and_the_others_carry_on(db):
+    pubmed = FakePubMed({
+        FIRST: [record(1)],
+        SECOND: RuntimeError("something nobody expected"),
+        THIRD: [record(3), record("12ab")],  # one malformed id: nothing from this topic is stored
+    })
+    run = refresh(db, pubmed)
+    assert {p.pmid for p in db.query(Paper)} == {"1"}
+    assert (run.status, run.finished_at is not None) == (evidence_store.RUN_PARTIAL, True)
+    assert run.errors == [
+        f"{SECOND}: RuntimeError: something nobody expected",
+        f"{THIRD}: records with malformed PMIDs: ['12ab']",
+    ]
+    assert run.topics[FIRST] == {"found": 1, "accepted": 1, "rejected": 0}
+    assert SECOND not in run.topics and THIRD not in run.topics
+    assert len(pubmed.searches) == len(evidence.TOPICS)
 
 
-def value_of(db, key):
-    return next(g["value"] for g in current_guidelines(db) if g["key"] == key)
+def test_a_database_error_in_one_topic_is_recorded_and_the_session_stays_usable(db, monkeypatch):
+    store = evidence_store._store_found
+
+    def failing_for_second(db, topic, records, now):
+        if topic == SECOND:
+            raise IntegrityError("INSERT INTO papers", {}, Exception("UNIQUE constraint failed: papers.pmid " + "x" * 500))
+        return store(db, topic, records, now)
+
+    monkeypatch.setattr(evidence_store, "_store_found", failing_for_second)
+    run = refresh(db, FakePubMed({FIRST: [record(1)], SECOND: [record(2)], THIRD: [record(3)]}))
+    assert {p.pmid for p in db.query(Paper)} == {"1", "3"}
+    (error,) = run.errors
+    assert error.startswith(f"{SECOND}: IntegrityError") and len(error) <= len(SECOND) + 2 + evidence_store.MAX_ERROR_LENGTH
+    assert run.status == evidence_store.RUN_PARTIAL
 
 
-@pytest.fixture
-def library(db):
-    """A library holding accepted paper 1 and rejected paper 2."""
-    refresh(db, FakePubMed({FIRST: [record(1), record(2, publication_types=["Review"])]}))
-    return db
+def test_an_unexpected_failure_of_the_whole_run_ends_it_as_failed_and_keeps_what_was_counted(db, monkeypatch):
+    def broken(*args):
+        raise RuntimeError("database is locked")
+
+    monkeypatch.setattr(evidence_store, "_recheck_accepted", broken)
+    run = refresh(db, FakePubMed({FIRST: [record(1)]}))
+    saved = db.query(RefreshRun).one()
+    assert (saved.status, saved.errors) == (evidence_store.RUN_FAILED, ["refresh: RuntimeError: database is locked"])
+    assert saved.finished_at is not None and saved.id == run.id
+    assert saved.topics[FIRST] == {"found": 1, "accepted": 1, "rejected": 0}
+    assert stored(db, 1).status == ACCEPTED
 
 
-def test_with_no_changes_the_current_guidelines_are_the_curated_ones(db):
-    import guidelines
-    assert current_guidelines(db) == guidelines.load_guidelines()
-    assert db.query(GuidelineChange).count() == 0
+def test_a_run_left_running_by_a_process_that_died_is_closed_when_the_next_one_starts(db, clock):
+    dead = add_run(db, started_ago=timedelta(hours=3), status=evidence_store.RUN_RUNNING)
+    run = refresh(db, FakePubMed())
+    db.refresh(dead)
+    assert (dead.status, dead.errors, dead.finished_at) == (evidence_store.RUN_FAILED, [evidence_store.DIED], run.started_at)
+    assert run.status == evidence_store.RUN_OK
+    assert db.query(RefreshRun).filter_by(status=evidence_store.RUN_RUNNING).count() == 0
 
 
-def test_an_allowed_change_is_applied_and_leaves_an_audit_row(library):
-    updated = apply_guideline_update(library, SETS, 10, why=" Newer pooled trials. ", source_pmids=["1", 1])
-    assert (updated["value"], updated["previous_value"]) == (10, 8)
-    assert value_of(library, SETS) == 10
-    change = library.query(GuidelineChange).one()
-    assert (change.key, change.old_value, change.new_value) == (SETS, 8, 10)
-    assert (change.why, change.source_pmids) == ("Newer pooled trials.", ["1"])
-    assert change.changed_at is not None
-    # The next change starts from the value now in force.
-    apply_guideline_update(library, SETS, 9, why="Second look.", source_pmids=["1"])
-    assert [c.old_value for c in library.query(GuidelineChange).order_by(GuidelineChange.id)] == [8, 10]
-    assert value_of(library, SETS) == 9
+def test_a_run_started_in_the_future_is_a_clock_change_not_a_live_run(db):
+    add_run(db, started_ago=-timedelta(days=2), status=evidence_store.RUN_RUNNING)
+    assert refresh(db, FakePubMed()).status == evidence_store.RUN_OK
 
 
-@pytest.mark.parametrize("key, new_value, why, pmids, error", [
-    (SETS, 13, "Too many.", ["1"], "safe range"),
-    (SETS, 12, "Same as intermediate.", ["1"], "order"),
-    (SETS, 10, "   ", ["1"], "reason"),
-    (SETS, 10, "No sources.", [], "accepted papers"),
-    (SETS, 10, "A paper that was turned away.", ["2"], "accepted papers"),
-    (SETS, 10, "A paper the library has never seen.", ["1", "999"], "accepted papers"),
-    ("protein_g_per_kg_cut", 2.4, "The calculator would not follow.", ["1"], "calculator.py"),
+# --- one refresh at a time, whoever starts it --------------------------------------------------------
+def test_no_refresh_starts_while_another_is_live_even_when_forced(db):
+    add_run(db, started_ago=timedelta(minutes=10), status=evidence_store.RUN_RUNNING)
+    pubmed = FakePubMed({FIRST: [record(1)]})
+    with pytest.raises(RefreshSkipped) as skipped:
+        refresh(db, pubmed)  # no is_due: this is what --force does
+    assert skipped.value.reason == evidence_store.IN_PROGRESS
+    assert pubmed.searches == [] and db.query(RefreshRun).count() == 1 and db.query(Paper).count() == 0
+
+
+def test_a_refresh_that_is_not_due_does_not_start_but_still_closes_dead_runs(db):
+    dead = add_run(db, started_ago=timedelta(hours=3), status=evidence_store.RUN_RUNNING)
+    pubmed = FakePubMed()
+    asked = []
+
+    def never_due(session, now):
+        asked.append(now)
+        return False
+
+    with pytest.raises(RefreshSkipped) as skipped:
+        refresh_library(db, search=pubmed.search, fetch=pubmed.fetch, is_due=never_due)
+    assert skipped.value.reason == evidence_store.NOT_DUE and asked == [START]
+    assert pubmed.searches == [] and db.query(RefreshRun).count() == 1
+    db.refresh(dead)
+    assert dead.status == evidence_store.RUN_FAILED
+    assert refresh_library(db, search=pubmed.search, fetch=pubmed.fetch, is_due=lambda *_: True).status == evidence_store.RUN_OK
+
+
+def test_a_second_process_cannot_start_a_refresh_alongside_a_running_one(two_sessions):
+    ours, theirs = two_sessions
+    their_pubmed = FakePubMed({FIRST: [record(9)]})
+    outcomes = []
+
+    def search(topic, *, days):
+        if topic == FIRST:  # we are mid-run: the other process tries now
+            with pytest.raises(RefreshSkipped) as skipped:
+                refresh(theirs, their_pubmed)
+            outcomes.append(skipped.value.reason)
+        return [record(1)] if topic == FIRST else []
+
+    run = refresh_library(ours, search=search, fetch=lambda pmids: [])
+    assert outcomes == [evidence_store.IN_PROGRESS] and their_pubmed.searches == []
+    assert (run.status, ours.query(RefreshRun).count()) == (evidence_store.RUN_OK, 1)
+    assert [p.pmid for p in ours.query(Paper)] == ["1"]
+    # Once it has finished, the other process may run.
+    assert refresh(theirs, their_pubmed).status == evidence_store.RUN_OK
+
+
+def test_a_paper_another_writer_stored_first_is_updated_not_a_crash(two_sessions, monkeypatch):
+    ours, theirs = two_sessions
+    screen, calls = evidence.screen, []
+
+    def screen_while_someone_else_stores_the_same_paper(paper):
+        calls.append(paper["pmid"])
+        if len(calls) == 1:  # after our lookup found nothing, before our insert
+            theirs.add(Paper(
+                pmid="1", title="Stored by the other writer.", publication_types=[], url="x", status=REJECTED,
+                reasons=[], first_seen_at=START, last_checked_at=START, topic_links=[PaperTopic(topic=SECOND)],
+            ))
+            theirs.commit()
+        return screen(paper)
+
+    monkeypatch.setattr(evidence, "screen", screen_while_someone_else_stores_the_same_paper)
+    run = refresh(ours, FakePubMed({FIRST: [record(1)]}))
+    assert (run.status, run.errors) == (evidence_store.RUN_OK, [])
+    paper = ours.query(Paper).one()
+    assert (paper.status, paper.title, paper.topics) == (ACCEPTED, "Protein and muscle: meta-analysis 1.", sorted([FIRST, SECOND]))
+    assert run.topics[FIRST] == {"found": 1, "accepted": 0, "rejected": 0}  # not new: the other writer had it
+
+
+# --- how far back to search --------------------------------------------------------------------------
+@pytest.mark.parametrize("runs, days", [
+    ([], 30),
+    ([(timedelta(days=7), "ok")], 30),
+    ([(timedelta(days=45), "ok")], 45 + 23),  # a long gap: back to the last complete run, plus the margin
+    ([(timedelta(days=45), "ok"), (timedelta(days=1), "partial"), (timedelta(hours=7), "failed")], 45 + 23),
+    ([(timedelta(days=800), "ok")], 365),
+    ([(-timedelta(days=3), "ok")], 30),  # the clock was set back
 ])
-def test_a_refused_change_leaves_no_trace(library, key, new_value, why, pmids, error):
-    with pytest.raises(ValueError, match=error):
-        apply_guideline_update(library, key, new_value, why=why, source_pmids=pmids)
-    assert library.query(GuidelineChange).count() == 0
-    assert value_of(library, key) != new_value
+def test_the_search_reaches_back_to_the_last_complete_run(db, runs, days):
+    for started_ago, status in runs:
+        add_run(db, started_ago=started_ago, status=status)
+    pubmed = FakePubMed()
+    refresh(db, pubmed)
+    assert {searched for _, searched in pubmed.searches} == {days}
 
 
-def test_the_order_gate_sees_earlier_changes(library):
-    def change(key, value):
-        return apply_guideline_update(library, f"weekly_hard_sets_per_muscle_{key}", value, why="x", source_pmids=["1"])
-
-    change("advanced", 20)
-    change("intermediate", 16)
-    # 12 was the intermediate figure in the file; with intermediate now at 16 beginners may reach it...
-    assert change("beginner", 12)["value"] == 12
-    # ...and advanced, 16 in the file, may no longer come back down to it.
-    with pytest.raises(ValueError, match="order"):
-        change("advanced", 16)
+def test_a_search_cut_short_by_the_result_cap_is_recorded_in_the_run(db):
+    cut_short = evidence.SearchResults([record(1)])
+    cut_short.truncated = True
+    run = refresh_library(db, search=lambda topic, *, days: cut_short if topic == SECOND else [], fetch=lambda pmids: [])
+    assert (run.capped, run.status, run.errors) == ([SECOND], evidence_store.RUN_OK, [])
 
 
-def test_an_unknown_guideline_cannot_be_changed(library):
-    with pytest.raises(KeyError):
-        apply_guideline_update(library, "does_not_exist", 1, why="x", source_pmids=["1"])
+# --- what is stored is ours, not whatever the source sent --------------------------------------------
+def test_long_values_are_cut_to_size_and_the_link_is_built_from_the_pmid(db):
+    refresh(db, FakePubMed({FIRST: [record(
+        1, title="T" * 5000, journal="J" * 5000, doi="10.1/" + "9" * 5000, url="https://evil.example/phish",
+        publication_types=["Meta-Analysis", "P" * 500, *[f"Type {n}" for n in range(100)]],
+    )]}))
+    paper = stored(db, 1)
+    assert (len(paper.title), len(paper.journal), len(paper.doi)) == (1000, 300, 200)
+    assert len(paper.publication_types) == 20 and max(len(t) for t in paper.publication_types) == 100
+    assert paper.url == "https://pubmed.ncbi.nlm.nih.gov/1/"
+    assert paper.status == ACCEPTED
+
+
+def test_status_counts_everything_no_longer_accepted_and_only_the_commonest_reasons(db):
+    pubmed = FakePubMed({FIRST: [
+        record(1), record(2, journal=None), record(3, publication_types=["Preprint"]), record(4, publication_types=["Review"]),
+    ]})
+    refresh(db, pubmed)
+    pubmed.by_topic, pubmed.current = {}, {"1": record(1, retracted=True)}
+    refresh(db, pubmed)
+    status = evidence_store.library_status(db, max_reasons=2)
+    assert (status["accepted"], status["turned_away"]) == (0, 4)
+    assert status["reasons"] == [(evidence.REASON_TYPE, 2), (evidence.REASON_NO_JOURNAL, 1)]
+    assert dict(evidence_store.library_status(db)["reasons"])[evidence.REASON_RETRACTED] == 1
+
+
+def test_status_reports_the_last_attempt_next_to_the_last_complete_refresh(db):
+    assert evidence_store.library_status(db)["last_attempt_at"] is None
+    complete = refresh(db, FakePubMed({FIRST: [record(1)]}))
+    pubmed = FakePubMed({SECOND: EvidenceSourceError("timeout"), THIRD: RuntimeError("odd")})
+    partial = refresh(db, pubmed)
+    status = evidence_store.library_status(db)
+    assert status["last_refreshed_at"] == complete.finished_at  # the partial run is not "last updated"
+    assert (status["last_attempt_at"], status["last_attempt_status"]) == (partial.started_at, evidence_store.RUN_PARTIAL)
+    assert status["failing_topics"] == [SECOND, THIRD]
+    refresh(db, FakePubMed())
+    assert evidence_store.library_status(db)["failing_topics"] == []

@@ -79,7 +79,7 @@ def system_prompt(*, profile: dict, targets: dict, checkin: dict, prefs: dict, g
     """RULES followed by the person's goal, targets, week and training choices, and the guidelines that apply.
 
     `profile` needs "sex" (only to pick the calorie floor; it is not sent), "goal" and "pace".
-    `guidelines` are records as evidence_store.current_guidelines returns them.
+    `guidelines` are records as guideline_audit.current_guidelines returns them.
     """
     wanted = relevant_guideline_keys(targets, checkin["suggestion"], prefs)
     shown_targets = "; ".join(f"{name} {targets[name]['value']} {targets[name]['unit']}" for name in TARGETS_SENT)
