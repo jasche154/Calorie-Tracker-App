@@ -142,9 +142,6 @@ def assert_valid_plan(plan, *, equipment, disliked=(), requested_days=None):
     assert set(plan["weekly_sets_by_muscle"]) == set(w.MAJOR_MUSCLES)
     assert all(0 <= sets <= target["max"] for sets in plan["weekly_sets_by_muscle"].values())
     assert plan["weekly_sets_by_muscle"] == w._weekly_sets(plan["days"])
-    for muscle, sets in plan["weekly_sets_by_muscle"].items():  # nothing under target goes unmentioned
-        if sets < target["min"]:
-            assert muscle in notes_of(plan).lower() or f" {w.MUSCLE_WORK[muscle]} " in notes_of(plan)
     json.dumps(plan)  # the plan must be storable as JSON
 
 
@@ -249,11 +246,21 @@ def test_left_out_work_gets_no_equipment_hint_when_no_equipment_would_help():
     assert "No calf exercise fits your equipment and dislikes, so calf work is missing from this plan." in plan["notes"]
 
 
-def test_muscles_under_the_weekly_target_are_named_in_one_note():
-    plan = plan_for(experience="beginner", days_per_week=3)
+@pytest.mark.parametrize("experience", ["none", "beginner", "intermediate", "advanced"])
+@pytest.mark.parametrize("days_per_week", [2, 3, 4, 5, 6])
+def test_a_plan_with_nothing_missing_has_no_notes(experience, days_per_week):
+    # Every equipment class, no dislikes: some muscles still sit under the weekly target on
+    # short plans, and that alone is not worth a note the person can do nothing about.
+    plan = plan_for(experience=experience, days_per_week=days_per_week, equipment=ALL_EQUIPMENT)
 
-    assert plan["notes"] == ["Biceps, triceps and calves: fewer weekly sets than the 6 this plan aims for. "
-                             "That still builds strength; more training days or equipment would close the gap."]
+    assert plan["notes"] == []
+    assert plan["weekly_set_target"]["min"] > 0 and set(plan["weekly_sets_by_muscle"]) == set(w.MAJOR_MUSCLES)
+
+
+def test_next_targets_refuses_a_slot_without_sets():
+    slot = {"exercise_id": next(iter(LIBRARY)), "sets": 0, "rep_min": 8, "rep_max": 12}
+    with pytest.raises(ValueError, match="at least one set"):
+        w.next_targets(slot, [{"weight_kg": 20, "reps": [8]}])
 
 
 def test_a_slot_with_no_fitting_exercise_uses_a_related_pattern():

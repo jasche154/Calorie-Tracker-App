@@ -54,6 +54,8 @@ def next_targets(slot: dict, history: list[dict]) -> dict:
     """
     exercise = get_exercise(slot["exercise_id"])
     sets, rep_min, rep_max = slot["sets"], slot["rep_min"], slot["rep_max"]
+    if sets < 1:
+        raise ValueError(f"a slot needs at least one set, got {sets!r}")
     opening = [rep_min] * sets
     sessions = [session for session in history if session.get("reps")]
     if not sessions:

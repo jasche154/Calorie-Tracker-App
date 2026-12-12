@@ -244,23 +244,20 @@ def _equipment_hint(patterns: Collection[str], chooser: _Chooser) -> str:
     return f" {' or '.join(fixes).capitalize()} would fix that." if fixes else ""
 
 
-def _gap_notes(left_out: Collection[str], totals: Mapping[str, float], target_min: int, chooser: _Chooser) -> list:
-    """One note per kind of work nothing could fill, then one naming every other muscle under the target."""
-    notes, explained = [], set()
+def _gap_notes(left_out: Collection[str], totals: Mapping[str, float], chooser: _Chooser) -> list:
+    """One note per kind of work nothing could fill. Muscles that are merely under the weekly
+    target get no note: short plans always leave some there, the numbers are in the plan for
+    anyone who wants them, and advice nobody can act on is just nagging."""
+    notes = []
     for muscle, work in MUSCLE_WORK.items():
         patterns = {pattern for pattern in left_out if PATTERN_CREDIT[pattern].get(muscle) == 1}
         if not patterns:
             continue
-        explained.add(muscle)
         if totals[muscle]:
             gap = f"Some {work} work was left out because nothing else fits your equipment and dislikes."
         else:
             gap = f"No {work} exercise fits your equipment and dislikes, so {work} work is missing from this plan."
         notes.append(gap + _equipment_hint(patterns, chooser))
-    low = [muscle for muscle in MAJOR_MUSCLES if totals[muscle] < target_min and muscle not in explained]
-    if low:
-        notes.append(f"{_join(low).capitalize()}: fewer weekly sets than the {target_min} this plan aims for. "
-                     "That still builds strength; more training days or equipment would close the gap.")
     return notes
 
 
@@ -275,7 +272,7 @@ def generate_plan(
 
     A day with no main (compound) lift left is dropped, so the plan can have fewer days than asked for;
     settings["days_per_week"] is the number actually planned. `notes` says, in plain language, which days
-    were dropped, which work nothing could fill and which muscles sit under the weekly target. Raises
+    were dropped and which work nothing could fill. Raises
     ValueError for invalid inputs and when no day at all can be built.
     """
     if goal not in GOALS:
@@ -299,12 +296,13 @@ def generate_plan(
     built, left_out = _build_days(templates, chooser, experience, is_minor)
     if not built:
         raise ValueError("no main lift fits this equipment and these dislikes, so there is no plan to build")
+    # Before trimming to the weekly cap: only days nothing could be found for are "dropped".
+    dropped = [name for name, _ in templates if name not in {day["name"] for day in built}]
     days = [
         {"name": day["name"], "slots": [{"slot_id": f"d{d}s{s}", **slot} for s, slot in enumerate(day["slots"], 1)]}
         for d, day in enumerate((day for day in _trim_to_cap(built, cap) if day["slots"]), 1)
     ]
     totals = _weekly_sets(days)
-    dropped = [name for name, _ in templates if name not in {day["name"] for day in days}]
     notes = list(MINOR_NOTES) if is_minor else []
     if dropped:
         notes.append(f"No main lift fits your equipment and dislikes on {_join(dropped)}, so this plan has "
@@ -314,7 +312,7 @@ def generate_plan(
         "weekly_sets_by_muscle": totals,
         "weekly_set_target": {"min": target_min, "max": cap},
         "settings": {"experience": experience, "days_per_week": len(days), "goal": goal, "is_minor": is_minor},
-        "notes": [*notes, *_gap_notes(left_out, totals, target_min, chooser)],
+        "notes": [*notes, *_gap_notes(left_out, totals, chooser)],
     }
 
 
