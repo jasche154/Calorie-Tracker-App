@@ -304,7 +304,7 @@ it('reaches the evidence library from the footer, not from a main tab', async ()
   const user = userEvent.setup()
   vi.spyOn(api, 'getProfile').mockResolvedValue(READY)
   vi.spyOn(api, 'getEvidenceStatus').mockResolvedValue({
-    last_refreshed_at: null, last_attempt_at: null, last_attempt_status: null, failing_topics: [],
+    last_refreshed_at: null, last_attempt_at: null, last_attempt_status: null, failing_topics: [], capped_topics: [],
     papers: 0, topics: [], turned_away: { total: 0, reasons: [] },
     screening: 'Screened means checked by rule.', credit: 'Citations from PubMed, U.S. National Library of Medicine',
   })

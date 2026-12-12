@@ -52,10 +52,13 @@ function Papers({ topics }) {
   const showMore = async () => {
     setLoadingMoreFor(topic)
     try {
-      const next = await api.getPapers({ topic, limit: PAGE_SIZE, offset: page.fetched })
+      const offset = page.fetched
+      const next = await api.getPapers({ topic, limit: PAGE_SIZE, offset })
       setPage((shown) => {
         // An answer for a topic the reader has since left must not touch the list now on screen.
-        if (shown.topic !== topic) return shown
+        // Nor one for a list that has moved on (left, come back to and paged again meanwhile):
+        // added to it, the count of rows fetched would jump and the next page would skip some.
+        if (shown.topic !== topic || shown.fetched !== offset) return shown
         // Pages are cut by position, so a paper added in between pushes one from the last page onto this one.
         const seen = new Set(shown.papers.map((p) => p.pmid))
         const fresh = next.papers.filter((p) => !seen.has(p.pmid))
@@ -120,6 +123,9 @@ export default function Evidence() {
     return () => { isCurrent = false }
   }, [])
 
+  // Not searched at all, or searched but with more results than one search reads.
+  const unchecked = status ? [...status.failing_topics, ...status.capped_topics] : []
+
   return (
     <section className="card evidence" aria-labelledby="evidence-heading">
       <h2 id="evidence-heading" ref={headingRef} tabIndex={-1}>Where the numbers come from</h2>
@@ -143,7 +149,7 @@ export default function Evidence() {
           {UNFINISHED.includes(status.last_attempt_status) && (
             <p className="muted small">
               Some topics could not be checked on the last update
-              {status.failing_topics.length > 0 && ` (${status.failing_topics.map((t) => plain(TOPICS, t)).join(', ')})`}.
+              {unchecked.length > 0 && ` (${unchecked.map((t) => plain(TOPICS, t)).join(', ')})`}.
               The app will try again by itself.
             </p>
           )}

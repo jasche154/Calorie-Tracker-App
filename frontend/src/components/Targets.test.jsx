@@ -1,4 +1,4 @@
-import { render, screen, within } from '@testing-library/react'
+import { act, render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { expect, it, vi } from 'vitest'
 import { api } from '../api'
@@ -178,4 +178,29 @@ it('leaves the focus alone when the panel closes while the person is typing some
 
   expect(screen.queryByRole('region', { name: 'Sources for Protein' })).not.toBeInTheDocument()
   expect(screen.getByLabelText('Weight')).toHaveFocus()
+})
+
+it('clears the old sources and alert at once when the same number comes to rest on other guidelines', async () => {
+  const user = userEvent.setup()
+  let answerNewGuideline
+  vi.spyOn(api, 'getGuideline').mockImplementation((key) => {
+    if (key === 'water_ml_per_kg') return Promise.reject(new Error('Failed to fetch'))
+    if (key === 'cut_pace_moderate') return new Promise((resolve) => { answerNewGuideline = () => resolve(GUIDELINES[key]) })
+    return Promise.resolve(GUIDELINES[key])
+  })
+  const { rerender } = render(<Targets targets={TARGETS} units="metric" />)
+  await user.click(screen.getByRole('button', { name: 'Sources for Protein' }))
+  await screen.findByRole('heading', { name: '2.2 g per kg per day' })
+  expect(screen.getByRole('alert')).toHaveTextContent('One source behind this number could not be loaded')
+
+  // New targets: protein now rests on a different guideline, which is slow to load.
+  rerender(<Targets targets={{ ...TARGETS, protein: metric(140, ['cut_pace_moderate']) }} units="metric" />)
+
+  const panel = screen.getByRole('region', { name: 'Sources for Protein' })
+  expect(within(panel).queryByRole('heading', { name: '2.2 g per kg per day' })).not.toBeInTheDocument()
+  expect(within(panel).queryByRole('alert')).not.toBeInTheDocument()
+  expect(within(panel).getByRole('status')).toHaveTextContent('Loading sources…')
+
+  await act(async () => answerNewGuideline())
+  expect(within(panel).getByRole('heading', { name: '0.5% of bodyweight per week' })).toBeInTheDocument()
 })
