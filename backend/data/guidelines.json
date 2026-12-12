@@ -391,7 +391,7 @@
     "summary": "A calorie deficit should not be set automatically for anyone under 18. Paediatric guidance asks that dieting be discouraged in adolescents and that the focus be on healthy eating and activity rather than weight, because dieting at that age is linked with later eating disorders. Weight loss for a minor belongs with their doctor and family.",
     "applies_to": "minors",
     "evidence": "cited",
-    "constant": null,
+    "constant": "ADULT_AGE",
     "sources": [
       {
         "pmid": "27550979",
@@ -411,7 +411,7 @@
     "summary": "More weekly sets per muscle group produce more muscle growth in a graded way, and even a handful of hard sets a week produces gains. Beginners respond well to low volumes, so about 8 sets per muscle a week leaves room to practise technique and recover. The split of set targets by experience level is this app's choice within the range the pooled trials cover.",
     "applies_to": "adults",
     "evidence": "cited",
-    "constant": null,
+    "constant": "workouts.WEEKLY_SETS_RANGE.beginner",
     "sources": [
       {
         "pmid": "27433992",
@@ -443,7 +443,7 @@
     "summary": "In pooled trials, ten or more weekly sets per muscle group tended to produce the largest gains in muscle, and medium to high set counts built more strength than low ones. About 12 sets a week puts an intermediate lifter just above that mark without a large jump in recovery demands.",
     "applies_to": "adults",
     "evidence": "cited",
-    "constant": null,
+    "constant": "workouts.WEEKLY_SETS_RANGE.intermediate",
     "sources": [
       {
         "pmid": "27433992",
@@ -475,7 +475,7 @@
     "summary": "The link between weekly sets and muscle growth continues past ten sets per muscle, and experienced lifters usually need more work to keep progressing. About 16 sets a week is a moderate step up. Evidence for very high volumes is thin, so there is a hard cap on what may ever be suggested.",
     "applies_to": "adults",
     "evidence": "cited",
-    "constant": null,
+    "constant": "workouts.WEEKLY_SETS_RANGE.advanced",
     "sources": [
       {
         "pmid": "27433992",
@@ -507,7 +507,7 @@
     "summary": "Muscle grows across a wide range of loads when sets are taken close to failure, while heavier loads build more maximal strength. Keeping most work at 6 reps or more means loads are heavy enough to build strength but still manageable for technique and joints.",
     "applies_to": "adults",
     "evidence": "cited",
-    "constant": null,
+    "constant": "workouts.COMPOUND_REPS.intermediate.0",
     "sources": [
       {
         "pmid": "28834797",
@@ -545,7 +545,7 @@
     "summary": "Sets of up to about 12 reps match the long-standing recommendation of 8 to 12 for people new to lifting. Lighter loads and higher reps build similar muscle but only when sets are pushed very close to failure, which is more tiring per set, so 12 is the default top of the range.",
     "applies_to": "adults",
     "evidence": "cited",
-    "constant": null,
+    "constant": "workouts.COMPOUND_REPS.beginner.1",
     "sources": [
       {
         "pmid": "28834797",
@@ -629,7 +629,7 @@
     "summary": "Resting longer than two minutes between sets of heavy multi-joint lifts gives better strength gains in trained people, and short rests cut the reps that can be done in later sets. About two and a half minutes is used for these lifts.",
     "applies_to": "adults",
     "evidence": "cited",
-    "constant": null,
+    "constant": "workouts.REST_SECONDS_COMPOUND",
     "sources": [
       {
         "pmid": "28933024",
@@ -661,7 +661,7 @@
     "summary": "Smaller single-joint exercises recover faster. Reviews find a small muscle-growth benefit from resting more than a minute between sets and no clear extra benefit beyond about 90 seconds, so 90 seconds is used and rests under a minute are never planned.",
     "applies_to": "adults",
     "evidence": "cited",
-    "constant": null,
+    "constant": "workouts.REST_SECONDS_ISOLATION",
     "sources": [
       {
         "pmid": "39205815",

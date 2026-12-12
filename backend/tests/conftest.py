@@ -1,3 +1,4 @@
+import importlib
 import os
 import sys
 from datetime import date, timedelta
@@ -147,3 +148,19 @@ PROFILE = {
     "sex": "male", "age": 30, "height_cm": 180, "weight_kg": 80,
     "activity": "moderate", "goal": "cut", "pace": "moderate",
 }
+
+
+def code_constant(path: str):
+    """The value in code that a guideline's `constant` names (the notation is in guidelines.py)."""
+    parts = path.split(".")
+    module = importlib.import_module(parts.pop(0) if parts[0].islower() else "calculator")
+    value = getattr(module, parts.pop(0))
+    for part in parts:
+        value = value[int(part)] if isinstance(value, tuple) else value[part]
+    return value
+
+
+def agrees_with_code(value: float, constant) -> bool:
+    """Equal to the constant, or inside it when the code holds a (low, high) pair."""
+    low, high = constant if isinstance(constant, tuple) else (constant, constant)
+    return low <= value <= high

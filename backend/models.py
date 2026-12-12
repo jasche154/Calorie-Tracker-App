@@ -248,10 +248,13 @@ class Paper(Base):
     # From evidence.screen(): guideline | meta_analysis | systematic_review, or None when turned away.
     tier: Mapped[str | None] = mapped_column(String(20))
     # accepted | rejected (never passed screening) | retracted (was accepted, since retracted or flagged)
+    # | gone (was accepted, PubMed stopped returning it)
     status: Mapped[str] = mapped_column(String(10), index=True)
     reasons: Mapped[list] = mapped_column(JSON)  # evidence.REASON_* codes; empty when accepted
     first_seen_at: Mapped[datetime] = mapped_column(DateTime)
     last_checked_at: Mapped[datetime] = mapped_column(DateTime)
+    # Re-checks in a row that PubMed did not answer for this paper; back to 0 as soon as it does.
+    missing_runs: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
     topic_links: Mapped[list[PaperTopic]] = relationship(cascade="all, delete-orphan", lazy="selectin")
 
     @property
@@ -267,17 +270,21 @@ class RefreshRun(Base):
     id: Mapped[int] = mapped_column(primary_key=True)
     started_at: Mapped[datetime] = mapped_column(DateTime, index=True)
     finished_at: Mapped[datetime | None] = mapped_column(DateTime)
-    # running | ok | partial (some topics failed) | failed (no topic could be searched)
+    # running | ok | partial (something failed, e.g. a topic or the re-check) | failed (nothing could be searched)
     status: Mapped[str] = mapped_column(String(10))
     topics: Mapped[dict] = mapped_column(JSON)  # {topic: {"found": n, "accepted": n, "rejected": n}}
     errors: Mapped[list] = mapped_column(JSON)
     rechecked: Mapped[int] = mapped_column(Integer, default=0)
     retracted: Mapped[int] = mapped_column(Integer, default=0)
+    # Accepted papers PubMed did not return when re-checked.
+    not_found: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
+    # Topics whose search stopped at the paging cap, so some matches were never read.
+    capped: Mapped[list] = mapped_column(JSON, default=list, server_default="[]")
 
 
 class GuidelineChange(Base):
     """Audit trail: every change to a number the app gives people. Written only by
-    evidence_store.apply_guideline_update, after guidelines.propose_update allowed it."""
+    guideline_audit.apply_guideline_update, after guidelines.propose_update allowed it."""
 
     __tablename__ = "guideline_changes"
 

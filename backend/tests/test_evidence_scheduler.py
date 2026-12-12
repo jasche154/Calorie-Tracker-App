@@ -1,3 +1,4 @@
+import functools
 import importlib.util
 import threading
 from datetime import datetime, timedelta
@@ -6,36 +7,64 @@ from pathlib import Path
 import pytest
 from fastapi.testclient import TestClient
 
+import evidence
 import evidence_scheduler as scheduler
 import evidence_store
-from models import RefreshRun
+from evidence import EvidenceSourceError
+from models import Paper, RefreshRun
 
 NOW = datetime.fromisoformat("2026-12-11T09:00:00")  # naive UTC, as the database stores it
+FIRST, SECOND = list(evidence.TOPICS)[:2]
+REAL_REFRESH = evidence_store.refresh_library  # the script test replaces the module's own
 
 
 def add_run(db, *, started_ago: timedelta, status: str, took=timedelta(minutes=2)) -> None:
     started = NOW - started_ago
     finished = None if status == evidence_store.RUN_RUNNING else started + took
-    db.add(RefreshRun(started_at=started, finished_at=finished, status=status, topics={}, errors=[]))
+    db.add(RefreshRun(started_at=started, finished_at=finished, status=status, topics={}, errors=[], capped=[]))
     db.commit()
 
 
-class FakeRefresh:
-    """Stands in for evidence_store.refresh_library."""
+def record(pmid) -> dict:
+    return {
+        "pmid": str(pmid), "title": f"Meta-analysis {pmid}.", "journal": "Sports medicine", "year": 2026,
+        "published": "2026-11-20", "publication_types": ["Meta-Analysis"], "doi": None,
+        "url": f"https://pubmed.ncbi.nlm.nih.gov/{pmid}/", "retracted": False, "expression_of_concern": False,
+    }
 
-    def __init__(self, status=evidence_store.RUN_OK, error=None):
-        self.status, self.error = status, error
-        self.calls = 0
 
-    def __call__(self, db) -> RefreshRun:
-        self.calls += 1
-        if self.error:
-            raise self.error
-        topics = {"fibre": {"found": 3, "accepted": 2, "rejected": 1}} if self.status != evidence_store.RUN_FAILED else {}
-        run = RefreshRun(started_at=NOW, finished_at=NOW, status=self.status, topics=topics, errors=[], retracted=1)
-        db.add(run)
-        db.commit()
-        return run
+class FakePubMed:
+    """Stands in for PubMed under the real refresh: `by_topic` maps a topic to records or an exception."""
+
+    def __init__(self, by_topic=None):
+        self.by_topic = by_topic or {FIRST: [record(1), record(2)]}
+        self.searches: list[str] = []
+
+    def search(self, topic, *, days):
+        self.searches.append(topic)
+        found = self.by_topic.get(topic, [])
+        if isinstance(found, Exception):
+            raise found
+        return found
+
+    @property
+    def refresh(self):
+        return functools.partial(REAL_REFRESH, search=self.search, fetch=lambda pmids: [])
+
+
+class Clock:
+    def __init__(self):
+        self.now = NOW
+
+    def __call__(self) -> datetime:
+        return self.now
+
+
+@pytest.fixture(autouse=True)
+def clock(monkeypatch):
+    clock = Clock()
+    monkeypatch.setattr(evidence_store, "utcnow", clock)
+    return clock
 
 
 @pytest.fixture
@@ -43,26 +72,31 @@ def switched_on(monkeypatch):
     monkeypatch.setenv(scheduler.SWITCH, "on")
 
 
-def run_if_due(session_factory, refresh):
-    return scheduler.run_if_due(session_factory=session_factory, refresh=refresh, now=lambda: NOW)
+def run_if_due(session_factory, pubmed):
+    return scheduler.run_if_due(session_factory=session_factory, refresh=pubmed.refresh)
 
 
 # --- is a refresh due? -------------------------------------------------------------------------------
 @pytest.mark.parametrize("runs, due", [
     ([], True),
     ([(timedelta(days=6), "ok")], False),
-    ([(timedelta(days=6), "partial")], False),
     ([(timedelta(days=8), "ok")], True),
-    ([(timedelta(days=30), "ok"), (timedelta(days=8), "partial")], True),
-    # No network: tried an hour ago, so wait; tried seven hours ago, so try again.
+    # Only a run in which everything worked starts the week's wait. One where a topic failed is
+    # tried again after the short interval, like one with no network at all.
+    ([(timedelta(days=6), "partial")], True),
+    ([(timedelta(hours=1), "partial")], False),
+    ([(timedelta(hours=7), "partial")], True),
     ([(timedelta(hours=1), "failed")], False),
     ([(timedelta(hours=7), "failed")], True),
     ([(timedelta(days=8), "ok"), (timedelta(hours=1), "failed")], False),
-    # Another process started one that has not finished (or died halfway).
+    ([(timedelta(days=30), "ok"), (timedelta(days=8), "partial")], True),
+    # A run someone else started and has not finished.
     ([(timedelta(hours=1), "running")], False),
-    ([(timedelta(hours=7), "running")], True),
+    # The clock went backwards: a run "in the future" must not hold refreshes off until it is reached.
+    ([(-timedelta(days=30), "ok")], True),
+    ([(-timedelta(days=30), "failed")], True),
 ])
-def test_a_refresh_is_due_a_week_after_the_last_success_and_not_right_after_an_attempt(session_factory, runs, due):
+def test_a_refresh_is_due_a_week_after_the_last_complete_run_and_not_right_after_an_attempt(session_factory, runs, due):
     with session_factory() as db:
         for started_ago, status in runs:
             add_run(db, started_ago=started_ago, status=status)
@@ -77,9 +111,9 @@ def test_tests_run_with_the_refresh_switched_off():
 @pytest.mark.parametrize("value", ["off", "OFF", " 0 ", "false", "no"])
 def test_switched_off_means_nothing_runs(session_factory, monkeypatch, value):
     monkeypatch.setenv(scheduler.SWITCH, value)
-    refresh = FakeRefresh()
-    assert run_if_due(session_factory, refresh) == scheduler.OFF
-    assert refresh.calls == 0
+    pubmed = FakePubMed()
+    assert run_if_due(session_factory, pubmed) == scheduler.OFF
+    assert pubmed.searches == []
 
 
 def test_it_is_on_unless_switched_off(monkeypatch):
@@ -88,53 +122,89 @@ def test_it_is_on_unless_switched_off(monkeypatch):
 
 
 def test_a_due_refresh_runs_once_with_its_own_session(session_factory, switched_on, caplog):
-    refresh = FakeRefresh()
+    pubmed = FakePubMed()
     with caplog.at_level("INFO", logger="evidence_scheduler"):
-        assert run_if_due(session_factory, refresh) == scheduler.REFRESHED
-    assert "2 papers added, 1 marked retracted" in caplog.text
+        assert run_if_due(session_factory, pubmed) == scheduler.REFRESHED
+    assert "2 papers added, 0 marked retracted" in caplog.text
+    assert [r.levelname for r in caplog.records] == ["INFO"]
     # The run it just recorded means the next check has nothing to do.
-    assert run_if_due(session_factory, refresh) == scheduler.NOT_DUE
-    assert refresh.calls == 1
+    assert run_if_due(session_factory, pubmed) == scheduler.NOT_DUE
+    assert pubmed.searches == list(evidence.TOPICS)
+    with session_factory() as db:
+        assert db.query(Paper).count() == 2 and db.query(RefreshRun).count() == 1
 
 
-def test_nothing_runs_while_another_refresh_is_running(session_factory, switched_on):
-    refresh = FakeRefresh()
-    with scheduler._one_at_a_time:
-        assert run_if_due(session_factory, refresh) == scheduler.ALREADY_RUNNING
-    assert refresh.calls == 0
-    assert run_if_due(session_factory, refresh) == scheduler.REFRESHED  # the lock was given back
+def test_nothing_runs_while_a_refresh_is_live_anywhere(session_factory, switched_on):
+    with session_factory() as db:
+        add_run(db, started_ago=timedelta(minutes=5), status=evidence_store.RUN_RUNNING)
+    pubmed = FakePubMed()
+    assert run_if_due(session_factory, pubmed) == scheduler.ALREADY_RUNNING
+    assert pubmed.searches == []
 
 
 def test_two_callers_at_the_same_moment_start_one_refresh(session_factory, switched_on):
     outcomes = []
+    second = FakePubMed()
 
-    def refresh_that_is_called_again_midway(db):
-        outcomes.append(run_if_due(session_factory, FakeRefresh()))
-        return FakeRefresh()(db)
+    def search_during_which_someone_else_asks(topic, *, days):
+        if topic == FIRST:
+            outcomes.append(run_if_due(session_factory, second))
+        return []
 
-    outcomes.append(run_if_due(session_factory, refresh_that_is_called_again_midway))
-    assert outcomes == [scheduler.ALREADY_RUNNING, scheduler.REFRESHED]
+    refresh = functools.partial(evidence_store.refresh_library, search=search_during_which_someone_else_asks, fetch=lambda pmids: [])
+    outcomes.append(scheduler.run_if_due(session_factory=session_factory, refresh=refresh))
+    assert outcomes == [scheduler.ALREADY_RUNNING, scheduler.REFRESHED] and second.searches == []
 
 
-def test_no_network_is_skipped_quietly_and_tried_again_later(session_factory, switched_on, caplog):
-    refresh = FakeRefresh(status=evidence_store.RUN_FAILED)
+def test_no_network_is_recorded_warned_about_once_and_tried_again_later(session_factory, switched_on, caplog, clock):
+    down = EvidenceSourceError("NCBI esearch.fcgi failed: ConnectError")
+    pubmed = FakePubMed(dict.fromkeys(evidence.TOPICS, down))
     with caplog.at_level("INFO", logger="evidence_scheduler"):
-        assert run_if_due(session_factory, refresh) == scheduler.UNREACHABLE
-    assert [r.levelname for r in caplog.records] == ["INFO"]
-    assert run_if_due(session_factory, refresh) == scheduler.NOT_DUE
+        assert run_if_due(session_factory, pubmed) == scheduler.FAILED
+    assert [r.levelname for r in caplog.records] == ["WARNING"]
+    assert "Evidence refresh failed" in caplog.text and "ConnectError" in caplog.text
+    assert run_if_due(session_factory, pubmed) == scheduler.NOT_DUE
+    clock.now = NOW + timedelta(hours=7)
+    assert run_if_due(session_factory, pubmed) == scheduler.FAILED
+
+
+def test_a_run_where_one_topic_failed_is_warned_about_and_retried_after_hours_not_a_week(session_factory, switched_on, caplog, clock):
+    pubmed = FakePubMed({FIRST: [record(1)], SECOND: EvidenceSourceError("NCBI esearch.fcgi failed: timeout")})
+    with caplog.at_level("INFO", logger="evidence_scheduler"):
+        assert run_if_due(session_factory, pubmed) == scheduler.INCOMPLETE
+    assert [r.levelname for r in caplog.records] == ["WARNING"]
+    assert "Evidence refresh partial" in caplog.text and f"{SECOND}: NCBI esearch.fcgi failed: timeout" in caplog.text
+    clock.now = NOW + timedelta(hours=5)
+    assert run_if_due(session_factory, pubmed) == scheduler.NOT_DUE
+    clock.now = NOW + timedelta(hours=7)
+    pubmed.by_topic = {FIRST: [record(1)]}
+    assert run_if_due(session_factory, pubmed) == scheduler.REFRESHED
+    # Now that everything worked, the week's wait starts.
+    clock.now = NOW + timedelta(days=6)
+    assert run_if_due(session_factory, pubmed) == scheduler.NOT_DUE
+    clock.now = NOW + timedelta(days=8)
+    assert run_if_due(session_factory, pubmed) == scheduler.REFRESHED
+
+
+def test_a_search_cut_short_by_the_result_cap_is_warned_about(session_factory, switched_on, caplog):
+    cut_short = evidence.SearchResults([record(1)])
+    cut_short.truncated = True
+    with caplog.at_level("WARNING", logger="evidence_scheduler"):
+        assert run_if_due(session_factory, FakePubMed({SECOND: cut_short})) == scheduler.REFRESHED
+    assert "result cap" in caplog.text and SECOND in caplog.text
 
 
 def test_a_crash_in_the_refresh_is_logged_and_never_raised(session_factory, switched_on, caplog):
-    refresh = FakeRefresh(error=RuntimeError("database is locked"))
-    assert run_if_due(session_factory, refresh) == scheduler.ERROR
+    def refresh(db, *, is_due):
+        raise RuntimeError("database is locked")
+
+    assert scheduler.run_if_due(session_factory=session_factory, refresh=refresh) == scheduler.ERROR
     assert "Evidence refresh failed" in caplog.text
-    assert not scheduler._one_at_a_time.locked()
 
 
 def test_the_app_database_is_used_when_no_session_factory_is_given(session_factory, switched_on, monkeypatch):
     monkeypatch.setattr(scheduler.database, "SessionLocal", session_factory)
-    refresh = FakeRefresh()
-    assert scheduler.run_if_due(refresh=refresh, now=lambda: NOW) == scheduler.REFRESHED
+    assert scheduler.run_if_due(refresh=FakePubMed().refresh) == scheduler.REFRESHED
 
 
 # --- the background thread ---------------------------------------------------------------------------
@@ -199,29 +269,54 @@ def test_the_app_starts_the_check_on_startup_and_stops_it_on_shutdown(monkeypatc
 
 
 # --- running it by hand ------------------------------------------------------------------------------
-def load_script():
+@pytest.fixture
+def script(session_factory, monkeypatch):
+    """scripts/refresh_evidence.py wired to the test database and a fake PubMed (`script.pubmed`)."""
     path = Path(scheduler.__file__).parent / "scripts" / "refresh_evidence.py"
     spec = importlib.util.spec_from_file_location("refresh_evidence", path)
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
+    module.upgraded = []
+    module.pubmed = FakePubMed({FIRST: [record(1)], SECOND: EvidenceSourceError("NCBI esearch.fcgi failed: timeout")})
+    monkeypatch.setattr(module.migrate, "upgrade", module.upgraded.append)
+    monkeypatch.setattr(module.database, "SessionLocal", session_factory)
+    monkeypatch.setattr(module.evidence_store, "refresh_library", lambda db, *, is_due: module.pubmed.refresh(db, is_due=is_due))
     return module
 
 
-@pytest.mark.parametrize("status, exit_code", [(evidence_store.RUN_OK, 0), (evidence_store.RUN_FAILED, 1)])
-def test_the_script_runs_one_refresh_and_reports_it(session_factory, monkeypatch, capsys, status, exit_code):
-    script = load_script()
-    upgraded = []
-    monkeypatch.setattr(script.migrate, "upgrade", upgraded.append)
-    monkeypatch.setattr(script.database, "SessionLocal", session_factory)
-
-    def refresh(db):
-        run = FakeRefresh(status=status)(db)
-        run.errors = ["hydration: NCBI esearch.fcgi failed: timeout"]
-        return run
-
-    monkeypatch.setattr(script.evidence_store, "refresh_library", refresh)
-    assert script.main() == exit_code
+def test_the_script_runs_one_refresh_and_reports_it(script, capsys):
+    assert script.main([]) == 0
     printed = capsys.readouterr().out
-    assert len(upgraded) == 1
-    assert "FAILED hydration: NCBI esearch.fcgi failed: timeout" in printed
-    assert ("fibre: 3 found, 2 accepted, 1 turned away" in printed) == (status == evidence_store.RUN_OK)
+    assert len(script.upgraded) == 1
+    assert f"{FIRST}: 1 found, 1 accepted, 0 turned away" in printed
+    assert f"FAILED {SECOND}: NCBI esearch.fcgi failed: timeout" in printed
+    assert "partial: 0 stored papers re-checked, 0 marked retracted, 0 not found" in printed
+
+
+def test_the_script_waits_until_a_refresh_is_due_unless_forced(script, capsys):
+    script.pubmed.by_topic = {FIRST: [record(1)]}
+    assert script.main([]) == 0
+    assert script.main([]) == 0
+    assert "No refresh is due yet; use --force to run one now." in capsys.readouterr().out
+    assert script.pubmed.searches == list(evidence.TOPICS)
+    assert script.main(["--force"]) == 0
+    assert "ok: " in capsys.readouterr().out
+    assert script.pubmed.searches == list(evidence.TOPICS) * 2
+
+
+def test_forcing_the_script_still_does_not_overlap_a_live_refresh(script, session_factory, capsys):
+    with session_factory() as db:
+        add_run(db, started_ago=timedelta(minutes=5), status=evidence_store.RUN_RUNNING)
+    assert script.main(["--force"]) == 0
+    assert "A refresh is already running; nothing was started." in capsys.readouterr().out
+    assert script.pubmed.searches == []
+
+
+def test_the_script_fails_when_nothing_could_be_searched_and_names_capped_topics(script, capsys):
+    script.pubmed.by_topic = dict.fromkeys(evidence.TOPICS, EvidenceSourceError("down"))
+    assert script.main(["--force"]) == 1
+    cut_short = evidence.SearchResults([record(1)])
+    cut_short.truncated = True
+    script.pubmed.by_topic = {FIRST: cut_short}
+    assert script.main(["--force"]) == 0
+    assert f"{FIRST}: 1 found, 1 accepted, 0 turned away (stopped at the result cap)" in capsys.readouterr().out
