@@ -6,6 +6,7 @@ import DailyLog from './components/DailyLog'
 import DayNav from './components/DayNav'
 import FoodSearch from './components/FoodSearch'
 import ProfileForm from './components/ProfileForm'
+import Recipes from './components/Recipes'
 import SignIn from './components/SignIn'
 import Targets from './components/Targets'
 import WeightLog from './components/WeightLog'
@@ -143,7 +144,7 @@ export default function App() {
         <h1>Fuel<span>log</span></h1>
         {status === 'ready' && (
           <nav aria-label="Sections" className="tabs">
-            {[['today', 'Today'], ['progress', 'Progress'], ['profile', 'Targets'], ['account', 'Account']].map(([k, l]) => (
+            {[['today', 'Today'], ['recipes', 'Recipes'], ['progress', 'Progress'], ['profile', 'Targets'], ['account', 'Account']].map(([k, l]) => (
               <button key={k} type="button" aria-pressed={tab === k} onClick={() => setTab(k)}>{l}</button>
             ))}
           </nav>
@@ -173,6 +174,8 @@ export default function App() {
           </aside>
         </div>
       )}
+
+      {status === 'ready' && tab === 'recipes' && <Recipes today={todayDate} onLogged={refreshLog} />}
 
       {status === 'ready' && tab === 'progress' && <Charts units={units} refreshKey={refreshKey} />}
 
