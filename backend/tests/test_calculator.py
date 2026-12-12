@@ -75,11 +75,67 @@ def test_no_floor_note_when_the_rounded_numbers_already_match(monkeypatch):
     assert "safety minimum" not in t["weekly_change_kg"]["why"]
 
 
-def test_why_says_when_carbs_were_clamped_to_zero():
-    heavy = calculate_targets(sex="female", age=40, height_cm=165, weight_kg=150, activity="sedentary", goal="cut", pace="aggressive")
-    assert heavy["carbs"]["value"] == 0
-    assert "carbs are 0" in heavy["carbs"]["why"]
+HEAVY = {"sex": "female", "age": 40, "height_cm": 165, "weight_kg": 150, "activity": "sedentary", "goal": "cut", "pace": "aggressive"}
+
+
+def macro_kcal(targets):
+    return targets["protein"]["value"] * 4 + targets["carbs"]["value"] * 4 + targets["fat"]["value"] * 9
+
+
+def test_protein_and_water_count_weight_only_up_to_bmi_25():
+    t = calculate_targets(**HEAVY)
+    reference_kg = 25 * 1.65 ** 2  # 68 kg, not 150
+    assert t["protein"]["value"] == round(reference_kg * 2.2)
+    assert t["water"]["value"] == round(reference_kg * 35 / 1000, 1)
+    assert "For you that is 68 kg" in t["protein"]["why"]
+    # Used to be 330 g of protein against a 1200 kcal target, 444 kcal over.
+    assert macro_kcal(t) == pytest.approx(t["calories"]["value"], abs=10)
+    # At or under BMI 25 nothing changes.
+    assert "For you that is" not in calculate_targets(**BASE, goal="cut")["protein"]["why"]
+
+
+def test_protein_gives_way_so_macros_never_exceed_calories():
+    # Very tall, very old, sedentary: a large reference weight against a small calorie target.
+    t = calculate_targets(sex="female", age=100, height_cm=250, weight_kg=160, activity="sedentary", goal="cut", pace="aggressive")
+    assert t["carbs"]["value"] == 0
+    assert "carbs are 0" in t["carbs"]["why"]
+    assert "Lowered here" in t["protein"]["why"]
+    assert macro_kcal(t) == pytest.approx(t["calories"]["value"], abs=10)
     assert "carbs are 0" not in calculate_targets(**BASE, goal="cut")["carbs"]["why"]
+
+
+def test_carbs_are_never_negative_zero():
+    t = calculate_targets(sex="female", age=100, height_cm=241, weight_kg=200, activity="sedentary", goal="cut", pace="aggressive")
+    assert str(t["carbs"]["value"]) == "0.0"
+
+
+TEEN = {"sex": "male", "age": 16, "height_cm": 170, "weight_kg": 60, "activity": "moderate"}
+
+
+@pytest.mark.parametrize("age", [13, 16, 17])
+def test_under_18_never_gets_a_deficit(age):
+    for pace in ("slow", "moderate", "aggressive"):
+        t = calculate_targets(**{**TEEN, "age": age}, goal="cut", pace=pace)
+        assert t["calories"]["value"] == t["tdee"]["value"]
+        assert t["weekly_change_kg"]["value"] == 0
+        assert "does not set weight-loss targets under 18" in t["calories"]["why"]
+        assert t["protein"]["value"] == round(60 * 1.8)  # maintenance protein, not the cut value
+
+
+def test_under_18_bulk_always_uses_the_slow_pace():
+    slow = calculate_targets(**TEEN, goal="bulk", pace="slow")
+    aggressive = calculate_targets(**TEEN, goal="bulk", pace="aggressive")
+    assert aggressive["calories"]["value"] == slow["calories"]["value"]
+    assert "gentlest pace" in aggressive["calories"]["why"]
+    assert "gentlest pace" not in slow["calories"]["why"]  # nothing was changed, so nothing to announce
+    assert "rough estimate while you are still growing" in aggressive["tdee"]["why"]
+
+
+def test_adults_are_not_affected_by_the_under_18_rules():
+    adult = calculate_targets(**{**TEEN, "age": 18}, goal="cut", pace="aggressive")
+    assert adult["calories"]["value"] < adult["tdee"]["value"]
+    assert "under 18" not in adult["calories"]["why"].lower()
+    assert "still growing" not in adult["tdee"]["why"]
 
 
 def test_macros_add_up_to_calories():
