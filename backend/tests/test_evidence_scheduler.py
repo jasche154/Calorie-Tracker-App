@@ -187,16 +187,16 @@ def test_a_run_where_one_topic_failed_is_warned_about_and_retried_after_hours_no
     assert run_if_due(session_factory, pubmed) == scheduler.REFRESHED
 
 
-def test_a_search_cut_short_by_the_result_cap_is_warned_about_and_retried_soon(session_factory, switched_on, caplog, clock):
+def test_a_search_cut_short_by_the_result_cap_is_warned_about_but_not_retried_early(session_factory, switched_on, caplog, clock):
     cut_short = evidence.SearchResults([record(1)])
     cut_short.truncated = True
     pubmed = FakePubMed({SECOND: cut_short})
     with caplog.at_level("WARNING", logger="evidence_scheduler"):
-        assert run_if_due(session_factory, pubmed) == scheduler.INCOMPLETE
+        assert run_if_due(session_factory, pubmed) == scheduler.REFRESHED
     assert "result cap" in caplog.text and SECOND in caplog.text
-    # It did not read everything, so it is tried again after hours, not after a week.
+    # Trying again after hours would read the same first results again: it waits the week.
     clock.now = NOW + timedelta(hours=7)
-    assert run_if_due(session_factory, pubmed) == scheduler.INCOMPLETE
+    assert run_if_due(session_factory, pubmed) == scheduler.NOT_DUE
 
 
 def test_a_crash_in_the_refresh_is_logged_and_never_raised(session_factory, switched_on, caplog):

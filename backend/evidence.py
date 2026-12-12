@@ -258,8 +258,8 @@ def fetch_papers(pmids: Iterable[str | int]) -> LookedUp:
     """Current metadata for known PMIDs, e.g. to spot a stored paper that was later retracted.
 
     A PMID is left out of the result, and not listed as `unanswered`, only when NCBI says it has no
-    such record: that one is known to be gone. An id NCBI gives any other error for is `unanswered`.
-    An answer that silently skips an id raises: a glitch must not pass for "this paper no longer exists".
+    such record: that one is known to be gone. An id NCBI gives any other error for, or skips, is
+    `unanswered`; an answer with nothing in it raises. A glitch never passes for "this paper is gone".
     Raises EvidenceSourceError on network or malformed-response failures, ValueError on a non-numeric id.
     """
     ids = _clean_pmids(pmids)
@@ -285,10 +285,11 @@ def fetch_papers(pmids: Iterable[str | int]) -> LookedUp:
         except (KeyError, TypeError, AttributeError) as exc:
             raise EvidenceSourceError(f"NCBI esummary response had an unexpected shape: {exc!r}") from exc
         left_out = set(batch) - {paper["pmid"] for paper in found} - set(errors)
-        if left_out:
+        if left_out == set(batch):
+            # Nothing at all came back: that is a broken answer, not a statement about any paper.
             raise EvidenceSourceError(f"NCBI esummary left out {len(left_out)} of the {len(batch)} ids asked for")
-        # One id NCBI cannot answer for just now must not sink the other papers in the batch.
-        passing = {uid for uid, error in errors.items() if not error.startswith(UNKNOWN_DOCUMENT_MESSAGE)}
+        # One id NCBI cannot answer for (an error for it, or no entry) must not sink the rest of the batch.
+        passing = left_out | {uid for uid, error in errors.items() if not error.startswith(UNKNOWN_DOCUMENT_MESSAGE)}
         # Only ids that were asked for are written to the log, never text from the answer.
         if passing:
             logger.warning("NCBI could not answer for PMIDs %s", sorted(passing & set(batch)))

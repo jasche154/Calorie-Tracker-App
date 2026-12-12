@@ -259,13 +259,14 @@ def test_a_refresh_that_could_not_check_every_topic_does_not_count_as_the_last_u
     assert status["last_refreshed_at"] == complete.isoformat() + "Z"
 
 
-def test_status_names_topics_whose_search_was_cut_short_and_does_not_call_that_up_to_date(client, session_factory):
+def test_status_names_topics_whose_search_was_cut_short(client, session_factory):
     cut_short = evidence.SearchResults([record(1)])
     cut_short.truncated = True
     fill_library(session_factory, {SECOND: cut_short})
     status = client.get("/api/evidence/status").json()
     assert (status["capped_topics"], status["failing_topics"]) == ([SECOND], [])
-    assert (status["last_attempt_status"], status["last_refreshed_at"], status["papers"]) == ("partial", None, 1)
+    assert (status["last_attempt_status"], status["papers"]) == ("ok", 1)
+    assert status["last_refreshed_at"] is not None  # a finished update: it is not tried again early
 
 
 def test_a_retry_that_is_still_running_does_not_hide_what_the_last_attempt_found(client, session_factory):

@@ -123,8 +123,7 @@ export default function Evidence() {
     return () => { isCurrent = false }
   }, [])
 
-  // Not searched at all, or searched but with more results than one search reads.
-  const unchecked = status ? [...status.failing_topics, ...status.capped_topics] : []
+  const named = (topics) => topics.map((t) => plain(TOPICS, t)).join(', ')
 
   return (
     <section className="card evidence" aria-labelledby="evidence-heading">
@@ -149,8 +148,13 @@ export default function Evidence() {
           {UNFINISHED.includes(status.last_attempt_status) && (
             <p className="muted small">
               Some topics could not be checked on the last update
-              {unchecked.length > 0 && ` (${unchecked.map((t) => plain(TOPICS, t)).join(', ')})`}.
+              {status.failing_topics.length > 0 && ` (${named(status.failing_topics)})`}.
               The app will try again by itself.
+            </p>
+          )}
+          {status.capped_topics.length > 0 && (
+            <p className="muted small">
+              More papers matched than one update reads for: {named(status.capped_topics)}. The rest were left out.
             </p>
           )}
 

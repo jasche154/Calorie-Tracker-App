@@ -57,13 +57,15 @@ text) and refreshes it by itself. Nobody has to run anything:
   never holds the next one off; its row is closed as failed by the next run.
 - Every run is a row in `refresh_runs`, closed on every way out (Ctrl-C included): per-topic counts,
   errors, papers re-checked, retracted and not found, and any topic whose search stopped at the
-  1000-result cap. A failed topic does not stop the others. A run with a failed or a capped topic
-  is partial: it is logged as a warning with its errors and tried again after 6 hours.
+  1000-result cap. A failed topic does not stop the others. A run with a failed topic is partial:
+  it is logged as a warning with its errors and tried again after 6 hours. A capped topic does not
+  make a run partial (trying again would read the same first 1,000 results); it is logged and reported.
   `GET /api/evidence/status` reports the last finished attempt, its status, the topics it could
   not search (`failing_topics`) and those it could not read to the end (`capped_topics`), next to
   `last_refreshed_at`, which only moves when everything worked.
 - A stored paper leaves the library as "gone" only when PubMed says it has no such record, three
-  runs in a row. A lookup that fails, or answers for fewer papers than were asked for, is an error
+  runs in a row. A paper PubMed gives another error for, or leaves out of an answer, is left as it
+  is and re-checked later. A lookup that fails, or answers for none of the papers asked for, is an error
   in the run and counts towards nothing.
 - "Screened" means checked by rule for type and status (a guideline, meta-analysis or systematic
   review, in a journal, about people, not retracted). The app does not read or judge findings, and

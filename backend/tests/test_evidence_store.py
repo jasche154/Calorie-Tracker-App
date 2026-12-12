@@ -9,6 +9,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import sessionmaker
 
 import evidence
+import evidence_scheduler
 import evidence_store
 from database import Base, enable_foreign_keys
 from evidence import EvidenceSourceError
@@ -635,20 +636,11 @@ def test_a_paper_another_writer_stored_first_is_updated_not_a_crash(two_sessions
     ([(timedelta(days=45), "ok")], 45 + 23),  # a long gap: back to the last complete run, plus the margin
     ([(timedelta(days=45), "ok"), (timedelta(days=1), "partial"), (timedelta(hours=7), "failed")], 45 + 23),
     ([(timedelta(days=800), "ok")], 365),
-    # A run that was only cut short by the result cap searched up to its start: the window does not
-    # keep growing (and being capped again) because of it. One with a failed topic does not count.
-    ([(timedelta(days=200), "ok"), (timedelta(days=40), "capped")], 40 + 23),
     ([(-timedelta(days=3), "ok")], 30),  # the clock was set back
 ])
 def test_the_search_reaches_back_to_the_last_complete_run(db, runs, days):
     for started_ago, status in runs:
-        if status == "capped":
-            add_run(db, started_ago=started_ago, status="partial").capped = [FIRST]
-        elif status == "partial":
-            add_run(db, started_ago=started_ago, status=status).errors = [f"{FIRST}: timeout"]
-        else:
-            add_run(db, started_ago=started_ago, status=status)
-    db.commit()
+        add_run(db, started_ago=started_ago, status=status)
     pubmed = FakePubMed()
     refresh(db, pubmed)
     assert {searched for _, searched in pubmed.searches} == {days}
@@ -658,11 +650,29 @@ def test_a_search_cut_short_by_the_result_cap_is_recorded_in_the_run(db):
     cut_short = evidence.SearchResults([record(1)])
     cut_short.truncated = True
     run = refresh_library(db, search=lambda topic, *, days: cut_short if topic == SECOND else [], fetch=lambda pmids: [])
-    # Not complete: papers were left unread, so it must not start the week's wait or pass for "up to date".
-    assert (run.capped, run.status, run.errors) == ([SECOND], evidence_store.RUN_PARTIAL, [])
+    # Reported, but a finished run: trying again would only read the same first results again.
+    assert (run.capped, run.status, run.errors) == ([SECOND], evidence_store.RUN_OK, [])
     status = evidence_store.library_status(db)
-    assert (status["capped_topics"], status["failing_topics"], status["last_refreshed_at"]) == ([SECOND], [], None)
+    assert (status["capped_topics"], status["failing_topics"]) == ([SECOND], [])
+    assert status["last_refreshed_at"] == run.finished_at
     assert stored(db, 1).status == ACCEPTED  # what was read is kept
+
+
+def test_a_topic_that_is_always_cut_short_neither_widens_the_search_nor_brings_the_next_run_forward(db, clock):
+    cut_short = evidence.SearchResults([record(1)])
+    cut_short.truncated = True
+    windows = []
+
+    def search(topic, *, days):
+        windows.append(days)
+        return cut_short if topic == SECOND else []
+
+    for _ in range(3):
+        run = refresh_library(db, search=search, fetch=lambda pmids: [record(1)])
+        assert (run.status, run.capped) == (evidence_store.RUN_OK, [SECOND])
+        clock.now += timedelta(days=7)
+    assert set(windows) == {30}
+    assert not evidence_scheduler.is_due(db, run.started_at + timedelta(hours=7))
 
 
 # --- what is stored is ours, not whatever the source sent --------------------------------------------

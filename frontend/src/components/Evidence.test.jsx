@@ -73,14 +73,15 @@ it('lists papers with links, when it was last updated, and why others were turne
 it('says calmly when the last update could not check every topic', async () => {
   vi.spyOn(api, 'getEvidenceStatus').mockResolvedValue({
     ...FULL_STATUS, last_refreshed_at: '2026-12-05T12:00:00Z', last_attempt_at: '2026-12-11T12:00:00Z', last_attempt_status: 'partial',
-    failing_topics: ['fibre'], capped_topics: ['brand_new_topic'], // one not searched, one cut short
+    failing_topics: ['fibre'], capped_topics: ['brand_new_topic'], // one not searched, one cut short at the result cap
   })
   servePapers([])
   const { unmount } = render(<Evidence />)
   // "Last updated" is still the last complete update, not the attempt that fell short.
   expect(await screen.findByText(/Last updated (5 Dec|Dec 5,) 2026/)).toBeInTheDocument()
   const note = screen.getByText(/Some topics could not be checked on the last update/)
-  expect(note).toHaveTextContent('Some topics could not be checked on the last update (Fiber, brand new topic). The app will try again by itself.')
+  expect(note).toHaveTextContent('Some topics could not be checked on the last update (Fiber). The app will try again by itself.')
+  expect(screen.getByText('More papers matched than one update reads for: brand new topic. The rest were left out.')).toBeInTheDocument()
   expect(screen.queryByRole('alert')).not.toBeInTheDocument()
   unmount()
 

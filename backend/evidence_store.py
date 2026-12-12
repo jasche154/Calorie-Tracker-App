@@ -154,20 +154,8 @@ def _store_topic(db: Session, topic: str, records: list[dict], now: datetime) ->
     return stored
 
 
-# How many finished runs to look through for the last one that searched every topic.
-RUNS_LOOKED_BACK = 50
-
-
 def _search_days(db: Session, now: datetime) -> int:
-    # A run whose only shortfall was the result cap still searched up to its start. Counting it
-    # here keeps a capped topic from widening the window, and so being capped again, run after run.
-    searched = (
-        db.query(RefreshRun.started_at, RefreshRun.errors)
-        .filter(RefreshRun.status.in_((RUN_OK, RUN_PARTIAL)))
-        .order_by(RefreshRun.started_at.desc())
-        .limit(RUNS_LOOKED_BACK)
-    )
-    last_complete = next((started_at for started_at, errors in searched if not errors), None)
+    last_complete = db.query(func.max(RefreshRun.started_at)).filter(RefreshRun.status == RUN_OK).scalar()
     if last_complete is None or last_complete > now:
         return MIN_SEARCH_DAYS
     return min(max((now - last_complete).days + SEARCH_MARGIN_DAYS, MIN_SEARCH_DAYS), MAX_SEARCH_DAYS)
@@ -327,9 +315,10 @@ def refresh_library(
         try:
             _search_topics(db, search, now, tally)
             _recheck_accepted(db, fetch, now, tally)
-            # A capped search left papers unread: not complete, so it is searched again soon.
-            is_complete = not tally.errors and not tally.capped
-            status = RUN_FAILED if not tally.topics else RUN_OK if is_complete else RUN_PARTIAL
+            # A search that stopped at the result cap is still a finished search: it is reported
+            # (run.capped, the status page) but not retried, because retrying reads the same first
+            # 1,000 results again, every 6 hours, for as long as the topic is that busy.
+            status = RUN_FAILED if not tally.topics else RUN_PARTIAL if tally.errors else RUN_OK
             return _finish(db, run_id, tally, status)
         except BaseException as exc:
             tally.errors.append(f"refresh: {_describe(exc)}")

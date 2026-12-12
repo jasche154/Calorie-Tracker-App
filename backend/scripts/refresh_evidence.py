@@ -42,7 +42,10 @@ def main(argv: list[str] | None = None) -> int:
         except (OperationalError, sqlite3.Error) as exc:
             # Typically "database is locked": the app was writing at that moment. sqlite3.Error is
             # what the refresh lock's own file raises (for example a folder that cannot be written to).
-            print(f"The database could not be written to, so nothing was refreshed ({getattr(exc, 'orig', exc)}). Try again in a moment.")
+            reason = str(getattr(exc, "orig", exc))
+            # Only a lock passes by itself; a folder that cannot be written to does not.
+            retry = " Try again in a moment." if "locked" in reason else ""
+            print(f"The database could not be written to, so nothing was refreshed ({reason}).{retry}")
             return 1
         for topic, counts in run.topics.items():
             capped = " (stopped at the result cap)" if topic in run.capped else ""
