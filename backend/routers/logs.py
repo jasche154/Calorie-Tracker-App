@@ -85,7 +85,14 @@ def delete_weight(weight_id: int, db: Session = Depends(get_db)) -> None:
     entry = db.get(WeightEntry, weight_id)
     if entry is None:
         raise HTTPException(status_code=404, detail="Weight entry not found")
+    deleted_date = entry.date
     db.delete(entry)
+    db.flush()
+    # The profile follows the newest weigh-in, so removing that one falls back to the one before it.
+    latest = db.query(WeightEntry).order_by(WeightEntry.date.desc()).first()
+    profile = db.query(Profile).first()
+    if profile and latest and latest.date < deleted_date:
+        profile.weight_kg = latest.weight_kg
     db.commit()
 
 
