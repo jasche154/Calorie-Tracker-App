@@ -14,12 +14,13 @@ function toForm(profile, units) {
   if (!profile) {
     return { sex: 'male', age: '', feet: '', inches: '', height: '', weight: '', activity: 'moderate', goal: 'cut', pace: 'moderate' }
   }
-  const totalIn = profile.height_cm / CM_PER_IN
+  // Round to whole inches first: rounding the remainder alone turned 182 cm into "5 ft 12 in".
+  const totalIn = Math.round(profile.height_cm / CM_PER_IN)
   return {
     ...profile,
     feet: Math.floor(totalIn / 12),
-    inches: Math.round(totalIn % 12),
-    height: Math.round(profile.height_cm),
+    inches: totalIn % 12,
+    height: Math.round(profile.height_cm * 10) / 10,
     weight: Math.round((units === 'imperial' ? profile.weight_kg * LB_PER_KG : profile.weight_kg) * 10) / 10,
   }
 }
@@ -33,7 +34,8 @@ function toProfile(form, units) {
     sex: form.sex,
     age: Number(form.age),
     height_cm: Math.round(height_cm * 10) / 10,
-    weight_kg: Math.round(weight_kg * 10) / 10,
+    // 0.01 kg, like weigh-ins: at 0.1 kg a weight shown in lb changed when saved untouched (180 -> 179.9).
+    weight_kg: Math.round(weight_kg * 100) / 100,
     activity: form.activity,
     goal: form.goal,
     pace: form.pace,
@@ -53,9 +55,15 @@ export default function ProfileForm({ profile, units, setUnits, onSaved }) {
 
   const switchUnits = (next) => {
     if (next === units) return
-    const metricProfile = toProfile(form, units)
+    const converted = toForm({ ...form, ...toProfile(form, units) }, next)
+    const hasHeight = units === 'imperial' ? form.feet !== '' : form.height !== ''
     setUnits(next)
-    if (form.weight !== '') setForm({ ...form, ...toForm({ ...form, ...metricProfile }, next) })
+    // Convert only what was typed: an empty field stays empty instead of becoming 0.
+    setForm({
+      ...form,
+      ...(hasHeight && { feet: converted.feet, inches: converted.inches, height: converted.height }),
+      ...(form.weight !== '' && { weight: converted.weight }),
+    })
   }
 
   async function run(action) {
@@ -106,7 +114,7 @@ export default function ProfileForm({ profile, units, setUnits, onSaved }) {
           </div>
         ) : (
           <label>Height (cm)
-            <input type="number" min="100" max="250" required value={form.height} onChange={set('height')} />
+            <input type="number" step="0.1" min="100" max="250" required value={form.height} onChange={set('height')} />
           </label>
         )}
         <label>Weight ({units === 'imperial' ? 'lb' : 'kg'})
