@@ -21,7 +21,7 @@ def normalize_query(query: str) -> str:
 
 def name_pattern(query: str) -> str:
     """LIKE pattern for a name search, with the user's own % and _ taken literally."""
-    escaped = query.replace("\\", "\\\\").replace("%", "\%").replace("_", "\_")
+    escaped = query.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
     return f"%{escaped}%"
 
 
