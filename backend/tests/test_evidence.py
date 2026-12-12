@@ -263,6 +263,7 @@ def test_fetch_rejects_non_numeric_ids(monkeypatch):
     # 200 with a reduced id list because part of the query was not understood:
     {"search": {"esearchresult": {"idlist": [], "errorlist": {"phrasesnotfound": ["protien"], "fieldsnotfound": []}}}},
     {"search": {"esearchresult": {"idlist": ["1"], "errorlist": {"phrasesnotfound": [], "fieldsnotfound": ["ptt"]}}}},
+    {"search": {"esearchresult": {"idlist": [], "errorlist": ["x"]}}},
     {"search": ESEARCH, "summary": {"result": {"uids": ["²"], "²": {"uid": "²"}}}},
     {"search": ESEARCH, "summary": {"header": {}}},
     {"search": ESEARCH, "summary": {"result": {"uids": ["1"]}}},
@@ -294,10 +295,45 @@ def test_a_batch_of_ids_ncbi_does_not_know_is_left_out(monkeypatch, caplog):
     assert "no summary" in caplog.text
 
 
-def test_the_request_log_that_would_show_the_api_key_is_switched_off():
+def test_the_api_key_is_redacted_from_httpx_request_logs_at_any_level(caplog):
     import logging
 
-    assert logging.getLogger("httpx").getEffectiveLevel() >= logging.WARNING
+    url = "https://eutils.ncbi.nlm.nih.gov/entrez/eutils/esearch.fcgi?db=pubmed&api_key=s3cret-key&retmode=json"
+    with caplog.at_level("DEBUG", logger="httpx"):  # as if the app had turned request logging on
+        logging.getLogger("httpx").info('HTTP Request: %s %s "%s"', "GET", url, "HTTP/1.1 200 OK")
+    assert "s3cret-key" not in caplog.text
+    assert "api_key=REDACTED&retmode=json" in caplog.text
+
+
+def test_any_other_esummary_error_is_a_failure_not_an_empty_result(monkeypatch):
+    use(monkeypatch, summary={"esummaryresult": ["Invalid db name specified: pubmedx"]})
+    with pytest.raises(EvidenceSourceError, match="Invalid db name"):
+        fetch_papers(["1"])
+    use(monkeypatch, search=ESEARCH, summary={"esummaryresult": []})
+    with pytest.raises(EvidenceSourceError):
+        search_new_papers("protein_intake")
+
+
+def test_preview_script_keeps_going_past_a_failed_topic(monkeypatch, capsys):
+    import importlib.util
+    from pathlib import Path
+
+    spec = importlib.util.spec_from_file_location("preview", Path(evidence.__file__).parent / "scripts" / "preview_new_papers.py")
+    preview = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(preview)
+    first = next(iter(evidence.TOPICS))
+
+    def search(topic, *, days):
+        if topic == first:
+            raise EvidenceSourceError("timeout")
+        return []
+
+    monkeypatch.setattr(evidence, "search_new_papers", search)
+    monkeypatch.setattr(preview.sys, "argv", ["preview_new_papers.py"])
+    assert preview.main() == 1
+    printed = capsys.readouterr().out
+    assert f"{first}: FAILED: timeout" in printed
+    assert all(topic in printed for topic in evidence.TOPICS)
 
 
 def test_errors_never_carry_the_api_key(monkeypatch, caplog):

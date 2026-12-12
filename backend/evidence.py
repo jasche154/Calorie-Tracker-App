@@ -17,6 +17,7 @@ Paper record (the contract for the code that stores these):
 import html
 import logging
 import os
+import re
 import threading
 import time
 from collections.abc import Iterable
@@ -24,8 +25,20 @@ from collections.abc import Iterable
 import httpx
 
 logger = logging.getLogger(__name__)
-# httpx logs every request URL at INFO, and the NCBI api_key travels in the query string.
-logging.getLogger("httpx").setLevel(logging.WARNING)
+
+
+class _RedactApiKey(logging.Filter):
+    """httpx logs every request URL at INFO, and the NCBI api_key travels in the query string.
+    A filter keeps working when the application reconfigures log levels; a level would not."""
+
+    def filter(self, record: logging.LogRecord) -> bool:
+        record.msg = API_KEY_IN_URL.sub("api_key=REDACTED", record.getMessage())
+        record.args = None
+        return True
+
+
+API_KEY_IN_URL = re.compile(r"api_key=[^&\s]+")
+logging.getLogger("httpx").addFilter(_RedactApiKey())
 
 EUTILS_URL = "https://eutils.ncbi.nlm.nih.gov/entrez/eutils"
 PUBMED_URL = "https://pubmed.ncbi.nlm.nih.gov/{pmid}/"
@@ -37,6 +50,7 @@ REQUESTS_PER_SECOND = 3
 REQUESTS_PER_SECOND_WITH_KEY = 10
 DEFAULT_DAYS = 7
 MAX_RESULTS = 100  # per topic per search; a weekly window is far below this
+UNKNOWN_ID_MESSAGE = "Invalid uid"
 SUMMARY_BATCH_SIZE = 200  # ids per esummary GET, keeps the URL well under server limits
 
 # Topic key -> PubMed query. The main concept must be in the title (a word anywhere in the abstract
@@ -142,7 +156,7 @@ def _request(endpoint: str, params: dict) -> dict:
         detail = f"{type(exc).__name__}" + (f" (HTTP {status})" if status else "")
         logger.warning("NCBI %s failed: %s", endpoint, detail)
         # `from None` and no str(exc): httpx puts the full URL, api_key included, in its messages
-        # (its own request log is silenced at the top of this module for the same reason).
+        # (its own request log is redacted at the top of this module for the same reason).
         raise EvidenceSourceError(f"NCBI {endpoint} failed: {detail}") from None
     if not isinstance(payload, dict):
         raise EvidenceSourceError(f"NCBI {endpoint} returned an unexpected response")
@@ -206,7 +220,11 @@ def fetch_papers(pmids: Iterable[str | int]) -> list[dict]:
     for start in range(0, len(ids), SUMMARY_BATCH_SIZE):
         payload = _request("esummary.fcgi", {"id": ",".join(ids[start : start + SUMMARY_BATCH_SIZE])})
         if "result" not in payload and "esummaryresult" in payload:
-            # How NCBI answers when none of the ids in the batch exists.
+            # NCBI's general error envelope. Only "Invalid uid ..." means the ids do not exist;
+            # anything else is a real failure and must not pass for "no papers".
+            messages = [str(m) for m in payload["esummaryresult"] or []]
+            if not messages or not all(m.startswith(UNKNOWN_ID_MESSAGE) for m in messages):
+                raise EvidenceSourceError(f"NCBI esummary answered with an error: {messages[:3]}")
             logger.warning("NCBI has no summary for PMIDs %s", ids[start : start + SUMMARY_BATCH_SIZE])
             continue
         try:
@@ -245,9 +263,9 @@ def search_new_papers(topic: str, *, days: int = DEFAULT_DAYS) -> list[dict]:
         result = payload["esearchresult"]
         ids = [str(pmid) for pmid in result["idlist"]]
         not_understood = result.get("errorlist") or {}
+        problems = {kind: terms for kind, terms in not_understood.items() if terms}
     except (KeyError, TypeError, AttributeError) as exc:
         raise EvidenceSourceError(f"NCBI esearch response had an unexpected shape: {exc!r}") from exc
-    problems = {kind: terms for kind, terms in not_understood.items() if terms}
     if problems:
         # NCBI still answers 200 with fewer (or no) ids when it cannot parse part of the query.
         # Treating that as "nothing new" would hide a broken topic query for good.
