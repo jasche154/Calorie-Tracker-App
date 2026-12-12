@@ -4,7 +4,6 @@ import logging
 
 import httpx
 from pydantic import ValidationError
-
 from schemas import FoodIn
 
 logger = logging.getLogger(__name__)
@@ -14,6 +13,7 @@ OFF_FIELDS = "code,product_name,brands,nutriments"
 PAGE_SIZE = 20
 TIMEOUT_SECONDS = 15
 USER_AGENT = "CalorieTrackerApp/0.1 (student project)"
+MAX_PER_100G = 100
 REQUIRED_NUTRIMENTS = {
     "calories": "energy-kcal_100g",
     "protein": "proteins_100g",
@@ -42,17 +42,21 @@ def _parse_product(product: dict) -> dict | None:
     values = {key: _num(nutriments.get(off_key)) for key, off_key in REQUIRED_NUTRIMENTS.items()}
     # Skip rather than guess: a missing macro stored as 0 would silently understate the day's totals.
     if not name or not code or None in values.values():
+        logger.debug("Skipping OFF product %r (code %r): no name, barcode or macro", name, code)
         return None
+    # Fiber is optional, so a missing or nonsense value becomes 0 instead of costing the whole product.
+    fiber = _num(nutriments.get("fiber_100g")) or 0.0
     food = {
         "name": name[:200],
         "brand": (product.get("brands") or "").split(",")[0].strip()[:200] or None,
         **values,
-        "fiber": _num(nutriments.get("fiber_100g")) or 0.0,
+        "fiber": fiber if 0 <= fiber <= MAX_PER_100G else 0.0,
     }
     try:
         # The API refuses to serve a food outside these limits, so storing one breaks its search for good.
         FoodIn(**food)
-    except ValidationError:
+    except ValidationError as exc:
+        logger.debug("Skipping OFF product %r (code %s): %s", name, code, exc.errors(include_input=False, include_url=False))
         return None
     return {"external_id": f"off:{code}", **food}
 
@@ -86,6 +90,9 @@ def search_open_food_facts(query: str) -> list[dict]:
         if food and food["external_id"] not in seen:
             seen.add(food["external_id"])
             results.append(food)
+    if products and not results:
+        # Looks the same as "no matches" to the user, but usually means the data format changed.
+        logger.warning("Open Food Facts returned %d products for %r but none were usable", len(products), query)
     return results
 
 

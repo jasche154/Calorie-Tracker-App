@@ -1,7 +1,6 @@
+import food_provider
 import httpx
 import pytest
-
-import food_provider
 from food_provider import FoodProviderError, search_open_food_facts
 
 
@@ -46,11 +45,29 @@ def test_skips_products_the_app_could_not_store_or_serve(monkeypatch, product):
     assert search_open_food_facts("oats") == []
 
 
-def test_missing_fiber_defaults_to_zero(monkeypatch):
-    nutriments = {k: v for k, v in OATS.items() if k != "fiber_100g"}
-    payload = {"products": [{"code": "8", "product_name": "Oats", "nutriments": nutriments}]}
+@pytest.mark.parametrize("fiber", [None, "n/a", 150, -1])
+def test_missing_or_nonsense_fiber_becomes_zero_and_keeps_the_product(monkeypatch, fiber):
+    payload = {"products": [{"code": "8", "product_name": "Oats", "nutriments": {**OATS, "fiber_100g": fiber}}]}
     monkeypatch.setattr(food_provider.httpx, "get", fake_get(payload))
     assert search_open_food_facts("oats")[0]["fiber"] == 0.0
+
+
+@pytest.mark.parametrize("nutriments, kept", [
+    ({"energy-kcal_100g": 900, "fat_100g": 100}, True),
+    ({"energy-kcal_100g": 900.1}, False),
+    ({"fat_100g": 100.1}, False),
+])
+def test_limits_match_the_api_schema(monkeypatch, nutriments, kept):
+    payload = {"products": [{"code": "9", "product_name": "Oil", "nutriments": {**OATS, **nutriments}}]}
+    monkeypatch.setattr(food_provider.httpx, "get", fake_get(payload))
+    assert len(search_open_food_facts("oil")) == kept
+
+
+def test_warns_when_every_product_is_unusable(monkeypatch, caplog):
+    monkeypatch.setattr(food_provider.httpx, "get", fake_get({"products": [{"product_name": "No barcode", "nutriments": OATS}]}))
+    with caplog.at_level("WARNING", logger="food_provider"):
+        assert search_open_food_facts("oats") == []
+    assert "none were usable" in caplog.text
 
 
 @pytest.mark.parametrize("kwargs", [
