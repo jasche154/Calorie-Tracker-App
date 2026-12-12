@@ -6,7 +6,7 @@ from sqlalchemy.orm import Session
 from calculator import calculate_targets, scale_nutrients
 from database import get_db
 from models import Food, FoodLog, Profile, WeightEntry
-from schemas import LogIn, ProfileIn, WeightIn, WeightOut
+from schemas import LogDate, LogIn, ProfileIn, WeightIn, WeightOut
 
 router = APIRouter(prefix="/api", tags=["logs"])
 
@@ -30,7 +30,7 @@ def sum_nutrients(entries: list[dict]) -> dict:
 
 
 @router.get("/log")
-def read_log(date: Date, db: Session = Depends(get_db)) -> dict:
+def read_log(date: LogDate, db: Session = Depends(get_db)) -> dict:
     entries = [entry_to_dict(e) for e in db.query(FoodLog).filter_by(date=date).order_by(FoodLog.id)]
     return {"date": date.isoformat(), "entries": entries, "totals": sum_nutrients(entries)}
 
@@ -101,7 +101,7 @@ def moving_average(values: list[float | None], window: int) -> list[float | None
 @router.get("/progress")
 def progress(
     days: int = Query(default=30, ge=7, le=365),
-    end: Date | None = None,
+    end: LogDate | None = None,
     db: Session = Depends(get_db),
 ) -> dict:
     end = end or Date.today()

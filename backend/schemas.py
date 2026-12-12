@@ -1,12 +1,25 @@
-from datetime import date as Date
-from typing import Literal
+from datetime import date as Date, timedelta
+from typing import Annotated, Literal
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import AfterValidator, BaseModel, ConfigDict, Field
 
 Sex = Literal["male", "female"]
 Activity = Literal["sedentary", "light", "moderate", "active", "very_active"]
 Goal = Literal["cut", "maintain", "bulk"]
 Pace = Literal["slow", "moderate", "aggressive"]
+
+EARLIEST_DATE = Date(2000, 1, 1)
+
+
+def _check_date(value: Date) -> Date:
+    # One day of slack: the browser's local date can be ahead of the server's.
+    if not EARLIEST_DATE <= value <= Date.today() + timedelta(days=1):
+        raise ValueError("Date must be between 2000 and today")
+    return value
+
+
+# A future-dated weigh-in would stay "newest" forever and pin the profile weight.
+LogDate = Annotated[Date, AfterValidator(_check_date)]
 
 
 class ProfileIn(BaseModel):
@@ -47,16 +60,19 @@ class SearchResult(BaseModel):
 
 
 class LogIn(BaseModel):
-    date: Date
+    date: LogDate
     food_id: int
     grams: float = Field(gt=0, le=5000)
 
 
 class WeightIn(BaseModel):
-    date: Date
+    date: LogDate
     weight_kg: float = Field(ge=30, le=350)
 
 
-class WeightOut(WeightIn):
+class WeightOut(BaseModel):
+    # Not derived from WeightIn: rows saved before the date check must still be listable.
     model_config = ConfigDict(from_attributes=True)
     id: int
+    date: Date
+    weight_kg: float
