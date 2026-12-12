@@ -236,8 +236,9 @@ button.danger { background: var(--danger); border-color: var(--danger); }
 .exercise p, .exercise h3 { margin: 0; }
 .exercise__head { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: baseline; gap: 4px 12px; }
 .cues { margin: 0; padding-left: 20px; font-size: 0.9rem; }
-.exercise__log { display: flex; flex-wrap: wrap; gap: 8px; }
+.exercise__log { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 8px; }
 .exercise__log input { width: 76px; }
+.exercise__planned { background: transparent; color: var(--ink); border-color: var(--line-strong); }
 .exercise__actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; }
 .exercise__actions a { color: var(--ink); font-weight: 600; }
 .workout__save { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }

@@ -4,6 +4,7 @@ import Account from './components/Account'
 import Charts from './components/Charts'
 import DailyLog from './components/DailyLog'
 import DayNav from './components/DayNav'
+import ExerciseRatings from './components/ExerciseRatings'
 import FoodSearch from './components/FoodSearch'
 import ProfileForm from './components/ProfileForm'
 import Recipes from './components/Recipes'
@@ -214,6 +215,7 @@ export default function App() {
         <>
           <Account me={me} onSignedOut={showSignIn} />
           <TrainingSetup prefs={training} onSaved={setTraining} />
+          <ExerciseRatings />
         </>
       )}
       {error && status === 'ready' && <p className="error" role="alert">{error}</p>}
