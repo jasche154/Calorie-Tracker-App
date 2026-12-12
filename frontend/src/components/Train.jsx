@@ -37,16 +37,27 @@ export default function Train({ units }) {
 
   useEffect(() => {
     let isCurrent = true
-    Promise.all([api.getPlan(), api.getConsistency(), api.getWorkouts(RECENT_WORKOUTS)])
+    // The plan is the page; the streak line and the recent log are extras that may be missing.
+    Promise.all([
+      api.getPlan(),
+      api.getConsistency().catch(() => null),
+      api.getWorkouts(RECENT_WORKOUTS).catch(() => []),
+    ])
       .then(([loadedPlan, loadedConsistency, loadedWorkouts]) => {
         if (!isCurrent) return
         setPlan(loadedPlan)
         setConsistency(loadedConsistency)
         setWorkouts(loadedWorkouts)
+        setError('')
         if (loadedPlan.rebuilt_because && isNewBuild(loadedPlan)) setNotice(loadedPlan.rebuilt_because)
       })
       // A 401 is not an error to show: the sign-in screen is already up.
-      .catch((err) => { if (isCurrent && err.status !== 401) setError(err.message) })
+      .catch((err) => {
+        if (isCurrent && err.status !== 401) setError(`This page could not be refreshed, so it may be out of date: ${err.message}`)
+      })
+      // Buttons stay off until the screen shows the result of the last change: a second tap on
+      // a card that is about to be replaced would act on what is no longer there.
+      .finally(() => { if (isCurrent) setBusy(false) })
     return () => { isCurrent = false }
   }, [version])
 
@@ -62,10 +73,11 @@ export default function Train({ units }) {
       if (err.status === NOTHING_DONE) {
         setNotice(err.message)
         reload()
-      } else if (err.status !== 401) setError(err.message)
+      } else {
+        if (err.status !== 401) setError(err.message)
+        setBusy(false) // nothing changed, so there is no reload to wait for
+      }
       return false
-    } finally {
-      setBusy(false)
     }
   }
   // Only a load writes what is on screen, and only the newest load counts (the effect above), so a
@@ -76,7 +88,7 @@ export default function Train({ units }) {
     const swapped = await api.swapExercise(slot.slot_id, slot.exercise.id)
     reload()
     const now = swapped.days.flatMap((day) => day.slots).find((s) => s.slot_id === slot.slot_id)
-    return `Swapped ${slot.exercise.name} for ${now.exercise.name}.`
+    return now ? `Swapped ${slot.exercise.name} for ${now.exercise.name}.` : `Swapped ${slot.exercise.name}.`
   })
 
   const handleRate = (slot, thumb) => run(async () => {

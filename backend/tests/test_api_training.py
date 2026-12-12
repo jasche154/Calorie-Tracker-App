@@ -492,6 +492,24 @@ def test_a_day_and_a_whole_log_can_only_hold_so_many_workouts(client, other_clie
     assert log(client, "Pushups", [(None, 8)], day=yesterday).status_code == 201
 
 
+def test_consistency_counts_against_current_choices_not_a_plan_built_from_old_ones(client):
+    client.get(PLAN)  # built for the default 3 days
+    client.put(PREFS, json=GYM)  # now 4 days; the Train tab has not been opened since
+    assert client.get("/api/training/consistency").json()["target_sessions"] == 3
+
+
+@pytest.mark.parametrize("is_minor", [False, True])
+def test_a_plan_can_always_be_built_when_nothing_is_thumbed_down(is_minor):
+    # The fallback for "every fitting lift was thumbed down" relies on this never raising.
+    for experience in workouts.EXPERIENCE_LEVELS:
+        for days in range(2, 7):
+            for goal in workouts.GOALS:
+                plan = workouts.generate_plan(
+                    experience=experience, days_per_week=days, equipment=[], goal=goal, is_minor=is_minor,
+                )
+                assert plan["days"]
+
+
 def test_consistency_reads_only_the_window_it_counts(client, session_factory):
     long_ago = date.today() - workout_log.STREAK_WINDOW - timedelta(days=1)
     with session_factory() as db:
