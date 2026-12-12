@@ -1,6 +1,18 @@
 from datetime import date, datetime, timezone
 
-from sqlalchemy import Column, Date, DateTime, Float, ForeignKey, Integer, String, Table, UniqueConstraint
+from sqlalchemy import (
+    JSON,
+    Boolean,
+    Column,
+    Date,
+    DateTime,
+    Float,
+    ForeignKey,
+    Integer,
+    String,
+    Table,
+    UniqueConstraint,
+)
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from database import Base
@@ -127,3 +139,27 @@ class WeightEntry(Base):
     user_id: Mapped[int | None] = mapped_column(ForeignKey("users.id"), index=True)
     date: Mapped[date] = mapped_column(Date, index=True)
     weight_kg: Mapped[float] = mapped_column(Float)
+
+
+class RecipePreference(Base):
+    """A thumbs up or down on one recipe of the built-in library. No row means no opinion."""
+
+    __tablename__ = "recipe_preferences"
+    __table_args__ = (UniqueConstraint("user_id", "recipe_id"),)
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id"), index=True)
+    recipe_id: Mapped[str] = mapped_column(String(64))
+    liked: Mapped[bool] = mapped_column(Boolean)
+
+
+class RecipeSettings(Base):
+    """What a person set once for every recipe suggestion: one row each, lists of ids."""
+
+    __tablename__ = "recipe_settings"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id"), unique=True)
+    diet: Mapped[list] = mapped_column(JSON, default=list)
+    exclude_ingredients: Mapped[list] = mapped_column(JSON, default=list)
+    styles: Mapped[list] = mapped_column(JSON, default=list)
