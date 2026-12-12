@@ -1,4 +1,5 @@
 import re
+from datetime import datetime, timedelta
 
 from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlalchemy.orm import Session
@@ -11,6 +12,7 @@ from schemas import FoodIn, FoodOut, SearchResult
 router = APIRouter(prefix="/api/foods", tags=["foods"])
 
 LOCAL_FALLBACK_LIMIT = 20
+CACHE_TTL = timedelta(days=30)
 
 
 def normalize_query(query: str) -> str:
@@ -32,16 +34,20 @@ def search_foods(
     db: Session = Depends(get_db),
     provider=Depends(get_food_provider),
 ):
-    """Serve from the local cache when this query was searched before; otherwise
+    """Serve from the local cache when this query was searched recently; otherwise
     call the external API once and store the products + query for next time."""
     query = normalize_query(q)
     cached = db.query(SearchCache).filter_by(query=query).first()
-    if cached:
-        return {"query": query, "source": "cache", "results": cached.foods}
+    # Rows without foods predate the "never cache an empty answer" rule; treat them as a miss.
+    known = cached.foods if cached else []
+    if known and datetime.utcnow() - cached.created_at < CACHE_TTL:
+        return {"query": query, "source": "cache", "results": known}
 
     try:
         found = provider(query)
     except FoodProviderError:
+        if known:  # expired results beat none
+            return {"query": query, "source": "cache", "results": known}
         # API down — fall back to whatever matching foods we already have locally.
         local = (
             db.query(Food)
@@ -54,7 +60,14 @@ def search_foods(
         raise HTTPException(status_code=502, detail="Food database is unavailable, try again shortly")
 
     foods = [upsert_food(db, item) for item in found]
-    db.add(SearchCache(query=query, foods=foods))
+    if not foods:
+        # An empty answer is never cached and never replaces results we already have:
+        # one bad response would otherwise hide the term for good.
+        return {"query": query, "source": "cache" if known else "api", "results": known}
+    if cached:
+        cached.foods, cached.created_at = foods, datetime.utcnow()
+    else:
+        db.add(SearchCache(query=query, foods=foods))
     db.commit()
     return {"query": query, "source": "api", "results": foods}
 
