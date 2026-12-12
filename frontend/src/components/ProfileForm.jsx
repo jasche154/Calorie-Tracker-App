@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { api, CM_PER_IN, toDisplayWeight, toKg } from '../api'
+import { api, CM_PER_IN, HEIGHT_LIMITS_CM, toDisplayWeight, toStoredKg, weightLimits } from '../api'
 import Targets from './Targets'
 
 const ACTIVITY = [
@@ -35,7 +35,7 @@ function toForm(profile, units) {
 
 function withMetric(form, editedKey, units) {
   if (editedKey === 'weight') {
-    return { ...form, weight_kg: form.weight === '' ? '' : round(toKg(Number(form.weight), units), 2) }
+    return { ...form, weight_kg: form.weight === '' ? '' : toStoredKg(Number(form.weight), units) }
   }
   if (editedKey === 'height') {
     return { ...form, height_cm: form.height === '' ? '' : round(Number(form.height), 1) }
@@ -79,9 +79,16 @@ export default function ProfileForm({ profile, units, setUnits, onSaved }) {
 
   async function run(action) {
     setError('')
+    const body = toProfile(form)
+    // Feet and inches cannot carry a min/max of their own, so the combined height is checked here.
+    if (body.height_cm < HEIGHT_LIMITS_CM.min || body.height_cm > HEIGHT_LIMITS_CM.max) {
+      setError(units === 'imperial'
+        ? 'Height must be between 3 ft 4 in and 8 ft 2 in.'
+        : `Height must be between ${HEIGHT_LIMITS_CM.min} and ${HEIGHT_LIMITS_CM.max} cm.`)
+      return
+    }
     setBusy(true)
     try {
-      const body = toProfile(form)
       if (action === 'preview') setPreview(await api.calculate(body))
       else onSaved(await api.saveProfile(body))
     } catch (err) {
@@ -129,7 +136,7 @@ export default function ProfileForm({ profile, units, setUnits, onSaved }) {
           </label>
         )}
         <label>Weight ({units === 'imperial' ? 'lb' : 'kg'})
-          <input type="number" step="0.1" min="1" required value={form.weight} onChange={set('weight')} />
+          <input type="number" step="0.1" {...weightLimits(units)} required value={form.weight} onChange={set('weight')} />
         </label>
 
         <label>Activity

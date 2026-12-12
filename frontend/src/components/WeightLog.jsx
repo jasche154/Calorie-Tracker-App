@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { api, toKg, today } from '../api'
+import { api, today, toStoredKg, weightLimits } from '../api'
 
 export default function WeightLog({ units, onLogged }) {
   // null = untouched: the field follows today, so a tab left open rolls over to the new day.
@@ -13,7 +13,7 @@ export default function WeightLog({ units, onLogged }) {
     e.preventDefault()
     setError('')
     try {
-      const saved = await api.addWeight({ date: pickedDate || today(), weight_kg: Math.round(toKg(Number(weight), units) * 100) / 100 })
+      const saved = await api.addWeight({ date: pickedDate || today(), weight_kg: toStoredKg(Number(weight), units) })
       setWeight('')
       setPickedDate(null)
       onLogged(saved)
@@ -28,7 +28,7 @@ export default function WeightLog({ units, onLogged }) {
       <form className="weight-form" onSubmit={handleSubmit}>
         <input type="date" value={pickedDate ?? today()} max={today()} onChange={(e) => setPickedDate(e.target.value)} aria-label="Weigh-in date" />
         <input
-          type="number" step="0.1" min="1" required placeholder={`Weight (${unit})`} value={weight}
+          type="number" step="0.1" {...weightLimits(units)} required placeholder={`Weight (${unit})`} value={weight}
           onChange={(e) => setWeight(e.target.value)} aria-label={`Weight in ${unit}`}
         />
         <button type="submit">Log weight</button>
