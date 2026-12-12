@@ -1,9 +1,15 @@
-from datetime import date, datetime
+from datetime import date, datetime, timezone
 
-from sqlalchemy import Date, DateTime, Float, ForeignKey, Integer, String, Table, Column
+from sqlalchemy import Column, Date, DateTime, Float, ForeignKey, Integer, String, Table
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from database import Base
+
+
+def utcnow() -> datetime:
+    """Current time as naive UTC, which is how SQLite stores every datetime here."""
+    return datetime.now(timezone.utc).replace(tzinfo=None)
+
 
 search_cache_foods = Table(
     "search_cache_foods",
@@ -47,7 +53,7 @@ class SearchCache(Base):
 
     id: Mapped[int] = mapped_column(primary_key=True)
     query: Mapped[str] = mapped_column(String(200), unique=True, index=True)
-    created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
     foods: Mapped[list[Food]] = relationship(secondary=search_cache_foods)
 
 

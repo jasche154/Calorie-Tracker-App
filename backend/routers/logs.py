@@ -1,4 +1,5 @@
-from datetime import date as Date, timedelta
+from datetime import date as Date
+from datetime import timedelta
 
 from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlalchemy.orm import Session
@@ -131,7 +132,7 @@ def progress(
     series = [
         {
             "date": d.isoformat(),
-            **(sum_nutrients(by_day[d]) if d in by_day else {k: None for k in NUTRIENTS}),
+            **(sum_nutrients(by_day[d]) if d in by_day else dict.fromkeys(NUTRIENTS)),
             "weight": weight_series[i],
             "weight_trend": trend[i],
         }
