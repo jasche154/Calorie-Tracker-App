@@ -3,6 +3,9 @@
 import logging
 
 import httpx
+from pydantic import ValidationError
+
+from schemas import FoodIn
 
 logger = logging.getLogger(__name__)
 
@@ -11,36 +14,47 @@ OFF_FIELDS = "code,product_name,brands,nutriments"
 PAGE_SIZE = 20
 TIMEOUT_SECONDS = 15
 USER_AGENT = "CalorieTrackerApp/0.1 (student project)"
+REQUIRED_NUTRIMENTS = {
+    "calories": "energy-kcal_100g",
+    "protein": "proteins_100g",
+    "carbs": "carbohydrates_100g",
+    "fat": "fat_100g",
+}
 
 
 class FoodProviderError(Exception):
     pass
 
 
-def _num(value) -> float:
+def _num(value) -> float | None:
     """OFF values are sometimes strings or long floats (10.5882352941176)."""
     try:
-        return round(float(value or 0), 1)
+        return round(float(value), 1)
     except (TypeError, ValueError):
-        return 0.0
+        return None
 
 
 def _parse_product(product: dict) -> dict | None:
     name = (product.get("product_name") or "").strip()
+    # Without a barcode every product would share the id "off:None" and overwrite each other.
+    code = str(product.get("code") or "").strip()
     nutriments = product.get("nutriments") or {}
-    kcal = nutriments.get("energy-kcal_100g")
-    if not name or kcal is None:
+    values = {key: _num(nutriments.get(off_key)) for key, off_key in REQUIRED_NUTRIMENTS.items()}
+    # Skip rather than guess: a missing macro stored as 0 would silently understate the day's totals.
+    if not name or not code or None in values.values():
         return None
-    return {
-        "external_id": f"off:{product.get('code')}",
+    food = {
         "name": name[:200],
         "brand": (product.get("brands") or "").split(",")[0].strip()[:200] or None,
-        "calories": _num(kcal),
-        "protein": _num(nutriments.get("proteins_100g")),
-        "carbs": _num(nutriments.get("carbohydrates_100g")),
-        "fat": _num(nutriments.get("fat_100g")),
-        "fiber": _num(nutriments.get("fiber_100g")),
+        **values,
+        "fiber": _num(nutriments.get("fiber_100g")) or 0.0,
     }
+    try:
+        # The API refuses to serve a food outside these limits, so storing one breaks its search for good.
+        FoodIn(**food)
+    except ValidationError:
+        return None
+    return {"external_id": f"off:{code}", **food}
 
 
 def search_open_food_facts(query: str) -> list[dict]:
