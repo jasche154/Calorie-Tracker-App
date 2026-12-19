@@ -5,7 +5,7 @@ numbers and fixed words from the app (no email, no date of birth, no age, nothin
 so the person's message is the only untrusted text and it travels separately, as the user message.
 """
 
-from calculator import MIN_CALORIES
+from calculator import calorie_floor
 
 RULES = """\
 You are the coach inside a calorie and training tracker. You answer one question from the adult using it.
@@ -83,7 +83,7 @@ def system_prompt(*, profile: dict, targets: dict, checkin: dict, prefs: dict, g
     """
     wanted = relevant_guideline_keys(targets, checkin["suggestion"], prefs)
     shown_targets = "; ".join(f"{name} {targets[name]['value']} {targets[name]['unit']}" for name in TARGETS_SENT)
-    floor = round(min(MIN_CALORIES[profile["sex"]], targets["tdee"]["value"]))
+    floor = round(calorie_floor(profile["sex"], targets["tdee"]["value"]))
     lines = [
         RULES,
         "",

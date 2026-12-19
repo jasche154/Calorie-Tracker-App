@@ -168,11 +168,14 @@ stored, nothing sent anywhere. The suggestion is the first that applies, in this
 1. ease off, for an adult whose weight trend fell by more than 1% of body weight in a week (with a
    line about talking to a doctor if that was not intended),
 2. log a few more days, when fewer than 3 of the 7 days have food logged,
-3. protein, when the average is under 80% of the target,
-4. calories, for an adult whose logged days were mostly more than 15% off target in the direction that
+3. eat more, when most logged days were more than 15% under the calorie minimum (1,500 kcal for men,
+   1,200 for women, or maintenance when that is lower), whatever the goal, with a line about talking
+   to a doctor and one about partly logged days,
+4. protein, when the average is under 80% of the target,
+5. calories, for an adult whose logged days were mostly more than 15% off target in the direction that
    works against their goal,
-5. training, when more than one planned session was missed,
-6. otherwise "keep going".
+6. training, when more than one planned session was missed,
+7. otherwise "keep going".
 
 Every threshold is a named constant at the top of `checkin.py` with its reason. A suggestion that rests
 on a number from `data/guidelines.json` carries the guideline keys, which is what the "Sources" link in
@@ -180,7 +183,8 @@ the app opens. With food logged on at least 10 of the last 14 days and 3 weigh-i
 answer also has `estimate`: a rough range for maintenance calories from the person's own data. It is
 information only and never changes a target.
 
-Under 18 the check-in has no weight trend, no calorie or ease-off suggestion and no estimate. Someone who
+Under 18 the check-in has no weight trend, no calorie or ease-off suggestion and no estimate. The
+eat-more suggestion is the exception: it is worded without numbers and points to a parent or a doctor. Someone who
 uses the app only for nutrition is not held to a training plan, and someone here only to train is not
 asked to log food.
 

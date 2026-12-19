@@ -6,13 +6,14 @@ data/guidelines.json it carries that guideline's key, so the app can show the so
 
 Rules for the wording: second person, calm, specific, no guilt, never more than one thing to change.
 Under 18 nothing here is about losing weight: no weight trend, no calorie or ease-off suggestion,
-no maintenance estimate.
+no maintenance estimate. Eating well under the minimum is the one food-amount suggestion they get,
+worded without numbers.
 """
 
 from collections.abc import Iterable, Mapping
 from datetime import date, timedelta
 
-from calculator import DAYS_PER_WEEK, GOAL_PACE_PCT_PER_WEEK, KCAL_PER_KG_FAT
+from calculator import DAYS_PER_WEEK, GOAL_PACE_PCT_PER_WEEK, KCAL_PER_KG_FAT, calorie_floor
 from workout_progress import STREAK_GRACE_SESSIONS
 
 WINDOW_DAYS = 2 * DAYS_PER_WEEK
@@ -53,6 +54,7 @@ NOTHING_YET = {
     "reason": "Once there are a few days to look at, a suggestion shows here.",
     "guidelines": [],
 }
+PARTLY_LOGGED = " If some of those days were only partly logged, ignore this."
 ESTIMATE_NOTE = (
     "A rough estimate of your maintenance calories from your own last two weeks: what you logged and how "
     "your weight trend moved. Water weight and missed entries can shift it by a few hundred calories. "
@@ -114,6 +116,35 @@ def _log_more(days_logged: int) -> dict | None:
     }
 
 
+def _under_minimum(logged: list[dict], minimum: float, sex: str, is_minor: bool) -> dict | None:
+    """Most logged days well under the calorie minimum, whatever the goal."""
+    # The same margin as for the target: a day a little under the minimum is label and portion noise.
+    low_days = sum(day["calories"] < minimum * (1 - CALORIES_FAR_FRACTION) for day in logged)
+    if low_days <= len(logged) * CALORIES_FAR_DAY_SHARE:
+        return None
+    if is_minor:
+        return {
+            "kind": "under_minimum",
+            "text": "Eat a bit more on most days.",
+            "reason": (
+                f"{low_days} of your {len(logged)} logged days were well short of what a growing body needs. "
+                "If eating enough feels hard, talk to a parent or a doctor." + PARTLY_LOGGED
+            ),
+            # The minimum is an adult number, so its sources are not shown under 18.
+            "guidelines": [],
+        }
+    return {
+        "kind": "under_minimum",
+        "text": f"Eat more on most days: at least {round(minimum)} kcal.",
+        "reason": (
+            f"{low_days} of your {len(logged)} logged days were well under {round(minimum)} kcal, the daily "
+            "minimum the app uses for you. Eating that little for long costs muscle and energy and is hard "
+            "to keep up. If eating more feels hard, talk to a doctor." + PARTLY_LOGGED
+        ),
+        "guidelines": [f"min_calories_{sex}"],
+    }
+
+
 def _protein(average: int, targets: dict) -> dict | None:
     target = targets["protein"]["value"]
     if average >= target * PROTEIN_LOW_FRACTION:
@@ -135,7 +166,6 @@ CALORIE_WORDING = {
     ("under", "bulk"): ("Add a snack or a slightly bigger portion on most days.", "That makes gaining hard."),
     ("under", "maintain"): ("Add a snack or a slightly bigger portion on most days.", "That is hard to keep up."),
 }
-PARTLY_LOGGED = " If some of those days were only partly logged, ignore this."
 
 
 def _calories(logged: list[dict], targets: dict, goal: str) -> dict | None:
@@ -211,6 +241,7 @@ def weekly_checkin(
     workout_dates: Iterable[date],
     targets: dict,
     goal: str,
+    sex: str,
     planned_days: int | None,
     is_minor: bool,
     tracks_food: bool = True,
@@ -219,12 +250,14 @@ def weekly_checkin(
 
     `days` maps each day with food logged to its totals ({"calories", "protein"}) and `weights` each
     weigh-in day to kg; both are read over the 14 days ending `today`. `targets` is what
-    calculator.calculate_targets returned. `planned_days` is None for someone who is not training with
-    the app, and `tracks_food` is False for someone who only uses it for training.
+    calculator.calculate_targets returned. `sex` picks the calorie minimum. `planned_days` is None for
+    someone who is not training with the app, and `tracks_food` is False for someone who only uses it
+    for training.
 
     The suggestion is the first that applies: ease off (adults losing faster than 1% a week), log more
-    days, protein well under target, calories far from target against the goal (adults), training
-    short of the plan, and otherwise "keep going" (or "nothing yet" when the week is empty).
+    days, eating well under the calorie minimum, protein well under target, calories far from target
+    against the goal (adults), training short of the plan, and otherwise "keep going" (or "nothing yet"
+    when the week is empty).
     """
     logged = _between(days, today)
     trend = None if is_minor else weight_trend_change(weights, today)
@@ -233,10 +266,12 @@ def weekly_checkin(
     protein = round(_mean([day["protein"] for day in logged])) if logged else None
     has_enough_logged = len(logged) >= MIN_LOGGED_DAYS
     has_anything = bool(logged) or trend is not None or workouts_done > 0
+    minimum = calorie_floor(sex, targets["tdee"]["value"])
     # "maintain" for an under-18 who picked a cut is already what their targets were worked out for.
     candidates = (
         _ease_off(trend),
         _log_more(len(logged)) if tracks_food else None,
+        _under_minimum(logged, minimum, sex, is_minor) if has_enough_logged else None,
         _protein(protein, targets) if has_enough_logged else None,
         _calories(logged, targets, goal) if has_enough_logged and not is_minor else None,
         _training(workouts_done, planned_days, is_minor),

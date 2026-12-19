@@ -39,6 +39,7 @@ def checkin_for(db: Session, user: User, profile: Profile, today: Date) -> dict:
         workout_dates=[day for (day,) in workouts],
         targets=targets_for(profile, user),
         goal=profile.goal,
+        sex=profile.sex,
         planned_days=training_plans.planned_days_per_week(db, user) if trains else None,
         is_minor=auth.age_of(user) < ADULT_AGE,
         tracks_food=prefs["focus"] != "workouts",

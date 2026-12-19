@@ -7,6 +7,7 @@ from exercise_library import load_exercises
 
 TODAY = date.today()
 CHICKEN = {"name": "Chicken breast", "calories": 165, "protein": 31, "carbs": 0, "fat": 3.6}
+RICE = {"name": "Cooked rice", "calories": 130, "protein": 2.7, "carbs": 28, "fat": 0.3}
 PREFS = {"focus": "everything", "experience": "beginner", "days_per_week": 3, "equipment": ["bodyweight"]}
 
 
@@ -14,9 +15,9 @@ def ago(days: int) -> str:
     return (TODAY - timedelta(days=days)).isoformat()
 
 
-def log_food(client, days_ago: list[int], grams: float = 1000) -> None:
+def log_food(client, days_ago: list[int], grams: float = 1000, food: dict = CHICKEN) -> None:
     """1 kg of chicken is 1650 kcal and 310 g protein."""
-    food = client.post("/api/foods", json=CHICKEN).json()
+    food = client.post("/api/foods", json=food).json()
     for days in days_ago:
         assert client.post("/api/log", json={"date": ago(days), "food_id": food["id"], "grams": grams}).status_code == 201
 
@@ -81,12 +82,23 @@ def test_checkin_sums_up_the_week_from_the_persons_own_logs(client):
 
 def test_suggestion_carries_the_guideline_keys_the_app_can_show_sources_for(client):
     client.put("/api/profile", json=PROFILE)
-    log_food(client, [0, 1, 2], grams=100)  # 31 g of protein a day
+    log_food(client, [0, 1, 2], grams=1500, food=RICE)  # 1950 kcal and about 40 g of protein a day
     suggestion = checkin(client)["suggestion"]
     assert suggestion["kind"] == "protein"
     assert suggestion["guidelines"] == ["protein_g_per_kg_cut"]
     for key in suggestion["guidelines"]:
         assert client.get(f"/api/evidence/guidelines/{key}").status_code == 200
+
+
+@pytest.mark.parametrize("sex, minimum", [("male", 1500), ("female", 1200)])
+def test_logging_well_under_the_calorie_minimum_is_not_a_keep_going(client, sex, minimum):
+    client.put("/api/profile", json={**PROFILE, "sex": sex})
+    log_food(client, [0, 1, 2, 3], grams=600)  # 990 kcal a day, with plenty of protein
+    suggestion = checkin(client)["suggestion"]
+    assert suggestion["kind"] == "under_minimum"
+    assert f"well under {minimum} kcal" in suggestion["reason"]
+    assert suggestion["guidelines"] == [f"min_calories_{sex}"]
+    assert client.get(f"/api/evidence/guidelines/min_calories_{sex}").status_code == 200
 
 
 def test_estimate_appears_with_two_weeks_of_logging_and_weigh_ins(client):
