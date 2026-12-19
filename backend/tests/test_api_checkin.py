@@ -171,3 +171,17 @@ def test_under_18_gets_no_weight_trend_no_estimate_and_nothing_about_weight(anon
     assert result["estimate"] is None
     assert result["suggestion"]["kind"] == "keep_going"
     assert "weight" not in f"{result['suggestion']['text']} {result['suggestion']['reason']}".lower()
+
+
+def test_under_18_eating_very_little_is_told_without_numbers_or_sources(anon_client, mailer):
+    fifteen = (TODAY - timedelta(days=15 * 365 + 10)).isoformat()
+    assert sign_in(anon_client, mailer, birth_date=fifteen).json()["is_minor"] is True
+    anon_client.put("/api/profile", json={**PROFILE, "age": 15, "weight_kg": 60})
+    log_food(anon_client, [0, 1, 2, 3], grams=400)  # 660 kcal a day
+
+    suggestion = checkin(anon_client)["suggestion"]
+
+    assert suggestion["kind"] == "under_minimum"
+    assert suggestion["guidelines"] == []
+    assert not any(char.isdigit() for char in suggestion["text"])
+    assert "talk to a parent or a doctor" in suggestion["reason"]

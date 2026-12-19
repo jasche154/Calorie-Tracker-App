@@ -211,6 +211,12 @@ def test_under_the_minimum_wording_and_sources():
     assert suggestion["guidelines"] == ["min_calories_male"]
 
 
+def test_a_minimum_that_is_really_maintenance_links_no_source_with_another_number():
+    suggestion = run(sex="female", targets={**TARGETS, "tdee": {"value": 1100}}, days=low(800))["suggestion"]
+    assert suggestion["text"] == "Eat more on most days: at least 1100 kcal."
+    assert suggestion["guidelines"] == []
+
+
 def test_under_18_is_told_without_numbers_and_pointed_to_a_parent_or_doctor():
     suggestion = run(is_minor=True, days=low(500))["suggestion"]
     assert suggestion["kind"] == "under_minimum"

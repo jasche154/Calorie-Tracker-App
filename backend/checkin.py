@@ -13,7 +13,7 @@ worded without numbers.
 from collections.abc import Iterable, Mapping
 from datetime import date, timedelta
 
-from calculator import DAYS_PER_WEEK, GOAL_PACE_PCT_PER_WEEK, KCAL_PER_KG_FAT, calorie_floor
+from calculator import DAYS_PER_WEEK, GOAL_PACE_PCT_PER_WEEK, KCAL_PER_KG_FAT, MIN_CALORIES, calorie_floor
 from workout_progress import STREAK_GRACE_SESSIONS
 
 WINDOW_DAYS = 2 * DAYS_PER_WEEK
@@ -141,7 +141,8 @@ def _under_minimum(logged: list[dict], minimum: float, sex: str, is_minor: bool)
             "minimum the app uses for you. Eating that little for long costs muscle and energy and is hard "
             "to keep up. If eating more feels hard, talk to a doctor." + PARTLY_LOGGED
         ),
-        "guidelines": [f"min_calories_{sex}"],
+        # When maintenance is the lower number, the sources would show a different one from the text.
+        "guidelines": [f"min_calories_{sex}"] if minimum == MIN_CALORIES[sex] else [],
     }
 
 
