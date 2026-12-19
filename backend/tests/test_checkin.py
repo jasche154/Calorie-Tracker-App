@@ -10,6 +10,7 @@ TODAY = date(2026, 12, 11)
 TARGETS = {
     "calories": {"value": 2000, "guidelines": ["cut_pace_moderate", "kcal_per_kg_fat", "min_calories_male"]},
     "protein": {"value": 150, "guidelines": ["protein_g_per_kg_cut"]},
+    "tdee": {"value": 2500},
 }
 ON_TARGET = {"calories": 2000, "protein": 150}
 
@@ -33,7 +34,7 @@ def weigh_ins(this_week: list[float], week_before: list[float]) -> dict:
 def run(**overrides) -> dict:
     values = {
         "today": TODAY, "days": logged(7), "weights": {}, "workout_dates": [], "targets": TARGETS,
-        "goal": "cut", "planned_days": None, "is_minor": False,
+        "goal": "cut", "sex": "male", "planned_days": None, "is_minor": False,
     }
     return weekly_checkin(**{**values, **overrides})
 
@@ -135,7 +136,7 @@ def test_protein_outranks_calories_and_training():
 @pytest.mark.parametrize("goal, calories, expected", [
     ("cut", 2301, "calories_over"),
     ("cut", 2300, "keep_going"),  # exactly 15% over is not "far"
-    ("cut", 1000, "keep_going"),  # under target does not work against a cut
+    ("cut", 1300, "keep_going"),  # under target does not work against a cut
     ("bulk", 1699, "calories_under"),
     ("bulk", 1700, "keep_going"),
     ("bulk", 3000, "keep_going"),
@@ -158,9 +159,71 @@ def test_calorie_suggestion_wording_and_sources():
     over = run(days=logged(4, {"calories": 2600, "protein": 150}))["suggestion"]
     assert "4 of your 4 logged days were more than 15% over your 2000 kcal target" in over["reason"]
     assert over["guidelines"] == TARGETS["calories"]["guidelines"]
-    under = run(goal="bulk", days=logged(4, {"calories": 1200, "protein": 150}))["suggestion"]
+    under = run(goal="bulk", days=logged(4, {"calories": 1400, "protein": 150}))["suggestion"]
     assert "under your 2000 kcal target" in under["reason"]
     assert under["reason"].endswith("only partly logged, ignore this.")
+
+
+# --- eating well under the minimum ---
+
+def low(calories: int, count: int = 7) -> dict:
+    return logged(count, {"calories": calories, "protein": 150})
+
+
+@pytest.mark.parametrize("sex, tdee, calories, expected", [
+    ("male", 2500, 1274, "under_minimum"),
+    ("male", 2500, 1275, "keep_going"),  # exactly 15% under the 1500 kcal minimum is not "well under"
+    ("female", 2500, 1019, "under_minimum"),
+    ("female", 2500, 1020, "keep_going"),
+    # Maintenance under the minimum: the minimum is maintenance, as it is for the target.
+    ("female", 1000, 849, "under_minimum"),
+    ("female", 1000, 850, "keep_going"),
+])
+def test_most_days_well_under_the_calorie_minimum(sex, tdee, calories, expected):
+    assert kind(sex=sex, targets={**TARGETS, "tdee": {"value": tdee}}, days=low(calories)) == expected
+
+
+@pytest.mark.parametrize("goal", ["cut", "maintain", "bulk"])
+def test_under_the_minimum_is_said_whatever_the_goal(goal):
+    assert kind(goal=goal, days=low(900)) == "under_minimum"
+
+
+@pytest.mark.parametrize("low_days, expected", [(3, "keep_going"), (4, "under_minimum")])
+def test_under_the_minimum_needs_more_than_half_of_the_logged_days(low_days, expected):
+    days = {**logged(6), **low(900, low_days)}
+    assert len(days) == 6
+    assert kind(days=days) == expected
+
+
+def test_under_the_minimum_outranks_protein_but_not_logging_or_easing_off():
+    barely_anything = {"calories": 900, "protein": 20}
+    assert kind(days=logged(7, barely_anything), planned_days=3) == "under_minimum"
+    assert kind(days=logged(2, barely_anything)) == "log_more"
+    assert kind(days=logged(7, barely_anything), weights=weigh_ins([78, 78, 78], [80, 80, 80])) == "ease_off"
+
+
+def test_under_the_minimum_wording_and_sources():
+    suggestion = run(days=low(990, 4))["suggestion"]
+    assert suggestion["text"] == "Eat more on most days: at least 1500 kcal."
+    assert "4 of your 4 logged days were well under 1500 kcal" in suggestion["reason"]
+    assert "talk to a doctor" in suggestion["reason"]
+    assert suggestion["reason"].endswith("only partly logged, ignore this.")
+    assert suggestion["guidelines"] == ["min_calories_male"]
+
+
+def test_a_minimum_that_is_really_maintenance_links_no_source_with_another_number():
+    suggestion = run(sex="female", targets={**TARGETS, "tdee": {"value": 1100}}, days=low(800))["suggestion"]
+    assert suggestion["text"] == "Eat more on most days: at least 1100 kcal."
+    assert suggestion["guidelines"] == []
+
+
+def test_under_18_is_told_without_numbers_and_pointed_to_a_parent_or_doctor():
+    suggestion = run(is_minor=True, days=low(500))["suggestion"]
+    assert suggestion["kind"] == "under_minimum"
+    assert suggestion["text"] == "Eat a bit more on most days."
+    assert "talk to a parent or a doctor" in suggestion["reason"]
+    assert not any(char.isdigit() for char in suggestion["reason"].split("logged days")[1])
+    assert suggestion["guidelines"] == []
 
 
 @pytest.mark.parametrize("planned, done, expected", [
@@ -220,9 +283,9 @@ MINOR_CASES = [
 
 
 @pytest.mark.parametrize("case", MINOR_CASES)
-def test_under_18_only_ever_gets_logging_protein_or_consistency(case):
+def test_under_18_only_ever_gets_logging_eating_enough_protein_or_consistency(case):
     result = run(is_minor=True, **case)
-    assert result["suggestion"]["kind"] in {"log_more", "protein", "training", "keep_going"}
+    assert result["suggestion"]["kind"] in {"log_more", "under_minimum", "protein", "training", "keep_going"}
     assert result["summary"]["weight_change_kg"] is None
     assert result["estimate"] is None
     words = f"{result['suggestion']['text']} {result['suggestion']['reason']}".lower()
@@ -240,15 +303,18 @@ ALL_KINDS = [
     {"days": {}}, {"days": logged(2)}, {"days": logged(7, {"calories": 2000, "protein": 50})},
     {"days": logged(7, {"calories": 3000, "protein": 150})},
     {"days": logged(7, {"calories": 3000, "protein": 150}), "goal": "maintain"},
-    {"days": logged(7, {"calories": 1000, "protein": 150}), "goal": "bulk"},
-    {"days": logged(7, {"calories": 1000, "protein": 150}), "goal": "maintain"},
+    {"days": logged(7, {"calories": 1400, "protein": 150}), "goal": "bulk"},
+    {"days": logged(7, {"calories": 1400, "protein": 150}), "goal": "maintain"},
+    {"days": logged(7, {"calories": 900, "protein": 150})},
+    {"days": logged(7, {"calories": 900, "protein": 150}), "is_minor": True},
     {"planned_days": 3}, {"weights": weigh_ins([70, 70, 70], [80, 80, 80])}, {},
 ]
 
 
 def test_the_cases_above_cover_every_kind_of_suggestion():
     assert {kind(**case) for case in ALL_KINDS} == {
-        "log_more", "protein", "calories_over", "calories_under", "training", "ease_off", "keep_going",
+        "log_more", "under_minimum", "protein", "calories_over", "calories_under", "training", "ease_off",
+        "keep_going",
     }
 
 

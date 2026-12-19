@@ -54,6 +54,11 @@ WHY = {
 }
 
 
+def calorie_floor(sex: str, tdee: float) -> float:
+    """The safety minimum, but never above maintenance: the floor must not turn a cut into a surplus."""
+    return min(MIN_CALORIES[sex], tdee)
+
+
 def bmr_mifflin(sex: str, weight_kg: float, height_cm: float, age: int) -> float:
     base = 10 * weight_kg + 6.25 * height_cm - 5 * age
     return base + 5 if sex == "male" else base - 161
@@ -96,9 +101,7 @@ def calculate_targets(
             weekly_change_kg = -weekly_change_kg
     daily_adjustment = weekly_change_kg * KCAL_PER_KG_FAT / DAYS_PER_WEEK
 
-    # Safety floor, but never let the floor turn a cut into a surplus when
-    # maintenance itself is below the floor.
-    floor = min(MIN_CALORIES[sex], tdee)
+    floor = calorie_floor(sex, tdee)
     wanted = tdee + daily_adjustment
     calories = max(wanted, floor)
     # Recompute weekly change in case the safety floor kicked in.
